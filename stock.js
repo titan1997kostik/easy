@@ -174,7 +174,13 @@
         var remote=snap.val();
         if(remote){var same=String(remote.createdById||'')===String(op.product.createdById||'')&&Number(remote.createdAt||0)===Number(op.product.createdAt||0)&&String(remote.article||'')===String(op.product.article||'')&&Number(remote.updatedAt||0)===Number(op.product.updatedAt||0);if(same)return true;throw stockConflict('Карточка с таким ID уже существует и отличается от локальной. Проверьте её вручную.');}
         var patch={};patch[PRODUCTS_PATH+'/'+String(op.product.id)]=op.product;
-        if(op.initialBalance){var sid=String(op.initialBalance.storeId);if(isStoreDeleted&&isStoreDeleted(sid))throw stockConflict('Магазин удалён; начальный остаток не отправлен.');patch[BALANCES_PATH+'/'+sid+'/'+String(op.product.id)]=op.initialBalance.balance;}
+        if(op.initialBalance){
+          var sid=String(op.initialBalance.storeId);
+          if(isSeller()&&sid!==String(storeId()))throw stockConflict('Продавец может создать начальный остаток только в своём магазине.');
+          if(isStoreDeleted&&isStoreDeleted(sid))throw stockConflict('Магазин удалён; начальный остаток не отправлен.');
+          if(isRecordBeforeStoreReset&&isRecordBeforeStoreReset({storeId:sid,createdAt:op.createdAt,timestamp:op.createdAt}))throw stockConflict('Магазин был сброшен после создания карточки; начальный остаток не отправлен.');
+          patch[BALANCES_PATH+'/'+sid+'/'+String(op.product.id)]=op.initialBalance.balance;
+        }
         if(op.movement)patch[MOVEMENTS_PATH+'/'+String(op.movement.id)]=op.movement;
         return db.ref().update(patch).then(function(){return true;});
       });
@@ -491,6 +497,8 @@
     productScope='';movementScope='';productsQueryFallback=false;movementsQueryFallback=false;
     loaded.products=false;loaded.balances=false;loaded.movements=false;loaded.directions=false;
     stockLoadErrors={products:'',balances:Object.create(null),movements:'',directions:''};
+    // Keep the disk snapshot, but force a fresh in-memory restore on the next account session.
+    stockLocalCacheLoaded=false;stockLocalCacheScope='';stockCacheSavedAt=0;
     replenishmentCache=Object.create(null);replenishmentCacheRevision++;
   }
   function getStoreDirectionSetting(storeKey){return String(storeDirections[String(storeKey)]||'');}
