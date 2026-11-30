@@ -5453,9 +5453,9 @@ function applyPurchaseQueueRemoteSnapshot(snapshot,scope){
     savePurchaseQueueItems();
     if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
 }
-function stopPurchaseQueueSync(){
+function stopPurchaseQueueSync(preserveRetry){
     if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
-    purchaseQueueRetryAttempt=0;
+    if(!preserveRetry)purchaseQueueRetryAttempt=0;
     if(purchaseQueueListenerRef&&purchaseQueueListenerFn&&typeof purchaseQueueListenerRef.off==='function'){
         purchaseQueueListenerRef.off('value',purchaseQueueListenerFn);
     }
@@ -5465,14 +5465,14 @@ function stopPurchaseQueueSync(){
     purchaseQueueRemoteReady=false;
     purchaseQueueMigrationInFlight=false;
 }
-function startPurchaseQueueSync(){
+function startPurchaseQueueSync(preserveRetry){
     if(!currentUser||currentUser.role!=='admin'||!db||typeof db.ref!=='function'){
         stopPurchaseQueueSync();
         return;
     }
     var scope=getPurchaseQueueOrgScope();
     if(purchaseQueueListenerRef&&purchaseQueueListenerScope===scope)return;
-    stopPurchaseQueueSync();
+    stopPurchaseQueueSync(!!preserveRetry);
     purchaseQueueListenerScope=scope;
     getPurchaseQueueItems();
     var ref=db.ref(getPurchaseQueueRemotePath(scope));
@@ -5498,7 +5498,7 @@ function startPurchaseQueueSync(){
         purchaseQueueRetryAttempt++;
         purchaseQueueRetryTimer=setTimeout(function(){
             purchaseQueueRetryTimer=null;
-            if(syncConnected&&currentUser&&currentUser.role==='admin')startPurchaseQueueSync();
+            if(syncConnected&&currentUser&&currentUser.role==='admin')startPurchaseQueueSync(true);
         },delay);
     });
 }
