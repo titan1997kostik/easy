@@ -139,7 +139,7 @@
   function applyStockOpsLocally(){
     if(!stockCacheReady())return;
     Object.keys(stockOfflineOps).map(function(id){return stockOfflineOps[id];}).filter(Boolean).sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);}).forEach(function(op){
-      var id=String(op.id);if(op.state==='conflict'||String(op.org)!==String(org()))return;
+      var id=String(op.id);if(op.state==='conflict'||String(op.org)!==String(org())||String(op.createdById)!==String(user()&&user().id))return;
       if(op.type==='product_create'&&op.product){
         if(!products[String(op.product.id)])products[String(op.product.id)]=op.product;
         if(op.initialBalance){var sid=String(op.initialBalance.storeId),pid=String(op.product.id);balances[sid]=stockObj(balances[sid]);var curr=stockObj(balances[sid][pid]);if(!stockApplied(curr,id)&&!(curr._localOps&&curr._localOps[id])){var initial=Object.assign({},op.initialBalance.balance||{});initial._localOps=Object.assign({},curr._localOps||{});initial._localOps[id]=true;balances[sid][pid]=initial;}}
