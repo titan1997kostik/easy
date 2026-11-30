@@ -2364,17 +2364,22 @@ function detachIncrementalCollectionListeners(collectionName) {
 }
 
 function fallbackFinancialHistoryToFullRead(collectionName, error) {
-    if (!currentUser || financialHistoryFullFallback[collectionName]) return;
-    financialHistoryFullFallback[collectionName] = true;
+    if (!currentUser || (financialHistoryFullFallback.sales && financialHistoryFullFallback.expenses)) return;
+    // If any indexed query is rejected or interrupted, keep BOTH collections on
+    // their reliable root listeners. Mixing full and incremental modes can leave
+    // one side waiting forever and repeatedly re-enter the failing query path.
+    financialHistoryFullFallback.sales = true;
+    financialHistoryFullFallback.expenses = true;
     financialHistoryCacheReady = false;
-    detachIncrementalCollectionListeners(collectionName);
-    console.warn('Фильтрованная синхронизация истории ' + collectionName + ' недоступна; временно используем полный снимок:', error);
-    if (collectionName === 'sales' && !salesRootListenerAttached) {
+    detachIncrementalCollectionListeners('sales');
+    detachIncrementalCollectionListeners('expenses');
+    console.warn('Инкрементальная синхронизация ' + collectionName + ' недоступна; обе истории переведены на полный режим:', error);
+    if (!salesRootListenerAttached) {
         salesRootSnapshotReady = false;
         salesDataRef.on('value', salesRootValueListener, function(err) { setFirebaseCoreDataError('sales_data', err); });
         salesRootListenerAttached = true;
     }
-    if (collectionName === 'expenses' && !expensesRootListenerAttached) {
+    if (!expensesRootListenerAttached) {
         expensesRootSnapshotReady = false;
         expensesDataRef.on('value', expensesRootValueListener, function(err) { setFirebaseCoreDataError('expenses_data', err); });
         expensesRootListenerAttached = true;
@@ -2533,6 +2538,9 @@ function stopSalesExpensesSync() {
 }
 
 function startIncrementalSalesExpensesListeners() {
+    // Once an indexed query has failed in this session, stay on root value listeners.
+    // Do not immediately switch back and recreate the same failing query loop.
+    if (financialHistoryFullFallback.sales || financialHistoryFullFallback.expenses) return;
     if (!currentUser || incrementalSalesExpensesActive || incrementalSalesExpensesStarting || !syncConnected || !deletionLedgersLoaded || !deletionLedgersFresh || !salesRootSnapshotReady || !expensesRootSnapshotReady || !salesDataRef || !expensesDataRef) return;
     incrementalSalesExpensesStarting = true;
     try {
