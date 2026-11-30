@@ -3073,39 +3073,12 @@ function updateInternetConnectionIndicator() {
     if (indicator) indicator.className = 'sync-indicator ' + status;
     if (dot) dot.className = 'sync-dot ' + status;
     if (label) {
-        label.textContent = online ? 'Firebase: подключена' : (checking ? 'Firebase: проверка соединения...' : (browserOnline ? 'Firebase: недоступна' : 'Устройство: без интернета'));
+        label.textContent = online ? 'Интернет: подключен' : (checking ? 'Интернет: проверка подключения...' : 'Интернет: нет соединения');
         label.style.color = online ? '#28a745' : (checking ? '#b88a9c' : '#d44a6a');
         label.title = online ? 'Активное соединение с Firebase Realtime Database подтверждено.' :
-            (checking ? 'Ожидается подтверждение соединения с Firebase Realtime Database.' :
-            (browserOnline ? 'Интернет доступен, но соединение с Firebase Realtime Database не подтверждено.' : 'Устройство сообщает об отсутствии интернет-соединения.'));
+            (checking ? 'Ожидается подтверждение соединения с Firebase Realtime Database.' : 'Нет активного соединения с Firebase Realtime Database.');
     }
 }
-function getEasyAppSyncDiagnostics() {
-    var waitingLedgers = Object.keys(deletionLedgerReady).filter(function(name) {
-        return deletionLedgerReady[name] !== true;
-    });
-    var lastSnapshots = {};
-    Object.keys(deletionLedgerListenerLastSnapshotAt).forEach(function(name) {
-        lastSnapshots[name] = deletionLedgerListenerLastSnapshotAt[name];
-    });
-    return {
-        checkedAt: Date.now(),
-        browserOnline: !window.navigator || window.navigator.onLine !== false,
-        firebaseConnectionKnown: syncConnectionKnown,
-        firebaseConnected: syncConnected,
-        deletionLedgersLoaded: deletionLedgersLoaded,
-        deletionLedgersFresh: deletionLedgersFresh,
-        waitingLedgers: waitingLedgers,
-        lastLedgerSnapshots: lastSnapshots,
-        storesSnapshotVerified: storesSnapshotVerified,
-        bootstrapReadInProgress: ledgerRefreshInProgress,
-        lastFirebaseError: firebaseSyncError,
-        coreDataErrors: Object.keys(firebaseCoreDataErrors).map(function(path) {
-            return { path:path, code:firebaseCoreDataErrors[path].code, message:firebaseCoreDataErrors[path].message };
-        })
-    };
-}
-
 function updateCloudSyncIndicator() {
     var browserOnline = !window.navigator || window.navigator.onLine !== false;
     var connected = browserOnline && syncConnectionKnown && syncConnected === true;
@@ -3114,9 +3087,8 @@ function updateCloudSyncIndicator() {
     var active = connected && deletionLedgersFresh && !hasErrors;
     var status = active ? 'online' : (checking ? 'connecting' : 'offline');
     var message = active ? 'Синхронизация активна' :
-        (hasErrors ? 'Ошибка синхронизации — ' + (firebaseSyncError || 'ошибка отдельных данных').slice(0, 100) :
+        (hasErrors && connected ? 'Ошибка синхронизации — ' + firebaseSyncError.slice(0, 100) :
         (checking ? 'Синхронизация: проверка...' : 'Синхронизация не активна'));
-    window.easyAppSyncDiagnostics = getEasyAppSyncDiagnostics();
     var indicator = document.getElementById('cloudSyncIndicator');
     var dot = indicator && indicator.querySelector('.sync-dot');
     var label = document.getElementById('cloudSyncText');
@@ -3132,11 +3104,6 @@ function updateCloudSyncIndicator() {
 }
 function resumeFirebaseSyncAfterNetworkChange(source) {
     try { if (db && typeof db.goOnline === 'function') db.goOnline(); } catch(e) { console.warn('Firebase reconnect (' + source + '):', e); }
-    if (navigator && navigator.onLine !== false && !syncConnected) {
-        clearFirebaseConnectionRetry();
-        syncConnectionKnown = false;
-        armFirebaseConnectionWatchdog();
-    }
     updateInternetConnectionIndicator();
     updateCloudSyncIndicator();
     // .info/connected may stay true across a brief mobile/Wi-Fi handover. Do not
@@ -3486,64 +3453,11 @@ var deletionLedgerListenerRefs = {
 var deletionLedgerListenerActive = { stores:false, resets:false, sales:false, expenses:false };
 var deletionLedgerListenerRetryTimers = Object.create(null);
 var deletionLedgerListenerRetryAttempts = Object.create(null);
-var deletionLedgerListenerWatchdogTimers = Object.create(null);
-var deletionLedgerListenerLastSnapshotAt = Object.create(null);
-var FIREBASE_LEDGER_LISTENER_TIMEOUT_MS = 15000;
-
-function clearDeletionLedgerListenerWatchdog(name) {
-    var timer = deletionLedgerListenerWatchdogTimers[name];
-    if (timer) clearTimeout(timer);
-    delete deletionLedgerListenerWatchdogTimers[name];
-}
-
-function noteDeletionLedgerSnapshot(name, path) {
-    clearDeletionLedgerListenerWatchdog(name);
-    deletionLedgerListenerRetryAttempts[name] = 0;
-    deletionLedgerListenerLastSnapshotAt[name] = Date.now();
-    clearFirebaseCoreDataError(path);
-}
-
-function armDeletionLedgerListenerWatchdog(name) {
-    if (!syncConnected) return;
-    clearDeletionLedgerListenerWatchdog(name);
-    deletionLedgerListenerWatchdogTimers[name] = setTimeout(function() {
-        delete deletionLedgerListenerWatchdogTimers[name];
-        if (!syncConnected || deletionLedgerReady[name] === true) return;
-        var paths = {
-            stores:'deleted_stores_data',
-            resets:'store_reset_data',
-            sales:'deleted_sales_data',
-            expenses:'deleted_expenses_data'
-        };
-        var path = paths[name] || name;
-        var error = new Error('Firebase не прислал начальный снимок ' + path + ' за ' +
-            FIREBASE_LEDGER_LISTENER_TIMEOUT_MS + ' мс. Подписка будет перезапущена автоматически.');
-        error.code = 'listener_timeout';
-        var ref = deletionLedgerListenerRefs[name];
-        var listener = deletionLedgerListeners[name];
-        if (ref && listener) ref.off('value', listener);
-        deletionLedgerListenerActive[name] = false;
-        markDeletionLedgerError(name, path, error);
-        scheduleDeletionLedgerListenerRetry(name);
-    }, FIREBASE_LEDGER_LISTENER_TIMEOUT_MS);
-}
-
-function detachDeletionLedgerListeners() {
-    Object.keys(deletionLedgerListeners).forEach(function(name) {
-        clearDeletionLedgerListenerWatchdog(name);
-        if (deletionLedgerListenerRetryTimers[name]) {
-            clearTimeout(deletionLedgerListenerRetryTimers[name]);
-            delete deletionLedgerListenerRetryTimers[name];
-        }
-        var ref = deletionLedgerListenerRefs[name];
-        var listener = deletionLedgerListeners[name];
-        if (ref && listener) ref.off('value', listener);
-        deletionLedgerListenerActive[name] = false;
-    });
-}
 
 function handleDeletedStoresLedger(snapshot) {
-    noteDeletionLedgerSnapshot('stores', 'deleted_stores_data');
+    deletionLedgerListenerRetryAttempts.stores = 0;
+    if (deletionLedgerListenerRetryTimers.stores) { clearTimeout(deletionLedgerListenerRetryTimers.stores); delete deletionLedgerListenerRetryTimers.stores; }
+    clearFirebaseCoreDataError('deleted_stores_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) { deletedStoreIds[key] = remote[key]; });
     updateDeletionLedgerReady('stores');
@@ -3554,7 +3468,9 @@ function handleDeletedStoresLedger(snapshot) {
 }
 
 function handleStoreResetLedger(snapshot) {
-    noteDeletionLedgerSnapshot('resets', 'store_reset_data');
+    deletionLedgerListenerRetryAttempts.resets = 0;
+    if (deletionLedgerListenerRetryTimers.resets) { clearTimeout(deletionLedgerListenerRetryTimers.resets); delete deletionLedgerListenerRetryTimers.resets; }
+    clearFirebaseCoreDataError('store_reset_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
         var incoming = remote[key] && typeof remote[key] === 'object' ? Number(remote[key].resetAt || remote[key].timestamp || 0) : Number(remote[key] || 0);
@@ -3569,7 +3485,9 @@ function handleStoreResetLedger(snapshot) {
 }
 
 function handleDeletedSalesLedger(snapshot) {
-    noteDeletionLedgerSnapshot('sales', 'deleted_sales_data');
+    deletionLedgerListenerRetryAttempts.sales = 0;
+    if (deletionLedgerListenerRetryTimers.sales) { clearTimeout(deletionLedgerListenerRetryTimers.sales); delete deletionLedgerListenerRetryTimers.sales; }
+    clearFirebaseCoreDataError('deleted_sales_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
         deletedSalesById[key] = remote[key];
@@ -3582,7 +3500,9 @@ function handleDeletedSalesLedger(snapshot) {
 }
 
 function handleDeletedExpensesLedger(snapshot) {
-    noteDeletionLedgerSnapshot('expenses', 'deleted_expenses_data');
+    deletionLedgerListenerRetryAttempts.expenses = 0;
+    if (deletionLedgerListenerRetryTimers.expenses) { clearTimeout(deletionLedgerListenerRetryTimers.expenses); delete deletionLedgerListenerRetryTimers.expenses; }
+    clearFirebaseCoreDataError('deleted_expenses_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
         deletedExpensesById[key] = remote[key];
@@ -3616,33 +3536,12 @@ function scheduleDeletionLedgerListenerRetry(name) {
 function attachDeletionLedgerListener(name) {
     var ref = deletionLedgerListenerRefs[name];
     var listener = deletionLedgerListeners[name];
-    if (!ref || !listener) return;
-    if (deletionLedgerListenerActive[name]) {
-        // A listener can remain marked active even when its first value event was lost
-        // during a mobile network handover. Keep a deadline for that missing snapshot.
-        armDeletionLedgerListenerWatchdog(name);
-        return;
-    }
-    // Calling off first makes retries idempotent and prevents duplicate subscriptions.
+    if (!ref || !listener || deletionLedgerListenerActive[name]) return;
+    // A previous Firebase permission/network cancellation can remove its listener.
+    // Calling off first also makes this retry idempotent.
     ref.off('value', listener);
     deletionLedgerListenerActive[name] = true;
-    armDeletionLedgerListenerWatchdog(name);
-    try {
-        ref.on('value', listener, function(error) {
-            clearDeletionLedgerListenerWatchdog(name);
-            ref.off('value', listener);
-            deletionLedgerListenerActive[name] = false;
-            markDeletionLedgerError(name, ({
-                stores:'deleted_stores_data',
-                resets:'store_reset_data',
-                sales:'deleted_sales_data',
-                expenses:'deleted_expenses_data'
-            })[name], error);
-            scheduleDeletionLedgerListenerRetry(name);
-        });
-    } catch (error) {
-        clearDeletionLedgerListenerWatchdog(name);
-        ref.off('value', listener);
+    ref.on('value', listener, function(error) {
         deletionLedgerListenerActive[name] = false;
         markDeletionLedgerError(name, ({
             stores:'deleted_stores_data',
@@ -3651,14 +3550,15 @@ function attachDeletionLedgerListener(name) {
             expenses:'deleted_expenses_data'
         })[name], error);
         scheduleDeletionLedgerListenerRetry(name);
-    }
+    });
 }
 
 function attachDeletionLedgerListeners() {
     Object.keys(deletionLedgerListeners).forEach(attachDeletionLedgerListener);
 }
 
-// Critical listeners are attached only after .info/connected confirms Firebase access.
+// Attach once at startup; Firebase queues the subscriptions while offline.
+attachDeletionLedgerListeners();
 
 function applySalesSnapshot(snapshot) {
     var data = snapshot.val() || {};
@@ -4181,131 +4081,44 @@ db.ref('deleted_super_admins_data').on('value', function(snapshot) {
 }, function(error) { setFirebaseCoreDataError('deleted_super_admins_data', error); });
 
 // ========== FIREBASE CONNECTION STATUS ==========
-var FIREBASE_CONNECTION_WATCHDOG_MS = 12000;
-var FIREBASE_CONNECTION_RETRY_DELAYS = [2000, 4000, 8000, 15000, 30000];
-var firebaseConnectionWatchdogTimer = null;
-var firebaseConnectionRetryTimer = null;
-var firebaseConnectionRetryAttempt = 0;
-
-function clearFirebaseConnectionWatchdog() {
-    if (firebaseConnectionWatchdogTimer) clearTimeout(firebaseConnectionWatchdogTimer);
-    firebaseConnectionWatchdogTimer = null;
-}
-
-function clearFirebaseConnectionRetry() {
-    if (firebaseConnectionRetryTimer) clearTimeout(firebaseConnectionRetryTimer);
-    firebaseConnectionRetryTimer = null;
-}
-
-function armFirebaseConnectionWatchdog() {
-    if (syncConnectionKnown) return;
-    clearFirebaseConnectionWatchdog();
-    firebaseConnectionWatchdogTimer = setTimeout(function() {
-        firebaseConnectionWatchdogTimer = null;
-        if (syncConnectionKnown) return;
-        syncConnectionKnown = true;
-        syncConnected = false;
-        var error = new Error('Firebase не подтвердил состояние .info/connected за ' +
-            FIREBASE_CONNECTION_WATCHDOG_MS + ' мс. Будет выполнена повторная попытка.');
-        error.code = 'connection_timeout';
-        setFirebaseSyncError('.info/connected', error);
-        updateInternetConnectionIndicator();
-        updateCloudSyncIndicator();
-        scheduleFirebaseConnectionRetry();
-    }, FIREBASE_CONNECTION_WATCHDOG_MS);
-}
-
-function scheduleFirebaseConnectionRetry() {
-    if (firebaseConnectionRetryTimer || (navigator && navigator.onLine === false)) return;
-    var delay = FIREBASE_CONNECTION_RETRY_DELAYS[
-        Math.min(firebaseConnectionRetryAttempt, FIREBASE_CONNECTION_RETRY_DELAYS.length - 1)
-    ];
-    firebaseConnectionRetryAttempt++;
-    firebaseConnectionRetryTimer = setTimeout(function() {
-        firebaseConnectionRetryTimer = null;
-        if (syncConnected || (navigator && navigator.onLine === false)) return;
-        syncConnectionKnown = false;
-        armFirebaseConnectionWatchdog();
-        try {
-            if (db && typeof db.goOnline === 'function') db.goOnline();
-        } catch (error) {
-            console.warn('Firebase goOnline retry failed:', error);
-        }
-        updateInternetConnectionIndicator();
-        updateCloudSyncIndicator();
-    }, delay);
-}
-
-function clearFirebaseConnectionError() {
-    if (firebaseSyncError.indexOf('.info/connected') !== 0) return;
-    firebaseSyncError = '';
-    window.easyAppSyncFirebaseError = '';
-    var paths = Object.keys(firebaseCoreDataErrors);
-    if (paths.length) {
-        var path = paths[0];
-        var saved = firebaseCoreDataErrors[path];
-        setFirebaseSyncError(path, saved);
-    }
-}
-
-function handleFirebaseConnectionSnapshot(snapshot) {
-    clearFirebaseConnectionWatchdog();
-    clearFirebaseConnectionRetry();
+// This connection state remains internal for cloud operations; the header indicator shows internet access separately.
+db.ref('.info/connected').on('value', function(snapshot) {
     syncConnectionKnown = true;
     syncConnected = snapshot.val() === true;
     var st = document.getElementById('sync-status');
-
     if (syncConnected) {
-        firebaseConnectionRetryAttempt = 0;
-        clearFirebaseConnectionError();
-
-        // Always recreate the four critical subscriptions after a confirmed reconnect.
-        // This also recovers listeners which the SDK still considers active after a
-        // mobile Wi-Fi/cellular handover but which no longer deliver value events.
-        detachDeletionLedgerListeners();
-        deletionLedgerReady = { stores:false, resets:false, sales:false, expenses:false };
-        deletionLedgersLoaded = false;
-        deletionLedgersFresh = false;
-        storesSnapshotVerified = false;
-        queuedStoresSnapshot = null;
-        ledgerRefreshToken++;
-        ledgerRefreshInProgress = false;
-        cancelFirebaseBootstrapRetry(true);
         attachDeletionLedgerListeners();
-
         if (st) st.textContent = 'Облако подключено';
+        deletionLedgersFresh = false;
         verifyCurrentSessionAgainstServerDeletionLedgers();
         refreshDeletionLedgersFromServerAndFlush();
+        // Re-read the authoritative queue snapshot after reconnect so a deferred legacy migration can run.
         if (currentUser && typeof stopPurchaseQueueSync === 'function' && typeof startPurchaseQueueSync === 'function') {
             stopPurchaseQueueSync();
             startPurchaseQueueSync();
         }
     } else {
         deletionLedgersFresh = false;
+        // Invalidate any read started by the previous connection so it cannot
+        // publish stale readiness after a quick mobile reconnect.
         ledgerRefreshToken++;
         ledgerRefreshInProgress = false;
         cancelFirebaseBootstrapRetry(true);
         storesSnapshotVerified = false;
         queuedStoresSnapshot = null;
-        detachDeletionLedgerListeners();
         if (!incrementalSalesExpensesActive) {
             salesRootSnapshotReady = false;
             expensesRootSnapshotReady = false;
         }
-        deletionLedgerReady = { stores:false, resets:false, sales:false, expenses:false };
+        deletionLedgerReady = { stores: false, resets: false, sales: false, expenses: false };
         deletionLedgersLoaded = false;
         if (st) st.textContent = 'Нет соединения с облаком';
-        scheduleFirebaseConnectionRetry();
     }
-
     updateInternetConnectionIndicator();
     updateCloudSyncIndicator();
     if (currentUser) renderAll();
     if (typeof updatePendingSalesNotice === 'function') updatePendingSalesNotice();
-}
-
-function handleFirebaseConnectionError(error) {
-    clearFirebaseConnectionWatchdog();
+}, function(error) {
     syncConnectionKnown = true;
     syncConnected = false;
     deletionLedgersFresh = false;
@@ -4314,18 +4127,13 @@ function handleFirebaseConnectionError(error) {
     cancelFirebaseBootstrapRetry(true);
     storesSnapshotVerified = false;
     queuedStoresSnapshot = null;
-    detachDeletionLedgerListeners();
-    deletionLedgerReady = { stores:false, resets:false, sales:false, expenses:false };
+    deletionLedgerReady = { stores: false, resets: false, sales: false, expenses: false };
     deletionLedgersLoaded = false;
     setFirebaseSyncError('.info/connected', error);
     updateInternetConnectionIndicator();
     updateCloudSyncIndicator();
     if (currentUser) renderAll();
-    scheduleFirebaseConnectionRetry();
-}
-
-armFirebaseConnectionWatchdog();
-db.ref('.info/connected').on('value', handleFirebaseConnectionSnapshot, handleFirebaseConnectionError);
+});
 
 // ========== AUDIT LOG ==========
 function addAudit(action, details) {
