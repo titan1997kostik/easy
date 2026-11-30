@@ -3437,7 +3437,21 @@ if (typeof firebase !== 'undefined' && firebase.database) {
 
 // ========== FIREBASE REALTIME LISTENERS ==========
 // Deletion/reset ledgers are loaded before pending records may be uploaded.
-db.ref('deleted_stores_data').on('value', function(snapshot) {
+// Keep stable listener functions so a Firebase cancellation can be retried without
+// accumulating duplicate subscriptions.
+var deletionLedgerListenerRefs = {
+    stores: db.ref('deleted_stores_data'),
+    resets: db.ref('store_reset_data'),
+    sales: db.ref('deleted_sales_data'),
+    expenses: db.ref('deleted_expenses_data')
+};
+var deletionLedgerListenerActive = { stores:false, resets:false, sales:false, expenses:false };
+var deletionLedgerListenerRetryTimers = Object.create(null);
+var deletionLedgerListenerRetryAttempts = Object.create(null);
+
+function handleDeletedStoresLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.stores = 0;
+    if (deletionLedgerListenerRetryTimers.stores) { clearTimeout(deletionLedgerListenerRetryTimers.stores); delete deletionLedgerListenerRetryTimers.stores; }
     clearFirebaseCoreDataError('deleted_stores_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) { deletedStoreIds[key] = remote[key]; });
@@ -3446,9 +3460,11 @@ db.ref('deleted_stores_data').on('value', function(snapshot) {
     saveAllToLocal();
     refreshStoreDropdowns();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('stores', 'deleted_stores_data', error); });
+}
 
-db.ref('store_reset_data').on('value', function(snapshot) {
+function handleStoreResetLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.resets = 0;
+    if (deletionLedgerListenerRetryTimers.resets) { clearTimeout(deletionLedgerListenerRetryTimers.resets); delete deletionLedgerListenerRetryTimers.resets; }
     clearFirebaseCoreDataError('store_reset_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
@@ -3461,9 +3477,11 @@ db.ref('store_reset_data').on('value', function(snapshot) {
     removeDeletedStoreDataFromMemory();
     saveAllToLocal();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('resets', 'store_reset_data', error); });
+}
 
-db.ref('deleted_sales_data').on('value', function(snapshot) {
+function handleDeletedSalesLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.sales = 0;
+    if (deletionLedgerListenerRetryTimers.sales) { clearTimeout(deletionLedgerListenerRetryTimers.sales); delete deletionLedgerListenerRetryTimers.sales; }
     clearFirebaseCoreDataError('deleted_sales_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
@@ -3474,9 +3492,11 @@ db.ref('deleted_sales_data').on('value', function(snapshot) {
     removeDeletedStoreDataFromMemory();
     saveAllToLocal();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('sales', 'deleted_sales_data', error); });
+}
 
-db.ref('deleted_expenses_data').on('value', function(snapshot) {
+function handleDeletedExpensesLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.expenses = 0;
+    if (deletionLedgerListenerRetryTimers.expenses) { clearTimeout(deletionLedgerListenerRetryTimers.expenses); delete deletionLedgerListenerRetryTimers.expenses; }
     clearFirebaseCoreDataError('deleted_expenses_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
@@ -3487,7 +3507,53 @@ db.ref('deleted_expenses_data').on('value', function(snapshot) {
     removeDeletedStoreDataFromMemory();
     saveAllToLocal();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('expenses', 'deleted_expenses_data', error); });
+}
+
+var deletionLedgerListeners = {
+    stores: handleDeletedStoresLedger,
+    resets: handleStoreResetLedger,
+    sales: handleDeletedSalesLedger,
+    expenses: handleDeletedExpensesLedger
+};
+
+function scheduleDeletionLedgerListenerRetry(name) {
+    if (!syncConnected || deletionLedgerListenerRetryTimers[name]) return;
+    var delays = [1500, 3000, 6000, 12000, 30000];
+    var attempt = Number(deletionLedgerListenerRetryAttempts[name]) || 0;
+    var delay = delays[Math.min(attempt, delays.length - 1)];
+    deletionLedgerListenerRetryAttempts[name] = attempt + 1;
+    deletionLedgerListenerRetryTimers[name] = setTimeout(function() {
+        delete deletionLedgerListenerRetryTimers[name];
+        if (syncConnected) attachDeletionLedgerListener(name);
+    }, delay);
+}
+
+function attachDeletionLedgerListener(name) {
+    var ref = deletionLedgerListenerRefs[name];
+    var listener = deletionLedgerListeners[name];
+    if (!ref || !listener || deletionLedgerListenerActive[name]) return;
+    // A previous Firebase permission/network cancellation can remove its listener.
+    // Calling off first also makes this retry idempotent.
+    ref.off('value', listener);
+    deletionLedgerListenerActive[name] = true;
+    ref.on('value', listener, function(error) {
+        deletionLedgerListenerActive[name] = false;
+        markDeletionLedgerError(name, ({
+            stores:'deleted_stores_data',
+            resets:'store_reset_data',
+            sales:'deleted_sales_data',
+            expenses:'deleted_expenses_data'
+        })[name], error);
+        scheduleDeletionLedgerListenerRetry(name);
+    });
+}
+
+function attachDeletionLedgerListeners() {
+    Object.keys(deletionLedgerListeners).forEach(attachDeletionLedgerListener);
+}
+
+// Attach once at startup; Firebase queues the subscriptions while offline.
+attachDeletionLedgerListeners();
 
 function applySalesSnapshot(snapshot) {
     var data = snapshot.val() || {};
@@ -4012,6 +4078,7 @@ db.ref('.info/connected').on('value', function(snapshot) {
     syncConnected = snapshot.val() === true;
     var st = document.getElementById('sync-status');
     if (syncConnected) {
+        attachDeletionLedgerListeners();
         if (st) st.textContent = 'Облако подключено';
         deletionLedgersFresh = false;
         verifyCurrentSessionAgainstServerDeletionLedgers();
@@ -4191,7 +4258,14 @@ function connectMQTT() {
                 connectMQTT();
             }
         }, 7000);
-    } catch(e) { connecting = false; brokerIdx++; connectMQTT(); }
+    } catch(e) {
+        connecting = false;
+        brokerIdx = (brokerIdx + 1) % BROKERS.length;
+        console.error('Не удалось запустить MQTT-клиент:', e);
+        setSyncStatus('offline', 'Ошибка запуска MQTT; повторное подключение…');
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectMQTT, 2000);
+    }
 }
 
 function onDisconnect() {
