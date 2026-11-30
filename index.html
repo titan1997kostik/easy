@@ -5480,6 +5480,7 @@ function startPurchaseQueueSync(preserveRetry){
     purchaseQueueListenerFn=function(snapshot){
         if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
         purchaseQueueRetryAttempt=0;
+        if(String(firebaseSyncError||'').indexOf('purchase_queue_data')===0)clearFirebaseSyncError();
         applyPurchaseQueueRemoteSnapshot(snapshot,scope);
     };
     var listener = purchaseQueueListenerFn;
