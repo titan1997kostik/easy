@@ -23,9 +23,14 @@
             return;
         }
         var s = document.createElement('script');
+        s.crossOrigin = 'anonymous';
         s.src = CDNS[idx];
         s.onload = function() { console.log('MQTT loaded from CDN ' + (idx+1)); window.mqttLoaded = true; };
-        s.onerror = function() { idx++; tryLoad(); };
+        s.onerror = function() {
+            console.warn('Не удалось загрузить MQTT-библиотеку:', CDNS[idx]);
+            idx++;
+            tryLoad();
+        };
         document.head.appendChild(s);
     }
     tryLoad();
@@ -531,9 +536,9 @@ body.seller-mode #analyticsAdminSummary,body.seller-mode #analyticsProductInsigh
  .purchase-stock-cell input{padding:8px 5px}
 }
 </style>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js" crossorigin="anonymous"></script>
 
 <style>
 /* Monthly store sales plan widgets */
@@ -1466,17 +1471,38 @@ body{width:100%;max-width:100%;min-width:320px;overflow-x:clip;}
 <script>
 // ========== DATA STORES ==========
 // Capture startup/runtime errors that can stop later initialization (including MQTT startup).
+function recordJavaScriptDiagnostic(kind, message, details) {
+    var diagnostic = {
+        kind: String(kind || 'JavaScript'),
+        message: String(message || 'Неизвестная ошибка'),
+        details: String(details || ''),
+        timestamp: Date.now()
+    };
+    window.easyAppLastJavaScriptError = diagnostic;
+    console.error('[Easy JavaScript]', diagnostic.kind, diagnostic.message, diagnostic.details);
+    var label = document.getElementById('cloudSyncText');
+    if (label) label.title = 'Последняя ошибка JavaScript: ' + diagnostic.message + (diagnostic.details ? ' (' + diagnostic.details + ')' : '');
+}
 window.addEventListener('error', function(event) {
+    // Resource-load errors have no ErrorEvent.message. Capture the actual script URL.
+    var target = event && event.target;
+    if (target && target.tagName === 'SCRIPT' && !event.message) {
+        recordJavaScriptDiagnostic('Script load', 'Не удалось загрузить JavaScript-файл', target.src || target.getAttribute('src') || '');
+        return;
+    }
     var message = event && event.message ? String(event.message) : 'Неизвестная ошибка JavaScript';
-    var locationText = event && event.filename ? (String(event.filename) + ':' + String(event.lineno || 0)) : '';
+    var locationText = event && event.filename ? (String(event.filename) + ':' + String(event.lineno || 0) + ':' + String(event.colno || 0)) : '';
+    if (message === 'Script error.' && !locationText) {
+        message = 'Script error (браузер скрыл детали ошибки внешнего скрипта)';
+    }
     var error = event && event.error ? event.error : new Error(message);
-    setFirebaseSyncError('JavaScript' + (locationText ? ' (' + locationText + ')' : ''), error);
-});
+    recordJavaScriptDiagnostic('JavaScript runtime', error.message || message, locationText || 'Источник ошибки недоступен');
+}, true);
 window.addEventListener('unhandledrejection', function(event) {
     var reason = event && event.reason;
     var error = reason instanceof Error ? reason : new Error(String(reason || 'Необработанная ошибка Promise'));
-    var isFirebaseError = !!(reason && (reason.code || reason.name === 'FirebaseError'));
-    setFirebaseSyncError(isFirebaseError ? 'Firebase Promise' : 'Promise', error);
+    var details = reason && reason.code ? String(reason.code) : '';
+    recordJavaScriptDiagnostic('Unhandled Promise', error.message, details);
 });
 var sales = [];
 var salePurchaseCosts = {}; // owner-only cost data, stored separately from sales records
@@ -2263,6 +2289,8 @@ var firebaseCoreDataErrors = Object.create(null);
 var sessionLedgerCheckPromise = null;
 var sessionLedgerCheckRerun = false;
 var ledgerRefreshInProgress = false;
+var ledgerRefreshRetryTimer = null;
+var ledgerRefreshRetryAttempt = 0;
 var ledgerRefreshToken = 0;
 var storesSnapshotVerified = false;
 var queuedSalesSnapshot = null;
@@ -2468,7 +2496,13 @@ function startSalesExpensesSync() {
         // The full history is already stored locally. Keep it and request only the deltas.
         salesRootSnapshotReady = true;
         expensesRootSnapshotReady = true;
-        startIncrementalSalesExpensesListeners();
+        if (incrementalSalesExpensesActive) {
+            // Existing Firebase listeners resume on their own. The durable offline outbox
+            // does not: explicitly retry its writes after every successful bootstrap/reconnect.
+            flushPendingLocalRecords();
+        } else {
+            startIncrementalSalesExpensesListeners();
+        }
         return;
     }
     // First visit on this browser, or a missing cache: bootstrap the complete archive once.
@@ -3069,11 +3103,26 @@ function updateCloudSyncIndicator() {
             (hasErrors ? 'Есть ошибки синхронизации отдельных данных. Подробности доступны в консоли браузера.' : 'Firebase Realtime Database подключена; облачные данные синхронизируются.')));
     }
 }
-window.addEventListener('online', function() {
-    // Explicitly wake RTDB after mobile-data/Wi-Fi handovers (iOS Safari and Android).
-    try { if (db && typeof db.goOnline === 'function') db.goOnline(); } catch(e) { console.warn('Firebase reconnect:', e); }
+function resumeFirebaseSyncAfterNetworkChange(source) {
+    try { if (db && typeof db.goOnline === 'function') db.goOnline(); } catch(e) { console.warn('Firebase reconnect (' + source + '):', e); }
     updateInternetConnectionIndicator();
     updateCloudSyncIndicator();
+    // .info/connected may stay true across a brief mobile/Wi-Fi handover. Do not
+    // depend solely on a false -> true transition to resume durable pending writes.
+    if (syncConnectionKnown && syncConnected) {
+        refreshDeletionLedgersFromServerAndFlush();
+        verifyCurrentSessionAgainstServerDeletionLedgers();
+        if (currentUser) {
+            startSalesExpensesSync();
+            if (typeof window.stockRetryFailedLoads === 'function') window.stockRetryFailedLoads();
+            else if (typeof window.stockSyncSubscriptions === 'function') window.stockSyncSubscriptions();
+            if (typeof startPurchaseQueueSync === 'function') startPurchaseQueueSync();
+            if (typeof updatePendingSalesNotice === 'function') updatePendingSalesNotice();
+        }
+    }
+}
+window.addEventListener('online', function() {
+    resumeFirebaseSyncAfterNetworkChange('online');
 });
 window.addEventListener('offline', function() {
     updateInternetConnectionIndicator();
@@ -3081,7 +3130,7 @@ window.addEventListener('offline', function() {
 });
 document.addEventListener('visibilitychange', function() {
     if (!document.hidden && (!navigator || navigator.onLine !== false)) {
-        try { if (db && typeof db.goOnline === 'function') db.goOnline(); } catch(e) { console.warn('Firebase foreground reconnect:', e); }
+        resumeFirebaseSyncAfterNetworkChange('foreground');
     }
 });
 updateInternetConnectionIndicator();
@@ -3154,6 +3203,25 @@ function readFirebaseLedger(path) {
     });
 }
 
+function scheduleFirebaseBootstrapRetry() {
+    if (!syncConnected || ledgerRefreshRetryTimer) return;
+    var delays = [2000, 4000, 8000, 15000, 30000];
+    var delay = delays[Math.min(ledgerRefreshRetryAttempt, delays.length - 1)];
+    ledgerRefreshRetryAttempt++;
+    ledgerRefreshRetryTimer = setTimeout(function() {
+        ledgerRefreshRetryTimer = null;
+        if (syncConnected) refreshDeletionLedgersFromServerAndFlush();
+    }, delay);
+}
+
+function cancelFirebaseBootstrapRetry(resetAttempts) {
+    if (ledgerRefreshRetryTimer) {
+        clearTimeout(ledgerRefreshRetryTimer);
+        ledgerRefreshRetryTimer = null;
+    }
+    if (resetAttempts) ledgerRefreshRetryAttempt = 0;
+}
+
 function refreshDeletionLedgersFromServerAndFlush() {
     // Start this small authoritative read as soon as Firebase connects, in parallel
     // with the four deletion-ledger listeners instead of waiting for them to finish.
@@ -3164,6 +3232,7 @@ function refreshDeletionLedgersFromServerAndFlush() {
     var refreshToken = ++ledgerRefreshToken;
     readFirebaseLedger('stores_data').then(function(storesSnapshot) {
         if (refreshToken !== ledgerRefreshToken || !syncConnected) return;
+        cancelFirebaseBootstrapRetry(true);
         queuedStoresSnapshot = storesSnapshot;
         storesSnapshotVerified = true;
         completeFirebaseBootstrapIfReady();
@@ -3173,6 +3242,7 @@ function refreshDeletionLedgersFromServerAndFlush() {
         setFirebaseSyncError(err && err.firebasePath ? err.firebasePath : 'основные данные', err);
         updateCloudSyncIndicator();
         console.warn('Не удалось обновить данные перед синхронизацией:', err);
+        scheduleFirebaseBootstrapRetry();
     }).finally(function() {
         if (refreshToken === ledgerRefreshToken) ledgerRefreshInProgress = false;
     });
@@ -3369,7 +3439,21 @@ if (typeof firebase !== 'undefined' && firebase.database) {
 
 // ========== FIREBASE REALTIME LISTENERS ==========
 // Deletion/reset ledgers are loaded before pending records may be uploaded.
-db.ref('deleted_stores_data').on('value', function(snapshot) {
+// Keep stable listener functions so a Firebase cancellation can be retried without
+// accumulating duplicate subscriptions.
+var deletionLedgerListenerRefs = {
+    stores: db.ref('deleted_stores_data'),
+    resets: db.ref('store_reset_data'),
+    sales: db.ref('deleted_sales_data'),
+    expenses: db.ref('deleted_expenses_data')
+};
+var deletionLedgerListenerActive = { stores:false, resets:false, sales:false, expenses:false };
+var deletionLedgerListenerRetryTimers = Object.create(null);
+var deletionLedgerListenerRetryAttempts = Object.create(null);
+
+function handleDeletedStoresLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.stores = 0;
+    if (deletionLedgerListenerRetryTimers.stores) { clearTimeout(deletionLedgerListenerRetryTimers.stores); delete deletionLedgerListenerRetryTimers.stores; }
     clearFirebaseCoreDataError('deleted_stores_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) { deletedStoreIds[key] = remote[key]; });
@@ -3378,9 +3462,11 @@ db.ref('deleted_stores_data').on('value', function(snapshot) {
     saveAllToLocal();
     refreshStoreDropdowns();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('stores', 'deleted_stores_data', error); });
+}
 
-db.ref('store_reset_data').on('value', function(snapshot) {
+function handleStoreResetLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.resets = 0;
+    if (deletionLedgerListenerRetryTimers.resets) { clearTimeout(deletionLedgerListenerRetryTimers.resets); delete deletionLedgerListenerRetryTimers.resets; }
     clearFirebaseCoreDataError('store_reset_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
@@ -3393,9 +3479,11 @@ db.ref('store_reset_data').on('value', function(snapshot) {
     removeDeletedStoreDataFromMemory();
     saveAllToLocal();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('resets', 'store_reset_data', error); });
+}
 
-db.ref('deleted_sales_data').on('value', function(snapshot) {
+function handleDeletedSalesLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.sales = 0;
+    if (deletionLedgerListenerRetryTimers.sales) { clearTimeout(deletionLedgerListenerRetryTimers.sales); delete deletionLedgerListenerRetryTimers.sales; }
     clearFirebaseCoreDataError('deleted_sales_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
@@ -3406,9 +3494,11 @@ db.ref('deleted_sales_data').on('value', function(snapshot) {
     removeDeletedStoreDataFromMemory();
     saveAllToLocal();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('sales', 'deleted_sales_data', error); });
+}
 
-db.ref('deleted_expenses_data').on('value', function(snapshot) {
+function handleDeletedExpensesLedger(snapshot) {
+    deletionLedgerListenerRetryAttempts.expenses = 0;
+    if (deletionLedgerListenerRetryTimers.expenses) { clearTimeout(deletionLedgerListenerRetryTimers.expenses); delete deletionLedgerListenerRetryTimers.expenses; }
     clearFirebaseCoreDataError('deleted_expenses_data');
     var remote = snapshot.val() || {};
     Object.keys(remote).forEach(function(key) {
@@ -3419,7 +3509,53 @@ db.ref('deleted_expenses_data').on('value', function(snapshot) {
     removeDeletedStoreDataFromMemory();
     saveAllToLocal();
     if (currentUser) renderAll();
-}, function(error) { markDeletionLedgerError('expenses', 'deleted_expenses_data', error); });
+}
+
+var deletionLedgerListeners = {
+    stores: handleDeletedStoresLedger,
+    resets: handleStoreResetLedger,
+    sales: handleDeletedSalesLedger,
+    expenses: handleDeletedExpensesLedger
+};
+
+function scheduleDeletionLedgerListenerRetry(name) {
+    if (!syncConnected || deletionLedgerListenerRetryTimers[name]) return;
+    var delays = [1500, 3000, 6000, 12000, 30000];
+    var attempt = Number(deletionLedgerListenerRetryAttempts[name]) || 0;
+    var delay = delays[Math.min(attempt, delays.length - 1)];
+    deletionLedgerListenerRetryAttempts[name] = attempt + 1;
+    deletionLedgerListenerRetryTimers[name] = setTimeout(function() {
+        delete deletionLedgerListenerRetryTimers[name];
+        if (syncConnected) attachDeletionLedgerListener(name);
+    }, delay);
+}
+
+function attachDeletionLedgerListener(name) {
+    var ref = deletionLedgerListenerRefs[name];
+    var listener = deletionLedgerListeners[name];
+    if (!ref || !listener || deletionLedgerListenerActive[name]) return;
+    // A previous Firebase permission/network cancellation can remove its listener.
+    // Calling off first also makes this retry idempotent.
+    ref.off('value', listener);
+    deletionLedgerListenerActive[name] = true;
+    ref.on('value', listener, function(error) {
+        deletionLedgerListenerActive[name] = false;
+        markDeletionLedgerError(name, ({
+            stores:'deleted_stores_data',
+            resets:'store_reset_data',
+            sales:'deleted_sales_data',
+            expenses:'deleted_expenses_data'
+        })[name], error);
+        scheduleDeletionLedgerListenerRetry(name);
+    });
+}
+
+function attachDeletionLedgerListeners() {
+    Object.keys(deletionLedgerListeners).forEach(attachDeletionLedgerListener);
+}
+
+// Attach once at startup; Firebase queues the subscriptions while offline.
+attachDeletionLedgerListeners();
 
 function applySalesSnapshot(snapshot) {
     var data = snapshot.val() || {};
@@ -3944,6 +4080,7 @@ db.ref('.info/connected').on('value', function(snapshot) {
     syncConnected = snapshot.val() === true;
     var st = document.getElementById('sync-status');
     if (syncConnected) {
+        attachDeletionLedgerListeners();
         if (st) st.textContent = 'Облако подключено';
         deletionLedgersFresh = false;
         verifyCurrentSessionAgainstServerDeletionLedgers();
@@ -3959,6 +4096,7 @@ db.ref('.info/connected').on('value', function(snapshot) {
         // publish stale readiness after a quick mobile reconnect.
         ledgerRefreshToken++;
         ledgerRefreshInProgress = false;
+        cancelFirebaseBootstrapRetry(true);
         storesSnapshotVerified = false;
         queuedStoresSnapshot = null;
         if (!incrementalSalesExpensesActive) {
@@ -3979,6 +4117,7 @@ db.ref('.info/connected').on('value', function(snapshot) {
     deletionLedgersFresh = false;
     ledgerRefreshToken++;
     ledgerRefreshInProgress = false;
+    cancelFirebaseBootstrapRetry(true);
     storesSnapshotVerified = false;
     queuedStoresSnapshot = null;
     deletionLedgerReady = { stores: false, resets: false, sales: false, expenses: false };
@@ -4121,7 +4260,14 @@ function connectMQTT() {
                 connectMQTT();
             }
         }, 7000);
-    } catch(e) { connecting = false; brokerIdx++; connectMQTT(); }
+    } catch(e) {
+        connecting = false;
+        brokerIdx = (brokerIdx + 1) % BROKERS.length;
+        console.error('Не удалось запустить MQTT-клиент:', e);
+        setSyncStatus('offline', 'Ошибка запуска MQTT; повторное подключение…');
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectMQTT, 2000);
+    }
 }
 
 function onDisconnect() {
@@ -5194,6 +5340,8 @@ var purchaseQueueListenerFn=null;
 var purchaseQueueListenerScope='';
 var purchaseQueueRemoteReady=false;
 var purchaseQueueMigrationInFlight=false;
+var purchaseQueueRetryTimer=null;
+var purchaseQueueRetryAttempt=0;
 var purchaseRankingVisibleCount=10;
 var purchaseRankingFilterKey='';
 var purchaseRankingCachedKey='';
@@ -5305,7 +5453,9 @@ function applyPurchaseQueueRemoteSnapshot(snapshot,scope){
     savePurchaseQueueItems();
     if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
 }
-function stopPurchaseQueueSync(){
+function stopPurchaseQueueSync(preserveRetry){
+    if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
+    if(!preserveRetry)purchaseQueueRetryAttempt=0;
     if(purchaseQueueListenerRef&&purchaseQueueListenerFn&&typeof purchaseQueueListenerRef.off==='function'){
         purchaseQueueListenerRef.off('value',purchaseQueueListenerFn);
     }
@@ -5315,23 +5465,42 @@ function stopPurchaseQueueSync(){
     purchaseQueueRemoteReady=false;
     purchaseQueueMigrationInFlight=false;
 }
-function startPurchaseQueueSync(){
+function startPurchaseQueueSync(preserveRetry){
     if(!currentUser||currentUser.role!=='admin'||!db||typeof db.ref!=='function'){
         stopPurchaseQueueSync();
         return;
     }
     var scope=getPurchaseQueueOrgScope();
     if(purchaseQueueListenerRef&&purchaseQueueListenerScope===scope)return;
-    stopPurchaseQueueSync();
+    stopPurchaseQueueSync(!!preserveRetry);
     purchaseQueueListenerScope=scope;
     getPurchaseQueueItems();
     var ref=db.ref(getPurchaseQueueRemotePath(scope));
     purchaseQueueListenerRef=ref;
-    purchaseQueueListenerFn=function(snapshot){applyPurchaseQueueRemoteSnapshot(snapshot,scope);};
-    ref.on('value',purchaseQueueListenerFn,function(error){
+    purchaseQueueListenerFn=function(snapshot){
+        if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
+        purchaseQueueRetryAttempt=0;
+        if(String(firebaseSyncError||'').indexOf('purchase_queue_data')===0)clearFirebaseSyncError();
+        applyPurchaseQueueRemoteSnapshot(snapshot,scope);
+    };
+    var listener = purchaseQueueListenerFn;
+    ref.on('value',listener,function(error){
+        if(purchaseQueueListenerRef!==ref || purchaseQueueListenerFn!==listener || purchaseQueueListenerScope!==scope) return;
         purchaseQueueRemoteReady=false;
+        ref.off('value',listener);
+        purchaseQueueListenerRef=null;
+        purchaseQueueListenerFn=null;
+        purchaseQueueListenerScope='';
         console.warn('Не удалось загрузить список «К закупке» из Firebase:',error);
         setFirebaseSyncError('purchase_queue_data',error);
+        if(purchaseQueueRetryTimer)clearTimeout(purchaseQueueRetryTimer);
+        var delays=[2000,4000,8000,15000,30000];
+        var delay=delays[Math.min(purchaseQueueRetryAttempt,delays.length-1)];
+        purchaseQueueRetryAttempt++;
+        purchaseQueueRetryTimer=setTimeout(function(){
+            purchaseQueueRetryTimer=null;
+            if(syncConnected&&currentUser&&currentUser.role==='admin')startPurchaseQueueSync(true);
+        },delay);
     });
 }
 function ensurePurchaseQueueCanWrite(){
@@ -13765,7 +13934,7 @@ body.seller-mode #analyticsSellerPerformancePanel .seller-performance-table td:n
 </style>
 
 <script src="backup-tools.js"></script>
-<script src="stock.js?v=67"></script>
+<script src="stock.js?v=68"></script>
 <script src="business-advisor.js?v=8"></script>
 
 
