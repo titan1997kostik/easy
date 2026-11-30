@@ -10112,7 +10112,7 @@ function saveRecurringExpense() {
     if (!checkSessionBeforeAction()) return;
     if (!currentUser || currentUser.role !== 'admin') { alert('Добавлять регулярные расходы может только администратор.'); return; }
     if (!canUseStoreData()) { alert('Подождите завершения проверки синхронизации и повторите сохранение.'); return; }
-    if (!syncConnected || typeof db === 'undefined' || !db.ref) { alert('Для добавления регулярного расхода необходимо подключение к Firebase.'); return; }
+    // New recurring expenses use the durable local outbox and sync after authoritative ledgers load.
     var nameInput = document.getElementById('recurringExpenseName');
     var amountInput = document.getElementById('recurringExpenseAmount');
     var storeInput = document.getElementById('recurringExpenseStore');
