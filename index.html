@@ -2976,10 +2976,8 @@ function deletionLedgersAreReady() {
 }
 
 function canUseStoreData() {
-    if (!syncConnectionKnown) return false;
-    // Online writes require a fresh server check. Offline work is allowed from a previously
-    // verified local snapshot (stores/catalog/open shift are cached); pending sales keep their
-    // stable ID and are uploaded only after the deletion/reset ledgers are refreshed again.
+    // Cached reads are available before Firebase completes its first connection check.
+    // Server writes still require current deletion/reset ledgers and a verified store snapshot.
     if (syncConnected) return deletionLedgersLoaded === true && deletionLedgersFresh === true;
     return deletionLedgersVerifiedOnce === true && !!STORES && Object.keys(STORES).length > 0;
 }
@@ -3007,6 +3005,7 @@ function completeFirebaseBootstrapIfReady() {
     updateCloudSyncIndicator();
     if (currentUser) renderAll();
     startSalesExpensesSync();
+    if (typeof window.stockFlushOfflineOperations === 'function') window.stockFlushOfflineOperations();
     return true;
 }
 
@@ -3274,6 +3273,10 @@ function flushPendingLocalRecords() {
     (auditLog || []).slice().forEach(function(item) {
         if (item && item._pendingSync === true) uploadPendingLocalRecord('audit_log_data/' + item.id, item);
     });
+    (tasks || []).slice().forEach(function(item) {
+        if (item && item._pendingSync === true && item.id) uploadPendingLocalRecord('tasks_data/' + item.id, item);
+    });
+    if (typeof window.stockFlushOfflineOperations === 'function') window.stockFlushOfflineOperations();
 }
 
 // ========== ORGANIZATIONS ==========
@@ -3775,7 +3778,11 @@ db.ref('tasks_data').on('value', function(snapshot) {
     var arr = [];
     Object.keys(remote).forEach(function(key) {
         if (!remote[key] || typeof remote[key] !== 'object') return;
-        arr.push(Object.assign({}, remote[key], { id: key }));
+        arr.push(Object.assign({}, remote[key], { id: key, _pendingSync: false }));
+    });
+    (tasks || []).slice().forEach(function(localTask) {
+        if (!localTask || localTask._pendingSync !== true || !localTask.id) return;
+        if (!arr.some(function(remoteTask) { return String(remoteTask.id) === String(localTask.id); })) arr.push(localTask);
     });
     tasks = arr;
     tasksDataLoaded = true;
@@ -4422,6 +4429,9 @@ function loadFromLocal() {
             salaryLedger = d.salaryLedger && typeof d.salaryLedger === 'object' ? d.salaryLedger : {};
             returnEvents = Array.isArray(d.returnEvents) ? d.returnEvents : [];
             tasks = Array.isArray(d.tasks) ? d.tasks : [];
+            tasksDataLoaded = Array.isArray(d.tasks);
+            salaryLedgerLoaded = !!(d.salaryLedger && typeof d.salaryLedger === 'object');
+            returnEventsLoaded = Array.isArray(d.returnEvents);
             users = d.users || [];
             auditLog = d.auditLog || [];
             breaksData = d.breaksData || [];
@@ -9771,7 +9781,7 @@ function renderTasks() {
 
 function createTask() {
     if (!currentUser || currentUser.role !== 'admin') { alert('Назначать задания может только администратор.'); return; }
-    if (!syncConnected || !db || !db.ref) { alert('Для создания задания необходимо подключение к Firebase.'); return; }
+    if (!tasksDataLoaded) { alert('На этом устройстве ещё нет сохранённого списка заданий. Подключитесь к интернету и откройте раздел один раз.'); return; }
     var titleEl = document.getElementById('taskTitleInput');
     var descriptionEl = document.getElementById('taskDescriptionInput');
     var assigneeEl = document.getElementById('taskAssigneeInput');
@@ -9793,7 +9803,9 @@ function createTask() {
         createdAt:Date.now(), createdById:String(currentUser.id), createdByName:String(currentUser.name || ''),
         responseStatus:'', responseComment:'', responseAt:null, responseByUserId:'', responseShiftId:''
     };
-    db.ref('tasks_data/' + id).set(item).then(function(){
+    var onlineReady = !!(syncConnected && db && db.ref && deletionLedgersFresh && deletionLedgersLoaded);
+    if (!onlineReady) item._pendingSync = true;
+    function finishLocalTaskCreation() {
         tasks = (tasks || []).filter(function(t){return String(t.id) !== id;});
         tasks.push(item);
         if (titleEl) titleEl.value = '';
@@ -9801,8 +9813,18 @@ function createTask() {
         if (dueEl) dueEl.value = '';
         saveAllToLocal(); renderTasks();
         addAudit('task_create', 'Назначено задание «' + title + '» сотруднику ' + item.assignedUserName + ', срок: ' + taskDateLabel(dueAt));
-        alert('Задание назначено сотруднику.');
-    }).catch(function(err){ console.error('Не удалось сохранить задание:', err); alert('Не удалось сохранить задание. Проверьте права доступа Firebase и соединение.'); });
+        alert(onlineReady ? 'Задание назначено сотруднику.' : 'Задание сохранено на устройстве и будет отправлено в общую базу после восстановления связи.');
+    }
+    if (onlineReady) {
+        db.ref('tasks_data/' + id).set(item).then(finishLocalTaskCreation).catch(function(err) {
+            console.error('Не удалось сохранить задание:', err);
+            item._pendingSync = true; finishLocalTaskCreation();
+            uploadPendingLocalRecord('tasks_data/' + id, item);
+        });
+    } else {
+        finishLocalTaskCreation();
+        uploadPendingLocalRecord('tasks_data/' + id, item);
+    }
 }
 
 function saveTaskResponse(taskId) {
@@ -10090,7 +10112,7 @@ function saveRecurringExpense() {
     if (!checkSessionBeforeAction()) return;
     if (!currentUser || currentUser.role !== 'admin') { alert('Добавлять регулярные расходы может только администратор.'); return; }
     if (!canUseStoreData()) { alert('Подождите завершения проверки синхронизации и повторите сохранение.'); return; }
-    if (!syncConnected || typeof db === 'undefined' || !db.ref) { alert('Для добавления регулярного расхода необходимо подключение к Firebase.'); return; }
+    // New recurring expenses use the durable local outbox and sync after authoritative ledgers load.
     var nameInput = document.getElementById('recurringExpenseName');
     var amountInput = document.getElementById('recurringExpenseAmount');
     var storeInput = document.getElementById('recurringExpenseStore');
@@ -13934,7 +13956,7 @@ body.seller-mode #analyticsSellerPerformancePanel .seller-performance-table td:n
 </style>
 
 <script src="backup-tools.js"></script>
-<script src="stock.js?v=68"></script>
+<script src="stock.js?v=69"></script>
 <script src="business-advisor.js?v=8"></script>
 
 
