@@ -3805,8 +3805,18 @@ db.ref('users_data').on('value', function(snapshot) {
             arr.push(u);
             
             if (currentUser && String(u.id) === String(currentUser.id)) {
-                currentUser = u;
-                localStorage.setItem('easyAppSync_session', JSON.stringify(u));
+                // A reconnect can briefly deliver an incomplete/legacy user record.
+                // Never overwrite the active local session with a partial profile:
+                // in particular, an absent password would make loadFromLocal discard
+                // the session on the next page refresh.
+                var mergedSessionUser = Object.assign({}, currentUser, u);
+                if (!mergedSessionUser.password && currentUser.password) {
+                    mergedSessionUser.password = currentUser.password;
+                }
+                if (!mergedSessionUser.username) mergedSessionUser.username = currentUser.username;
+                if (mergedSessionUser.id == null) mergedSessionUser.id = currentUser.id;
+                currentUser = mergedSessionUser;
+                localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
             }
         }
     });
@@ -4482,7 +4492,13 @@ function loadFromLocal() {
                 var validUser = users.find(function(u) {
                     return String(u.id) === String(sessUser.id) || u.username === sessUser.username;
                 });
-                currentUser = validUser || sessUser;
+                // The locally persisted session is the credential-bearing fallback.
+                // A cached users_data profile may be partial; merge it without losing
+                // the credentials required to restore the session after reload.
+                currentUser = validUser ? Object.assign({}, sessUser, validUser) : sessUser;
+                if (!currentUser.password && sessUser.password) currentUser.password = sessUser.password;
+                if (!currentUser.username) currentUser.username = sessUser.username;
+                if (currentUser.id == null) currentUser.id = sessUser.id;
             } else {
                 localStorage.removeItem('easyAppSync_session');
             }
