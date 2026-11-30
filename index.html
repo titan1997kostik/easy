@@ -3114,6 +3114,8 @@ function resumeFirebaseSyncAfterNetworkChange(source) {
         verifyCurrentSessionAgainstServerDeletionLedgers();
         if (currentUser) {
             startSalesExpensesSync();
+            if (typeof window.stockRetryFailedLoads === 'function') window.stockRetryFailedLoads();
+            else if (typeof window.stockSyncSubscriptions === 'function') window.stockSyncSubscriptions();
             if (typeof startPurchaseQueueSync === 'function') startPurchaseQueueSync();
             if (typeof updatePendingSalesNotice === 'function') updatePendingSalesNotice();
         }
@@ -5338,6 +5340,8 @@ var purchaseQueueListenerFn=null;
 var purchaseQueueListenerScope='';
 var purchaseQueueRemoteReady=false;
 var purchaseQueueMigrationInFlight=false;
+var purchaseQueueRetryTimer=null;
+var purchaseQueueRetryAttempt=0;
 var purchaseRankingVisibleCount=10;
 var purchaseRankingFilterKey='';
 var purchaseRankingCachedKey='';
@@ -5450,6 +5454,8 @@ function applyPurchaseQueueRemoteSnapshot(snapshot,scope){
     if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
 }
 function stopPurchaseQueueSync(){
+    if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
+    purchaseQueueRetryAttempt=0;
     if(purchaseQueueListenerRef&&purchaseQueueListenerFn&&typeof purchaseQueueListenerRef.off==='function'){
         purchaseQueueListenerRef.off('value',purchaseQueueListenerFn);
     }
@@ -5471,11 +5477,29 @@ function startPurchaseQueueSync(){
     getPurchaseQueueItems();
     var ref=db.ref(getPurchaseQueueRemotePath(scope));
     purchaseQueueListenerRef=ref;
-    purchaseQueueListenerFn=function(snapshot){applyPurchaseQueueRemoteSnapshot(snapshot,scope);};
-    ref.on('value',purchaseQueueListenerFn,function(error){
+    purchaseQueueListenerFn=function(snapshot){
+        if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
+        purchaseQueueRetryAttempt=0;
+        applyPurchaseQueueRemoteSnapshot(snapshot,scope);
+    };
+    var listener = purchaseQueueListenerFn;
+    ref.on('value',listener,function(error){
+        if(purchaseQueueListenerRef!==ref || purchaseQueueListenerFn!==listener || purchaseQueueListenerScope!==scope) return;
         purchaseQueueRemoteReady=false;
+        ref.off('value',listener);
+        purchaseQueueListenerRef=null;
+        purchaseQueueListenerFn=null;
+        purchaseQueueListenerScope='';
         console.warn('Не удалось загрузить список «К закупке» из Firebase:',error);
         setFirebaseSyncError('purchase_queue_data',error);
+        if(purchaseQueueRetryTimer)clearTimeout(purchaseQueueRetryTimer);
+        var delays=[2000,4000,8000,15000,30000];
+        var delay=delays[Math.min(purchaseQueueRetryAttempt,delays.length-1)];
+        purchaseQueueRetryAttempt++;
+        purchaseQueueRetryTimer=setTimeout(function(){
+            purchaseQueueRetryTimer=null;
+            if(syncConnected&&currentUser&&currentUser.role==='admin')startPurchaseQueueSync();
+        },delay);
     });
 }
 function ensurePurchaseQueueCanWrite(){
@@ -13909,7 +13933,7 @@ body.seller-mode #analyticsSellerPerformancePanel .seller-performance-table td:n
 </style>
 
 <script src="backup-tools.js"></script>
-<script src="stock.js?v=67"></script>
+<script src="stock.js?v=68"></script>
 <script src="business-advisor.js?v=8"></script>
 
 
