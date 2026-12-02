@@ -1617,8 +1617,12 @@
       grid.innerHTML='';
       var values=sizeMode==='numeric'?Array.from({length:30},function(_,i){return String(i+25);}):letters;
       values.forEach(function(value){
-        var button=document.createElement('button');button.type='button';button.textContent=value;
-        button.style.cssText='min-height:42px;border:1px solid var(--border);border-radius:9px;background:var(--card-bg,#fff);font-weight:600;cursor:pointer;';
+        var button=document.createElement('button'),currentCount=existing.filter(function(size){return size===value;}).length,
+          proposedCount=proposed.filter(function(size){return size===value;}).length;
+        button.type='button';
+        button.innerHTML='<span>'+esc(value)+'</span>'+(currentCount?'<span style="display:block;font-size:10px;font-weight:500;color:var(--text-light);">есть: '+currentCount+'</span>':'')+(proposedCount!==currentCount?'<span style="display:block;font-size:10px;font-weight:700;color:var(--primary);">выбрано: '+proposedCount+'</span>':'');
+        button.style.cssText='min-height:48px;padding:5px 3px;border:2px solid '+(proposedCount?'var(--primary)':'var(--border)')+';border-radius:9px;background:'+(currentCount?'var(--bg-secondary,#f7f7f7)':'var(--card-bg,#fff)')+';font-weight:600;cursor:pointer;';
+        button.setAttribute('aria-label',value+(currentCount?': уже есть '+currentCount:'')+', выбрано '+proposedCount);
         button.addEventListener('click',function(){proposed.push(value);draw();});grid.appendChild(button);
       });
       document.querySelectorAll('[data-add-size-mode]').forEach(function(button){
@@ -1760,7 +1764,8 @@
       if(String(request.status||'')==='needs_update')throw new Error('Заявка требует повторной сверки. Попросите продавца обновить размеры после проверки фактического остатка.');
       if(String(request.status||'')==='approved_pending_log')return finishApprovedSizeReview(request,store,productId,snapshot);
       if(String(request.status||'')!=='pending')throw new Error('Заявка уже обработана.');
-      if(!confirm('Подтвердить изменение размеров товара «'+String(request.productName||product.name||'')+'» в магазине «'+String(request.storeName||STORES[store]||store)+'»? Остаток изменится с '+Number(request.beforeQuantity||0)+' до '+Number(request.requestedQuantity||0)+' шт.'))return false;
+      // Нажатие «Подтвердить изменение» уже является явным действием администратора.
+      // Не показываем второе системное окно подтверждения.
       var reviewedAt=Date.now(),reviewerId=String(user().id),reviewerName=String(user().name||user().username||'');
       return balanceRef.transaction(function(value){
         var live=stockObj(value),pending=live.pendingSizeReview,token=String(request.requestToken||request.id);
