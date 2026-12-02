@@ -404,10 +404,18 @@
         if(existing&&['pending','needs_update'].indexOf(String(existing.status||''))!==-1)return;
         var liveSizes=Array.isArray(current.sizes)?current.sizes.map(function(value){return String(value).toUpperCase();}):[];
         var expectedSizes=Array.isArray(request.beforeSizes)?request.beforeSizes.map(function(value){return String(value).toUpperCase();}):[];
-        if(Number(current.updatedAt||0)!==Number(request.expectedUpdatedAt||0)||JSON.stringify(liveSizes)!==JSON.stringify(expectedSizes))return;
-        current.pendingSizeReview=request;return current;
+        var updatedAt=Number(current.updatedAt)||0;
+        var matches=updatedAt===Number(request.expectedUpdatedAt||0)&&JSON.stringify(liveSizes)===JSON.stringify(expectedSizes);
+        var savedRequest=Object.assign({},request);
+        if(!matches){
+          savedRequest.status='needs_update';
+          savedRequest.reviewError='Остаток изменился до отправки заявки (например, прошла продажа). Администратор увидит заявку, но должен попросить продавца сверить фактические размеры и отправить новое изменение.';
+          savedRequest.reviewCheckedAt=Date.now();
+        }
+        current.pendingSizeReview=savedRequest;return current;
       },undefined,false).then(function(result){
-        if(!result||!result.committed)return Promise.reject(stockConflict('Остаток изменился или уже есть заявка на проверку этой карточки. Обновите склад и повторите.'));
+        if(!result||!result.committed)return Promise.reject(stockConflict('По этой карточке уже есть другая заявка на проверку. Обновите список.'));
+        op.resultRequest=result.snapshot&&result.snapshot.val?result.snapshot.val().pendingSizeReview||request:request;
         return true;
       });
     }
