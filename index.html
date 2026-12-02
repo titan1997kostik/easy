@@ -2805,6 +2805,7 @@ function getRecordArrayForPath(path) {
     if (root === 'return_events_data') return returnEvents;
     if (root === 'breaks_data') return breaksData;
     if (root === 'audit_log_data') return auditLog;
+    if (root === 'tasks_data') return tasks;
     return null;
 }
 
@@ -10072,26 +10073,48 @@ function createTask() {
         responseStatus:'', responseComment:'', responseAt:null, responseByUserId:'', responseShiftId:''
     };
     var onlineReady = !!(syncConnected && db && db.ref && deletionLedgersFresh && deletionLedgersLoaded);
-    if (!onlineReady) item._pendingSync = true;
-    function finishLocalTaskCreation() {
-        tasks = (tasks || []).filter(function(t){return String(t.id) !== id;});
-        tasks.push(item);
+    function clearTaskForm() {
         if (titleEl) titleEl.value = '';
         if (descriptionEl) descriptionEl.value = '';
         if (dueEl) dueEl.value = '';
+    }
+    function finishServerTaskCreation() {
+        tasks = (tasks || []).filter(function(t){return String(t.id) !== id;});
+        tasks.push(item);
         saveAllToLocal(); renderTasks();
+        clearTaskForm();
         addAudit('task_create', 'Назначено задание «' + title + '» сотруднику ' + item.assignedUserName + ', срок: ' + taskDateLabel(dueAt));
-        alert(onlineReady ? 'Задание назначено сотруднику.' : 'Задание сохранено на устройстве и будет отправлено в общую базу после восстановления связи.');
+        alert('Задание назначено сотруднику.');
+    }
+    function queueTaskForLaterSync() {
+        item._pendingSync = true;
+        tasks = (tasks || []).filter(function(t){return String(t.id) !== id;});
+        tasks.push(item);
+        var taskCacheSaved = saveAllToLocal();
+        var taskUploadPromise = uploadPendingLocalRecord('tasks_data/' + id, item);
+        function finishOfflineTaskCreation() {
+            renderTasks();
+            clearTaskForm();
+            addAudit('task_create', 'Офлайн назначено задание «' + title + '» сотруднику ' + item.assignedUserName + ', срок: ' + taskDateLabel(dueAt));
+            alert('Задание сохранено на устройстве и будет отправлено в общую базу после восстановления связи.');
+        }
+        function failOfflineTaskCreation() {
+            tasks = (tasks || []).filter(function(t){return String(t.id) !== id;});
+            saveAllToLocal(); renderTasks();
+            alert('Не удалось надёжно сохранить задание на устройстве. Поля формы оставлены без изменений. Проверьте свободное место и повторите.');
+        }
+        if (taskCacheSaved) finishOfflineTaskCreation();
+        else Promise.resolve(taskUploadPromise).then(function(saved) {
+            if (saved) finishOfflineTaskCreation(); else failOfflineTaskCreation();
+        }).catch(failOfflineTaskCreation);
     }
     if (onlineReady) {
-        db.ref('tasks_data/' + id).set(item).then(finishLocalTaskCreation).catch(function(err) {
-            console.error('Не удалось сохранить задание:', err);
-            item._pendingSync = true; finishLocalTaskCreation();
-            uploadPendingLocalRecord('tasks_data/' + id, item);
+        db.ref('tasks_data/' + id).set(item).then(finishServerTaskCreation).catch(function(err) {
+            console.error('Не удалось сохранить задание сразу в Firebase; помещаем его в локальную очередь:', err);
+            queueTaskForLaterSync();
         });
     } else {
-        finishLocalTaskCreation();
-        uploadPendingLocalRecord('tasks_data/' + id, item);
+        queueTaskForLaterSync();
     }
 }
 
