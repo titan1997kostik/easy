@@ -82,11 +82,14 @@
   function saveMoveQueueLocal(scope){
     scope=String(scope||org());
     moveQueueItems=applyMoveQueueOps(moveQueueRemoteBaseItems,moveQueuePendingOps);
+    // The outbox is authoritative: write it before the convenience cache so a quota
+    // error cannot leave a visible optimistic change without a durable operation.
     try{
-      localStorage.setItem(moveQueueCacheKey(scope),JSON.stringify(moveQueueItems));
       localStorage.setItem(moveQueueOutboxKey(scope),JSON.stringify(moveQueuePendingOps));
-      return true;
-    }catch(error){console.warn('Не удалось сохранить список «К перемещению» на устройстве:',error);return false;}
+    }catch(error){console.warn('Не удалось сохранить очередь списка «К перемещению»:',error);return false;}
+    try{localStorage.setItem(moveQueueCacheKey(scope),JSON.stringify(moveQueueItems));}
+    catch(cacheError){console.warn('Не удалось обновить отображаемый кэш списка «К перемещению»; он восстановится из очереди:',cacheError);}
+    return true;
   }
   function moveQueueStatusText(){
     var count=moveQueuePendingOps.length;
