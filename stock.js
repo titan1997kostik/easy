@@ -1090,7 +1090,13 @@
       var sizesHtml=shownSizes.length?'<div style="font-size:13px;margin-top:6px;"><span style="color:var(--text-light);">Размеры:</span> <b>'+esc(sizeLabel(shownSizes))+'</b></div>':'<div style="font-size:12px;color:var(--text-light);margin-top:6px;">Размеры пока не добавлены</div>';
       var state=p.status==='pending'?'Ожидает проверки':p.status==='active'?'Опубликован':'Архив';
       var sellerSizeRequest=isSeller()?pendingSizeReviewRequest(p.id,storeId()):null;
-      var sellerSizeRequestHtml=sellerSizeRequest?'<div style="font-size:12px;color:'+(sellerSizeRequest.status==='sync_conflict'?'#b42318':'#9a6700')+';background:#fff8e6;border-radius:8px;padding:7px 9px;margin-top:7px;">'+(sellerSizeRequest.status==='sync_conflict'?'Заявка не отправлена: '+esc(sellerSizeRequest.syncError||'проверьте остаток и повторите'):'Изменение размеров отправлено на проверку администратору. Текущий остаток пока не изменён.')+'</div>':'';
+      var sellerSizeRequestMessage=sellerSizeRequest
+        ?(sellerSizeRequest.status==='needs_update'?'Остаток изменился. Администратору нужна повторная сверка; дождитесь решения и отправьте актуальные размеры.'
+          :sellerSizeRequest.status==='approved_pending_log'?'Администратор подтвердил изменение. Завершается запись в истории.'
+          :sellerSizeRequest._pendingSync===true?'Заявка сохранена на устройстве и ожидает отправки. Администратор увидит её после восстановления синхронизации.'
+          :'Заявка отправлена администратору на проверку. Текущий остаток пока не изменён.')
+        :'';
+      var sellerSizeRequestHtml=sellerSizeRequest?'<div style="font-size:12px;color:#9a6700;background:#fff8e6;border-radius:8px;padding:7px 9px;margin-top:7px;">'+esc(sellerSizeRequestMessage)+'</div>':'';
       var adminSizeRequestsForProduct=isAdmin()?getPendingSizeReviewRequests().filter(function(request){return String(request.productId)===String(p.id)&&(selectedStoreId==='all'||String(request.storeId)===String(selectedStoreId));}):[];
       if(isAdmin()&&adminSizeRequestsForProduct.length&&p.status==='active')state='Изменение размеров ожидает проверки';
       var adminSizeReviewHtml=adminSizeRequestsForProduct.map(function(request){
