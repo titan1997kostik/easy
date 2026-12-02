@@ -11688,7 +11688,9 @@ function collectAppDraftSnapshot() {
         });
     }
     var details = [];
-    if (root) root.querySelectorAll('details[id]').forEach(function(el) { details.push({ id: el.id, open: !!el.open }); });
+    if (root) Array.prototype.forEach.call(root.querySelectorAll('details'), function(el, index) {
+        details.push({ id: el.id || '', index: index, open: !!el.open });
+    });
     var activePage = root && root.querySelector('#workspaceShell .workspace-page.active');
     var workspaceContent = root && root.querySelector('.workspace-content');
     return {
@@ -11745,7 +11747,9 @@ function restoreAppDraftState() {
             } else if (item.value !== undefined) el.value = String(item.value);
         });
         (snapshot.details || []).forEach(function(item) {
-            var details = item && item.id ? document.getElementById(item.id) : null;
+            if (!item) return;
+            var details = item.id ? document.getElementById(item.id) : null;
+            if (!details && Number.isInteger(Number(item.index))) details = root.querySelectorAll('details')[Number(item.index)] || null;
             if (details && root.contains(details) && details.tagName === 'DETAILS') details.open = item.open === true;
         });
         var saleState = snapshot.saleState || {};
