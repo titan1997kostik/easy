@@ -5854,13 +5854,31 @@ function syncPendingPurchaseStockThresholds() {
             if (previous === false || !syncConnected || !deletionLedgersFresh || purchaseStockThresholdScope !== scope) return false;
             var item = purchaseStockThresholdPending[key];
             if (!item || !item.entry || purchaseStockThresholdWrites[key]) return true;
+            if (item.conflict) {
+                var conflictStatus = document.getElementById('purchaseStockControlStatus');
+                if (conflictStatus) conflictStatus.textContent = item.error || 'Порог изменён на другом устройстве. Проверьте значение и сохраните его повторно.';
+                return true;
+            }
             var stamp = Number(item.entry.updatedAt) || 0;
             var path = 'store_category_stock_thresholds/' + purchaseStockSafeKey(scope) + '/' + purchaseStockSafeKey(item.storeId) + '/' + purchaseStockSafeKey(item.categoryKey);
             purchaseStockThresholdWrites[key] = stamp;
-            return window.db.ref(path).set(item.entry).then(function() {
+            return window.db.ref(path).transaction(function(current) {
+                if (current && Number(current.updatedAt || 0) > stamp) return;
+                return item.entry;
+            }, undefined, false).then(function(result) {
                 if (purchaseStockThresholdWrites[key] === stamp) delete purchaseStockThresholdWrites[key];
                 var latest = purchaseStockThresholdPending[key];
                 var newerPending = !!(latest && Number(latest.entry && latest.entry.updatedAt) !== stamp);
+                if (!result || !result.committed) {
+                    if (latest && !newerPending) {
+                        latest.conflict = true;
+                        latest.error = 'Порог уже изменён на другом устройстве. Локальное значение сохранено, но не отправлено поверх более новой версии.';
+                        savePurchaseStockThresholdPending(scope);
+                    }
+                    var conflictNode = document.getElementById('purchaseStockControlStatus');
+                    if (conflictNode) conflictNode.textContent = 'Порог изменён на другом устройстве. Проверьте значение и сохраните его повторно.';
+                    return true;
+                }
                 if (latest && !newerPending) {
                     delete purchaseStockThresholdPending[key];
                     savePurchaseStockThresholdPending(scope);
