@@ -49,7 +49,8 @@
   var moveQueueRef = null, moveQueueListener = null, moveQueueScope = '', moveQueueRemoteReady = false, moveQueueFlushInProgress = false, moveQueueError = '';
   var stockLocalCacheScope = '', stockLocalCacheLoaded = false, stockCacheSavedAt = 0;
   var stockOfflineOps = Object.create(null), stockOfflineOpsReady = false, stockOfflineDbPromise = null, stockOfflineFlushInProgress = false;
-  var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1';
+  var sizeReviewRequests = Object.create(null), sizeReviewRef = null, sizeReviewListener = null, sizeReviewScope = '', sizeReviewCacheScope = '', sizeReviewLoadError = '';
+  var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1', STOCK_SIZE_REVIEW_PATH = 'stock_size_review_requests_data';
   function moveQueuePath(scope){return 'stock_move_queue_data/'+String(scope||'').replace(/[.#$\/\[\]]/g,'_');}
   function moveQueueItemKey(item){return [item.productId,item.sourceId,item.targetId].map(function(value){return encodeURIComponent(String(value||'')).replace(/\./g,'%2E');}).join('__');}
   function moveQueueCacheKey(scope){return 'easy_stock_move_queue_v1_'+encodeURIComponent(String(scope||org()));}
@@ -279,11 +280,93 @@
   }
   function stockApplied(balance,id){return !!(balance&&balance._appliedOfflineOps&&balance._appliedOfflineOps[String(id)]);}
   function markStockApplied(balance,id,at){var marks=stockObj(balance._appliedOfflineOps);marks[String(id)]=Number(at)||Date.now();var keys=Object.keys(marks).sort(function(a,b){return Number(marks[a]||0)-Number(marks[b]||0);});while(keys.length>250)delete marks[keys.shift()];balance._appliedOfflineOps=marks;return balance;}
-  function stockBalanceHasPending(storeId,productId){return Object.keys(stockOfflineOps).some(function(id){var op=stockOfflineOps[id];return op&&op.state!=='conflict'&&String(op.storeId)===String(storeId)&&String(op.productId)===String(productId)&&(op.type==='balance_append'||op.type==='balance_replace');});}
+  function sizeReviewScopeSegment(scope){return encodeURIComponent(String(scope||org())).replace(/\./g,'%2E');}
+  function sizeReviewRequestsPath(scope){return STOCK_SIZE_REVIEW_PATH+'/'+sizeReviewScopeSegment(scope);}
+  function sizeReviewCacheKey(scope){return 'easy_stock_size_review_cache_v1_'+encodeURIComponent(String(scope||org()));}
+  function loadSizeReviewRequestsLocal(scope){
+    scope=String(scope||org());
+    if(sizeReviewCacheScope!==scope){
+      sizeReviewCacheScope=scope;sizeReviewRequests=Object.create(null);
+      try{var cached=JSON.parse(localStorage.getItem(sizeReviewCacheKey(scope))||'{}');if(cached&&typeof cached==='object'&&!Array.isArray(cached))sizeReviewRequests=cached;}catch(e){sizeReviewRequests=Object.create(null);}
+    }
+    return sizeReviewRequests;
+  }
+  function saveSizeReviewRequestsLocal(scope){
+    scope=String(scope||org());
+    try{localStorage.setItem(sizeReviewCacheKey(scope),JSON.stringify(sizeReviewRequests));return true;}
+    catch(e){console.warn('Не удалось сохранить локальные заявки на проверку размеров:',e);return false;}
+  }
+  function pendingSizeReviewRequest(productId,store){
+    loadSizeReviewRequestsLocal(org());
+    var found=Object.keys(sizeReviewRequests).map(function(key){return sizeReviewRequests[key];}).filter(function(request){
+      return request&&String(request.org||org())===String(org())&&String(request.productId)===String(productId)&&String(request.storeId)===String(store)&&['pending','needs_update','sync_conflict'].indexOf(String(request.status||'pending'))!==-1;
+    }).sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);});
+    if(found.length)return found[0];
+    return Object.keys(stockOfflineOps||{}).map(function(key){return stockOfflineOps[key];}).filter(function(op){
+      var request=op&&op.request;
+      return op&&op.type==='size_review_request'&&request&&String(op.org)===String(org())&&String(request.productId)===String(productId)&&String(request.storeId)===String(store)&&op.state!=='conflict';
+    }).map(function(op){return Object.assign({},op.request,{_pendingSync:true});})[0]||null;
+  }
+  function countPendingSizeReviewRequests(){
+    loadSizeReviewRequestsLocal(org());
+    return Object.keys(sizeReviewRequests).filter(function(key){var request=sizeReviewRequests[key];return request&&String(request.org||org())===String(org())&&['pending','needs_update','sync_conflict'].indexOf(String(request.status||''))!==-1;}).length;
+  }
+  function applyQueuedSizeReviewRequests(){
+    if(!user())return;
+    Object.keys(stockOfflineOps||{}).forEach(function(key){
+      var op=stockOfflineOps[key],request=op&&op.request;
+      if(!op||op.type!=='size_review_request'||!request||String(op.org)!==String(org())||String(op.createdById)!==String(user().id))return;
+      sizeReviewRequests[String(request.id)]=Object.assign({},request,{
+        status:op.state==='conflict'?'sync_conflict':String(request.status||'pending'),
+        syncError:op.state==='conflict'?String(op.error||'Не удалось отправить заявку'):String(request.syncError||''),
+        _pendingSync:true
+      });
+    });
+    saveSizeReviewRequestsLocal(org());
+  }
+  function stopSizeReviewSync(){
+    if(sizeReviewRef&&sizeReviewListener&&typeof sizeReviewRef.off==='function')sizeReviewRef.off('value',sizeReviewListener);
+    sizeReviewRef=null;sizeReviewListener=null;sizeReviewScope='';
+  }
+  function listenForSizeReviewRequests(){
+    if(!user())return;
+    var scope=org();loadSizeReviewRequestsLocal(scope);
+    if(sizeReviewRef&&sizeReviewScope===scope)return;
+    stopSizeReviewSync();sizeReviewScope=scope;
+    if(!window.db||!db.ref){applyQueuedSizeReviewRequests();return;}
+    var ref=db.ref(sizeReviewRequestsPath(scope));sizeReviewRef=ref;
+    sizeReviewListener=function(snapshot){
+      if(sizeReviewRef!==ref||sizeReviewScope!==scope||scope!==org())return;
+      var value=snapshot&&snapshot.val?snapshot.val()||{}:{},remote=Object.create(null);
+      Object.keys(value).forEach(function(key){
+        var request=value[key];
+        if(request&&typeof request==='object'&&String(request.org||scope)===scope){
+          remote[String(request.id||key)]=Object.assign({},request,{id:String(request.id||key),_pendingSync:false});
+        }
+      });
+      sizeReviewRequests=remote;sizeReviewLoadError='';
+      applyQueuedSizeReviewRequests();saveSizeReviewRequestsLocal(scope);render();
+    };
+    ref.on('value',sizeReviewListener,function(error){
+      if(sizeReviewRef!==ref||sizeReviewScope!==scope)return;
+      sizeReviewLoadError=String(error&&error.message||error||'ошибка Firebase');
+      console.warn('Не удалось загрузить заявки на проверку размеров:',error);
+      applyQueuedSizeReviewRequests();render();
+    });
+  }
+  function stockBalanceHasPending(storeId,productId){return Object.keys(stockOfflineOps).some(function(id){var op=stockOfflineOps[id];return op&&op.state!=='conflict'&&String(op.storeId)===String(storeId)&&String(op.productId)===String(productId)&&(op.type==='balance_append'||op.type==='balance_replace'||op.type==='size_review_request');})||!!pendingSizeReviewRequest(productId,storeId);}
   function applyStockOpsLocally(){
     if(!stockCacheReady())return;
     Object.keys(stockOfflineOps).map(function(id){return stockOfflineOps[id];}).filter(Boolean).sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);}).forEach(function(op){
-      var id=String(op.id);if(op.state==='conflict'||String(op.org)!==String(org())||String(op.createdById)!==String(user()&&user().id))return;
+      var id=String(op.id);if((op.state==='conflict'&&op.type!=='size_review_request')||String(op.org)!==String(org())||String(op.createdById)!==String(user()&&user().id))return;
+      if(op.type==='size_review_request'&&op.request){
+        sizeReviewRequests[String(op.request.id)]=Object.assign({},op.request,{
+          status:op.state==='conflict'?'sync_conflict':String(op.request.status||'pending'),
+          syncError:op.state==='conflict'?String(op.error||'Не удалось отправить заявку'):String(op.request.syncError||''),
+          _pendingSync:true
+        });
+        saveSizeReviewRequestsLocal(org());return;
+      }
       if(op.type==='product_create'&&op.product){
         if(!products[String(op.product.id)])products[String(op.product.id)]=op.product;
         if(op.initialBalance){var sid=String(op.initialBalance.storeId),pid=String(op.product.id);balances[sid]=stockObj(balances[sid]);var curr=stockObj(balances[sid][pid]);if(!stockApplied(curr,id)&&!(curr._localOps&&curr._localOps[id])){var initial=Object.assign({},op.initialBalance.balance||{});initial._localOps=Object.assign({},curr._localOps||{});initial._localOps[id]=true;balances[sid][pid]=initial;}}
@@ -313,8 +396,22 @@
     if(String(op.createdById)!==String(user().id))return Promise.resolve(false);
     if(op.storeId&&typeof isStoreDeleted==='function'&&isStoreDeleted(op.storeId))return Promise.reject(stockConflict('Магазин удалён; операция не отправлена.'));
     if(op.storeId&&typeof isRecordBeforeStoreReset==='function'&&isRecordBeforeStoreReset({storeId:op.storeId,createdAt:op.createdAt,timestamp:op.createdAt}))return Promise.reject(stockConflict('Магазин был сброшен после создания операции; старый остаток не восстановлен.'));
+    if(op.type==='size_review_request'){
+      if(!op.request||!op.request.id||!op.request.productId||!op.request.storeId)return Promise.reject(stockConflict('В заявке на проверку размеров отсутствуют обязательные данные.'));
+      if(isSeller()&&String(op.request.storeId)!==String(storeId()))return Promise.reject(stockConflict('Продавец может отправлять заявки только по своему магазину.'));
+      var request=Object.assign({},op.request);delete request._pendingSync;delete request.syncError;
+      var requestRef=db.ref(sizeReviewRequestsPath(op.org)+'/'+String(request.id));
+      return requestRef.transaction(function(current){
+        if(current&&String(current.requestToken||'')===String(request.requestToken||''))return current;
+        if(current&&['pending','needs_update'].indexOf(String(current.status||''))!==-1)return;
+        return request;
+      },undefined,false).then(function(result){
+        if(!result||!result.committed)return Promise.reject(stockConflict('По этой карточке и магазину уже есть заявка, ожидающая проверки администратора.'));
+        return true;
+      });
+    }
     if(op.type==='stock_sale'){
-      if(!op.sale||!op.sale.id)return Promise.reject(stockConflict('В очереди склада отсутствуют данные продажи.'));
+      if(!op.sale||!op.sale.id)return Promise.reject(new Error('В очереди склада отсутствуют данные продажи.'));
       return completeSaleFromStock(Object.assign({},op.sale,{_pendingSync:false})).then(function(result){
         op.resultSale=Object.assign({},result.sale||op.sale,{_pendingSync:false});
         return true;
@@ -381,8 +478,15 @@
           if(typeof window.saveAllToLocal==='function')window.saveAllToLocal();
           if(typeof window.updatePendingSalesNotice==='function')window.updatePendingSalesNotice();
         }
+        if(op.type==='size_review_request'&&op.request&&sizeReviewRequests[String(op.request.id)]){
+          sizeReviewRequests[String(op.request.id)]._pendingSync=false;
+          sizeReviewRequests[String(op.request.id)].syncError='';
+          saveSizeReviewRequestsLocal(org());
+        }
         applyStockOpsLocally();saveStockCache();
-      }):false;}).catch(function(e){if(e&&e.stockConflict){op.state='conflict';op.error=String(e.message||e);persistStockOp(op);if(op.type==='stock_sale'&&typeof window.updatePendingSalesNotice==='function')window.updatePendingSalesNotice();}else{op.lastError=String(e&&e.message||e);op.lastAttemptAt=Date.now();persistStockOp(op);console.warn('Операция склада ожидает повторной отправки:',e);}return false;});});});
+      }):false;}).catch(function(e){if(e&&e.stockConflict){op.state='conflict';op.error=String(e.message||e);persistStockOp(op);if(op.type==='size_review_request'&&op.request){
+        sizeReviewRequests[String(op.request.id)]=Object.assign({},op.request,{status:'sync_conflict',syncError:op.error,_pendingSync:true});saveSizeReviewRequestsLocal(org());
+      }if(op.type==='stock_sale'&&typeof window.updatePendingSalesNotice==='function')window.updatePendingSalesNotice();}else{op.lastError=String(e&&e.message||e);op.lastAttemptAt=Date.now();persistStockOp(op);console.warn('Операция склада ожидает повторной отправки:',e);}return false;});});});
       return chain;
     }).then(function(){applyStockOpsLocally();saveStockCache();render();return true;}).catch(function(e){console.warn('Не удалось синхронизировать склад:',e);return false;}).then(function(result){stockOfflineFlushInProgress=false;return result;});
   }
@@ -599,8 +703,10 @@
   function load(){
     if(!user())return;
     restoreStockCache();
-    restoreStockOps().then(function(){applyStockOpsLocally();render();if(canWriteOnline())flushStockOps();});
-    if(!window.db||!db.ref){render();return;}
+    loadSizeReviewRequestsLocal(org());
+    listenForSizeReviewRequests();
+    restoreStockOps().then(function(){applyStockOpsLocally();applyQueuedSizeReviewRequests();render();if(canWriteOnline())flushStockOps();});
+    if(!window.db||!db.ref){applyQueuedSizeReviewRequests();render();return;}
     listenForProducts();
     if(!refs.directions){
       refs.directions=db.ref(DIRECTIONS_PATH);
@@ -652,6 +758,7 @@
     restoreStockOps().then(function(){if(canWriteOnline())flushStockOps();});
   }
   function stopStockSync(){
+    stopSizeReviewSync();
     Object.keys(refs).forEach(function(name){
       if(refs[name]&&refListeners[name])refs[name].off('value',refListeners[name]);
     });
