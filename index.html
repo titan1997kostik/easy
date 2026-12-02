@@ -3024,6 +3024,7 @@ function completeFirebaseBootstrapIfReady() {
     updateCloudSyncIndicator();
     if (currentUser) renderAll();
     startSalesExpensesSync();
+    flushPurchaseQueuePendingOps();
     if (typeof window.stockFlushOfflineOperations === 'function') window.stockFlushOfflineOperations();
     return true;
 }
@@ -5384,12 +5385,16 @@ function resolveSaleProduct(sale, productsById, products) {
 var purchaseRecommendationVisibleCount=10;
 var purchaseRecommendationFilterKey='';
 var purchaseQueueItems=null;
+var purchaseQueueRemoteBaseItems=[];
+var purchaseQueuePendingOps=[];
+var purchaseQueuePendingScope='';
 var purchaseQueueStorageKey='';
 var purchaseQueueListenerRef=null;
 var purchaseQueueListenerFn=null;
 var purchaseQueueListenerScope='';
 var purchaseQueueRemoteReady=false;
 var purchaseQueueMigrationInFlight=false;
+var purchaseQueueFlushInProgress=false;
 var purchaseQueueRetryTimer=null;
 var purchaseQueueRetryAttempt=0;
 var purchaseRankingVisibleCount=10;
@@ -5409,6 +5414,144 @@ function getPurchaseQueueOrgScope(){
 function getPurchaseQueueStorageKey(){
     return 'easy_purchase_queue_v1_'+encodeURIComponent(getPurchaseQueueOrgScope());
 }
+function getPurchaseQueueOutboxKey(scope){
+    return 'easy_purchase_queue_outbox_v1_'+encodeURIComponent(String(scope||getPurchaseQueueOrgScope()));
+}
+function loadPurchaseQueuePendingOps(scope){
+    scope=String(scope||getPurchaseQueueOrgScope());
+    if(purchaseQueuePendingScope!==scope){
+        purchaseQueuePendingScope=scope;
+        purchaseQueuePendingOps=[];
+        try{
+            var raw=localStorage.getItem(getPurchaseQueueOutboxKey(scope));
+            var parsed=raw?JSON.parse(raw):[];
+            if(Array.isArray(parsed))purchaseQueuePendingOps=parsed.filter(function(op){return op&&op.id&&op.type&&String(op.org||scope)===scope;});
+        }catch(error){purchaseQueuePendingOps=[];}
+    }
+    return purchaseQueuePendingOps;
+}
+function savePurchaseQueuePendingOps(scope){
+    scope=String(scope||getPurchaseQueueOrgScope());
+    try{localStorage.setItem(getPurchaseQueueOutboxKey(scope),JSON.stringify(loadPurchaseQueuePendingOps(scope)));return true;}
+    catch(error){console.warn('Не удалось сохранить очередь изменений списка «К закупке»:',error);return false;}
+}
+function applyPurchaseQueueOperation(items,op){
+    var result=(Array.isArray(items)?items:[]).slice();
+    if(!op)return result;
+    if(op.type==='set'&&op.item){
+        result=result.filter(function(item){return !(String(item.productId)===String(op.item.productId)&&String(item.storeId)===String(op.item.storeId));});
+        result.push(op.item);
+    }else if(op.type==='remove'){
+        result=result.filter(function(item){return !(String(item.productId)===String(op.productId)&&String(item.storeId)===String(op.storeId));});
+    }else if(op.type==='reset'){
+        var store=String(op.storeId||'all');
+        result=store==='all'?[]:result.filter(function(item){return String(item.storeId)!==store;});
+    }
+    return result;
+}
+function applyPurchaseQueuePendingOps(items,scope,ops){
+    var result=(Array.isArray(items)?items:[]).slice();
+    (ops||loadPurchaseQueuePendingOps(scope)).slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);}).forEach(function(op){result=applyPurchaseQueueOperation(result,op);});
+    return result;
+}
+function updatePurchaseQueueSyncStatus(){
+    var node=document.getElementById('purchaseQueueSyncStatus');
+    if(!node)return;
+    var pending=loadPurchaseQueuePendingOps().length;
+    if(pending){
+        node.textContent=(!syncConnected||!deletionLedgersFresh||!purchaseQueueRemoteReady)
+            ?'Изменения сохранены на этом устройстве ('+pending+'). Отправим их в Firebase автоматически после восстановления связи и проверки данных.'
+            :'Сохраняем изменения в Firebase ('+pending+')…';
+    }else{
+        node.textContent=purchaseQueueRemoteReady?'Список синхронизирован с Firebase.':'Показана локальная копия списка. Новые изменения сохраняются на устройстве.';
+    }
+}
+function queuePurchaseQueueOperation(op){
+    var scope=getPurchaseQueueOrgScope();
+    var queue=loadPurchaseQueuePendingOps(scope);
+    op=Object.assign({},op,{id:'pq_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9),org:scope,createdAt:Date.now()});
+    if(op.type==='set'||op.type==='remove'){
+        queue=queue.filter(function(existing){
+            var existingProduct=existing.productId||existing.item&&existing.item.productId;
+            var existingStore=existing.storeId||existing.item&&existing.item.storeId;
+            var nextProduct=op.productId||op.item&&op.item.productId;
+            var nextStore=op.storeId||op.item&&op.item.storeId;
+            return !((existing.type==='set'||existing.type==='remove')&&String(existingProduct)===String(nextProduct)&&String(existingStore)===String(nextStore));
+        });
+    }
+    queue.push(op);
+    purchaseQueuePendingOps=queue;
+    if(!savePurchaseQueuePendingOps(scope)){
+        purchaseQueuePendingOps=queue.filter(function(item){return item.id!==op.id;});
+        alert('Не удалось надёжно сохранить изменение списка на устройстве. Проверьте свободное место и повторите.');
+        return false;
+    }
+    purchaseQueueItems=applyPurchaseQueuePendingOps(purchaseQueueRemoteBaseItems,scope,queue);
+    savePurchaseQueueItems();
+    updatePurchaseQueueSyncStatus();
+    if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
+    flushPurchaseQueuePendingOps();
+    return true;
+}
+function flushPurchaseQueuePendingOps(){
+    var scope=getPurchaseQueueOrgScope();
+    if(purchaseQueueFlushInProgress||!currentUser||currentUser.role!=='admin'||!syncConnected||!deletionLedgersLoaded||!deletionLedgersFresh||!purchaseQueueRemoteReady||purchaseQueueListenerScope!==scope||!db||typeof db.ref!=='function')return Promise.resolve(false);
+    var queue=loadPurchaseQueuePendingOps(scope).slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);});
+    if(!queue.length){updatePurchaseQueueSyncStatus();return Promise.resolve(true);}
+    purchaseQueueFlushInProgress=true;
+    var chain=Promise.resolve(true);
+    queue.forEach(function(op){
+        chain=chain.then(function(previous){
+            if(previous===false||!syncConnected||!deletionLedgersFresh||scope!==getPurchaseQueueOrgScope())return false;
+            var remoteRef=db.ref(getPurchaseQueueRemotePath(scope));
+            var write;
+            if(op.type==='reset'){
+                write=remoteRef.child('items').transaction(function(current){
+                    if(!current||typeof current!=='object')return {};
+                    var next={};
+                    Object.keys(current).forEach(function(key){
+                        var item=current[key];
+                        if(String(op.storeId||'all')!=='all'&&item&&String(item.storeId)!==String(op.storeId))next[key]=item;
+                    });
+                    return next;
+                },undefined,false).then(function(result){
+                    if(!result||!result.committed)throw new Error('Список изменился на сервере; повторите синхронизацию.');
+                    return remoteRef.child('_migrationCompleted').set(true);
+                });
+            }else{
+                var updates={_migrationCompleted:true};
+                updates['items/'+String(op.key)]=op.type==='set'?op.item:null;
+                write=remoteRef.update(updates);
+            }
+            return Promise.resolve(write).then(function(){
+                var currentOps=loadPurchaseQueuePendingOps(scope);
+                var index=currentOps.findIndex(function(item){return item&&item.id===op.id;});
+                if(index>=0)currentOps.splice(index,1);
+                if(!savePurchaseQueuePendingOps(scope))throw new Error('Сервер принял изменение, но локальная очередь ещё не очищена; повторная отправка будет безопасной.');
+                purchaseQueueRemoteBaseItems=applyPurchaseQueueOperation(purchaseQueueRemoteBaseItems,op);
+                purchaseQueueItems=applyPurchaseQueuePendingOps(purchaseQueueRemoteBaseItems,scope,currentOps);
+                savePurchaseQueueItems();
+                updatePurchaseQueueSyncStatus();
+                return true;
+            }).catch(function(error){
+                console.warn('Изменение списка «К закупке» ожидает синхронизации:',error);
+                updatePurchaseQueueSyncStatus();
+                return false;
+            });
+        });
+    });
+    return chain.then(function(result){
+        purchaseQueueFlushInProgress=false;
+        if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
+        updatePurchaseQueueSyncStatus();
+        return result;
+    },function(error){
+        purchaseQueueFlushInProgress=false;
+        console.warn('Не удалось синхронизировать список «К закупке»:',error);
+        updatePurchaseQueueSyncStatus();
+        return false;
+    });
+}
 function getPurchaseQueueRemotePath(scope){
     var safe=encodeURIComponent(String(scope||'mine')).replace(/\./g,'%2E');
     return 'purchase_queue_data/'+safe;
@@ -5421,17 +5564,20 @@ function getPurchaseQueueItems(){
     if(purchaseQueueStorageKey!==key){
         purchaseQueueStorageKey=key;
         purchaseQueueItems=[];
+        purchaseQueueRemoteBaseItems=[];
         try{
             var stored=localStorage.getItem(key);
             var parsed=stored?JSON.parse(stored):[];
             if(Array.isArray(parsed))purchaseQueueItems=parsed.filter(function(item){return item&&item.productId&&item.storeId;});
         }catch(error){purchaseQueueItems=[];}
     }
+    var scope=getPurchaseQueueOrgScope(),pending=loadPurchaseQueuePendingOps(scope);
+    if(pending.length)purchaseQueueItems=applyPurchaseQueuePendingOps(purchaseQueueItems,scope,pending);
     return purchaseQueueItems;
 }
 function savePurchaseQueueItems(){
-    try{localStorage.setItem(purchaseQueueStorageKey,JSON.stringify(purchaseQueueItems||[]));}
-    catch(error){console.warn('Не удалось сохранить локальную копию списка «К закупке»:',error);}
+    try{localStorage.setItem(purchaseQueueStorageKey,JSON.stringify(purchaseQueueItems||[]));return true;}
+    catch(error){console.warn('Не удалось сохранить локальную копию списка «К закупке»:',error);return false;}
 }
 function normalizePurchaseQueueRemoteItems(value){
     var source=value&&value.items&&typeof value.items==='object'?value.items:value;
@@ -5446,33 +5592,30 @@ function normalizePurchaseQueueRemoteItems(value){
 function applyPurchaseQueueRemoteSnapshot(snapshot,scope){
     if(scope!==getPurchaseQueueOrgScope())return;
     var value=snapshot&&typeof snapshot.val==='function'?snapshot.val():null;
-    if(value&&value._migrationCompleted===true){
-        purchaseQueueItems=normalizePurchaseQueueRemoteItems(value);
-        purchaseQueueRemoteReady=true;
-        savePurchaseQueueItems();
-        if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
-        return;
-    }
     var localItems=getPurchaseQueueItems();
     var remoteItems=normalizePurchaseQueueRemoteItems(value);
-    // Keep legacy local data intact until Firebase is actually connected and can accept migration.
+    if(value&&value._migrationCompleted===true){
+        purchaseQueueRemoteBaseItems=remoteItems;
+        purchaseQueueItems=applyPurchaseQueuePendingOps(remoteItems,scope,loadPurchaseQueuePendingOps(scope));
+        purchaseQueueRemoteReady=true;
+        savePurchaseQueueItems();updatePurchaseQueueSyncStatus();
+        if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
+        flushPurchaseQueuePendingOps();return;
+    }
     if(localItems.length&&!syncConnected&&!remoteItems.length){
-        purchaseQueueRemoteReady=false;
-        return;
+        purchaseQueueRemoteReady=false;updatePurchaseQueueSyncStatus();return;
     }
     if(remoteItems.length){
-        purchaseQueueItems=remoteItems;
-        purchaseQueueRemoteReady=true;
-        savePurchaseQueueItems();
+        purchaseQueueRemoteBaseItems=remoteItems;
+        purchaseQueueItems=applyPurchaseQueuePendingOps(remoteItems,scope,loadPurchaseQueuePendingOps(scope));
+        purchaseQueueRemoteReady=true;savePurchaseQueueItems();updatePurchaseQueueSyncStatus();
         if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
-        return;
+        flushPurchaseQueuePendingOps();return;
     }
     if(localItems.length&&syncConnected&&!purchaseQueueMigrationInFlight){
         purchaseQueueMigrationInFlight=true;
         var migrated={};
-        localItems.forEach(function(item){
-            migrated[getPurchaseQueueRemoteItemKey(item.productId,item.storeId)]=item;
-        });
+        localItems.forEach(function(item){migrated[getPurchaseQueueRemoteItemKey(item.productId,item.storeId)]=item;});
         purchaseQueueListenerRef.transaction(function(current){
             if(current&&current._migrationCompleted===true)return;
             var existing=normalizePurchaseQueueRemoteItems(current);
@@ -5481,27 +5624,20 @@ function applyPurchaseQueueRemoteSnapshot(snapshot,scope){
             return {_migrationCompleted:true,items:migrated};
         },function(error,committed,transactionSnapshot){
             purchaseQueueMigrationInFlight=false;
-            if(error){
-                purchaseQueueRemoteReady=false;
-                console.warn('Не удалось перенести старый список «К закупке» в Firebase:',error);
-                setFirebaseSyncError('purchase_queue_data',error);
-                return;
-            }
-            if(transactionSnapshot&&transactionSnapshot.exists()){
-                purchaseQueueItems=normalizePurchaseQueueRemoteItems(transactionSnapshot.val());
-                purchaseQueueRemoteReady=true;
-                savePurchaseQueueItems();
-            }else{
-                purchaseQueueRemoteReady=true;
-            }
+            if(error){purchaseQueueRemoteReady=false;console.warn('Не удалось перенести старый список «К закупке» в Firebase:',error);setFirebaseSyncError('purchase_queue_data',error);updatePurchaseQueueSyncStatus();return;}
+            var migratedValue=transactionSnapshot&&transactionSnapshot.exists()?transactionSnapshot.val():null;
+            purchaseQueueRemoteBaseItems=normalizePurchaseQueueRemoteItems(migratedValue);
+            purchaseQueueItems=applyPurchaseQueuePendingOps(purchaseQueueRemoteBaseItems,scope,loadPurchaseQueuePendingOps(scope));
+            purchaseQueueRemoteReady=true;savePurchaseQueueItems();updatePurchaseQueueSyncStatus();
             if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
-        },false);
-        return;
+            flushPurchaseQueuePendingOps();
+        },false);return;
     }
-    purchaseQueueItems=remoteItems;
-    purchaseQueueRemoteReady=true;
-    savePurchaseQueueItems();
+    purchaseQueueRemoteBaseItems=remoteItems;
+    purchaseQueueItems=applyPurchaseQueuePendingOps(remoteItems,scope,loadPurchaseQueuePendingOps(scope));
+    purchaseQueueRemoteReady=true;savePurchaseQueueItems();updatePurchaseQueueSyncStatus();
     if(typeof renderPurchaseRecommendations==='function')renderPurchaseRecommendations(true);
+    flushPurchaseQueuePendingOps();
 }
 function stopPurchaseQueueSync(preserveRetry){
     if(purchaseQueueRetryTimer){clearTimeout(purchaseQueueRetryTimer);purchaseQueueRetryTimer=null;}
@@ -5555,9 +5691,8 @@ function startPurchaseQueueSync(preserveRetry){
 }
 function ensurePurchaseQueueCanWrite(){
     if(!currentUser||currentUser.role!=='admin'){alert('Изменять список «К закупке» может только администратор.');return false;}
-    if(!syncConnected||!db||typeof db.ref!=='function'){alert('Для изменения списка «К закупке» подключитесь к Firebase.');return false;}
-    if(!purchaseQueueRemoteReady||purchaseQueueListenerScope!==getPurchaseQueueOrgScope()){alert('Дождитесь загрузки общего списка «К закупке» и повторите.');return false;}
-    if(typeof canUseStoreData==='function'&&!canUseStoreData()){alert('Дождитесь проверки актуальных данных Firebase и повторите.');return false;}
+    if(typeof window.isVovaPrimaryOrgReadOnly==='function'&&window.isVovaPrimaryOrgReadOnly()){alert('В этой организации список доступен только для просмотра.');return false;}
+    if(deletionLedgersVerifiedOnce!==true||!STORES||!Object.keys(STORES).length){alert('Для первого запуска загрузите список магазинов при подключении к интернету. После этого список «К закупке» можно будет менять офлайн.');return false;}
     return true;
 }
 function purchaseQueueContains(productId,storeId){
@@ -5565,13 +5700,14 @@ function purchaseQueueContains(productId,storeId){
 }
 function togglePurchaseQueueItem(productId,storeId,checked){
     if(!ensurePurchaseQueueCanWrite())return;
-    var items=getPurchaseQueueItems(),index=items.findIndex(function(item){return String(item.productId)===String(productId)&&String(item.storeId)===String(storeId);});
-    var remoteRef=db.ref(getPurchaseQueueRemotePath(getPurchaseQueueOrgScope()));
+    productId=String(productId||'');storeId=String(storeId||'');
+    var items=getPurchaseQueueItems(),index=items.findIndex(function(item){return String(item.productId)===productId&&String(item.storeId)===storeId;});
     var itemKey=getPurchaseQueueRemoteItemKey(productId,storeId);
     if(checked&&index<0){
-        var result=typeof window.stockGetReplenishmentRecommendations==='function'?window.stockGetReplenishmentRecommendations('','',String(storeId),14):null;
-        var row=result&&result.ready?(result.rows||[]).find(function(item){return String(item.productId)===String(productId)&&String(item.storeId)===String(storeId);}):null;
-        if(!row)return;
+        if(!STORES[storeId]||isStoreDeleted(storeId)||!isStoreVisibleForUser(storeId)){alert('Выбранный магазин недоступен в сохранённой копии данных.');return;}
+        var result=typeof window.stockGetReplenishmentRecommendations==='function'?window.stockGetReplenishmentRecommendations('','',storeId,14):null;
+        var row=result&&result.ready?(result.rows||[]).find(function(item){return String(item.productId)===productId&&String(item.storeId)===storeId;}):null;
+        if(!row){alert(result&&result.message||'Нет доступной локальной копии остатков для этой карточки. Подключитесь к интернету для первой загрузки склада.');return;}
         var item={
             productId:String(row.productId),productName:String(row.productName||'Без названия'),
             photoUrl:String(row.photoUrl||''),category:String(row.category||''),
@@ -5580,19 +5716,9 @@ function togglePurchaseQueueItem(productId,storeId,checked){
             remainingSizes:Array.isArray(row.remainingSizes)?row.remainingSizes.map(function(size){return String(size);}):[],
             isFootwear:!!row.isFootwear,addedAt:Date.now(),org:getPurchaseQueueOrgScope()
         };
-        var updates={_migrationCompleted:true};
-        updates['items/'+itemKey]=item;
-        remoteRef.update(updates).catch(function(error){
-            console.error('Не удалось добавить товар в общий список «К закупке»:',error);
-            alert('Не удалось сохранить товар в общем списке. Проверьте права Firebase и соединение.');
-        });
+        queuePurchaseQueueOperation({type:'set',key:itemKey,productId:productId,storeId:storeId,item:item});
     }else if(!checked&&index>=0){
-        var removeUpdates={_migrationCompleted:true};
-        removeUpdates['items/'+itemKey]=null;
-        remoteRef.update(removeUpdates).catch(function(error){
-            console.error('Не удалось убрать товар из общего списка «К закупке»:',error);
-            alert('Не удалось убрать товар из общего списка. Проверьте соединение и повторите.');
-        });
+        queuePurchaseQueueOperation({type:'remove',key:itemKey,productId:productId,storeId:storeId});
     }
 }
 function removePurchaseQueueItem(productId,storeId){
@@ -5601,21 +5727,10 @@ function removePurchaseQueueItem(productId,storeId){
 function resetPurchaseQueue(){
     if(!ensurePurchaseQueueCanWrite())return;
     var select=document.getElementById('purchaseStoreSelect'),selectedStore=select?String(select.value||'all'):'all';
-    var itemsRef=db.ref(getPurchaseQueueRemotePath(getPurchaseQueueOrgScope())+'/items');
-    itemsRef.transaction(function(current){
-        if(!current||typeof current!=='object')return current;
-        var next={};
-        Object.keys(current).forEach(function(key){
-            var item=current[key];
-            if(selectedStore!=='all'&&item&&String(item.storeId)!==selectedStore)next[key]=item;
-        });
-        return next;
-    },function(error){
-        if(error){
-            console.error('Не удалось сбросить общий список «К закупке»:',error);
-            alert('Не удалось сбросить общий список. Проверьте соединение и повторите.');
-        }
-    },false);
+    var count=getPurchaseQueueItems().filter(function(item){return selectedStore==='all'||String(item.storeId)===selectedStore;}).length;
+    if(!count)return;
+    if(!confirm(selectedStore==='all'?'Очистить весь список «К закупке»?':'Очистить список «К закупке» для выбранного магазина?'))return;
+    queuePurchaseQueueOperation({type:'reset',storeId:selectedStore});
 }
 function purchaseQueueSizesLabel(values){
     if(!Array.isArray(values)||!values.length)return '';
@@ -5637,6 +5752,7 @@ function renderPurchaseQueue(selectedStore,currentRows){
     var items=selectedStore==='all'?allItems:allItems.filter(function(item){return String(item.storeId)===selectedStore;});
     var count=document.getElementById('purchaseQueueCount');
     if(count)count.textContent='· '+items.length;
+    updatePurchaseQueueSyncStatus();
     var cityLabel=document.getElementById('purchaseQueueCityLabel');
     if(cityLabel){
         var option=select&&select.options?select.options[select.selectedIndex]:null;
@@ -11975,7 +12091,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       <div id="achievementsContent"><div class="community-empty">Загружаем достижения…</div></div>
     `);
 
-    purchasePage.insertAdjacentHTML('beforeend', '<section class="card purchase-plan-card" id="purchaseRecommendationsCard"><div><h3 style="margin-bottom:4px;">Рекомендации к пополнению склада</h3></div><div class="purchase-plan-filters" style="margin-top:14px;"><div class="form-group"><label for="purchaseStoreSelect">Магазин</label><select id="purchaseStoreSelect" onchange="renderPurchaseRecommendations()"><option value="all">Все магазины</option></select></div><div class="form-group"><label for="purchaseCategorySelect">Категория товара</label><select id="purchaseCategorySelect" onchange="renderPurchaseRecommendations()"><option value="all">Все категории</option></select></div></div><div id="purchaseRecommendationStatus" style="font-size:13px;color:var(--text-light);margin:12px 0 8px;">Загрузка остатков…</div><div id="purchaseRecommendationTable" style="display:flex;flex-direction:column;gap:10px;"><div style="padding:16px;color:var(--text-light);">Загрузка…</div></div><div id="purchaseRecommendationMore" style="margin-top:10px;"></div></section><section class="card purchase-plan-card" id="purchaseQueueCard" style="margin-top:14px;"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h3 style="margin-bottom:4px;">К закупке <span id="purchaseQueueCount" style="font-size:13px;color:var(--text-light);font-weight:400;">· 0</span></h3><p style="font-size:12px;color:var(--text-light);margin:0;">Магазин: <b id="purchaseQueueCityLabel">Все магазины</b></p></div></div><div id="purchaseQueueList" style="display:flex;flex-direction:column;gap:8px;margin-top:12px;"><div style="font-size:13px;color:var(--text-light);">Пока ничего не добавлено.</div></div><div style="display:flex;justify-content:flex-end;margin-top:14px;"><button type="button" class="btn btn-secondary" id="purchaseQueueReset" onclick="resetPurchaseQueue()">Сбросить</button></div></section>');
+    purchasePage.insertAdjacentHTML('beforeend', '<section class="card purchase-plan-card" id="purchaseRecommendationsCard"><div><h3 style="margin-bottom:4px;">Рекомендации к пополнению склада</h3></div><div class="purchase-plan-filters" style="margin-top:14px;"><div class="form-group"><label for="purchaseStoreSelect">Магазин</label><select id="purchaseStoreSelect" onchange="renderPurchaseRecommendations()"><option value="all">Все магазины</option></select></div><div class="form-group"><label for="purchaseCategorySelect">Категория товара</label><select id="purchaseCategorySelect" onchange="renderPurchaseRecommendations()"><option value="all">Все категории</option></select></div></div><div id="purchaseRecommendationStatus" style="font-size:13px;color:var(--text-light);margin:12px 0 8px;">Загрузка остатков…</div><div id="purchaseRecommendationTable" style="display:flex;flex-direction:column;gap:10px;"><div style="padding:16px;color:var(--text-light);">Загрузка…</div></div><div id="purchaseRecommendationMore" style="margin-top:10px;"></div></section><section class="card purchase-plan-card" id="purchaseQueueCard" style="margin-top:14px;"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h3 style="margin-bottom:4px;">К закупке <span id="purchaseQueueCount" style="font-size:13px;color:var(--text-light);font-weight:400;">· 0</span></h3><p style="font-size:12px;color:var(--text-light);margin:0;">Магазин: <b id="purchaseQueueCityLabel">Все магазины</b></p></div></div><p id="purchaseQueueSyncStatus" role="status" aria-live="polite" style="font-size:12px;color:var(--text-light);margin:10px 0 0;">Загружаем локальный список…</p><div id="purchaseQueueList" style="display:flex;flex-direction:column;gap:8px;margin-top:12px;"><div style="font-size:13px;color:var(--text-light);">Пока ничего не добавлено.</div></div><div style="display:flex;justify-content:flex-end;margin-top:14px;"><button type="button" class="btn btn-secondary" id="purchaseQueueReset" onclick="resetPurchaseQueue()">Сбросить</button></div></section>');
     var purchaseQueueCardNode=document.getElementById('purchaseQueueCard');
     var purchaseRecommendationsNode=document.getElementById('purchaseRecommendationsCard');
     if(purchaseQueueCardNode&&purchaseRecommendationsNode)purchasePage.insertBefore(purchaseQueueCardNode,purchaseRecommendationsNode);
