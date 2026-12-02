@@ -5572,6 +5572,8 @@ function getPurchaseQueueItems(){
             var parsed=stored?JSON.parse(stored):[];
             if(Array.isArray(parsed))purchaseQueueItems=parsed.filter(function(item){return item&&item.productId&&item.storeId;});
         }catch(error){purchaseQueueItems=[];}
+        // Before the first server snapshot, the last saved list is the local baseline.
+        purchaseQueueRemoteBaseItems=purchaseQueueItems.slice();
     }
     var scope=getPurchaseQueueOrgScope(),pending=loadPurchaseQueuePendingOps(scope);
     if(pending.length)purchaseQueueItems=applyPurchaseQueuePendingOps(purchaseQueueItems,scope,pending);
