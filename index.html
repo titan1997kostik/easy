@@ -2990,6 +2990,17 @@ function canUseStoreData() {
     return deletionLedgersVerifiedOnce === true && !!STORES && Object.keys(STORES).length > 0;
 }
 
+// Permit local sale capture against a previously verified cache while Firebase refreshes.
+// Actual upload remains blocked until current deletion/reset ledgers are fresh.
+function canRecordSaleLocally() {
+    if (!currentUser || deletionLedgersVerifiedOnce !== true || !STORES || !Object.keys(STORES).length) return false;
+    if (currentUser.role === 'seller') {
+        var assignedStore = String(currentUser.store || '');
+        if (!assignedStore || !STORES[assignedStore] || isStoreDeleted(assignedStore) || !isStoreVisibleForUser(assignedStore)) return false;
+    }
+    return true;
+}
+
 function completeFirebaseBootstrapIfReady() {
     // Keep the write gate closed until both the deletion ledgers and a fresh server
     // snapshot of the store registry have arrived.
@@ -3261,7 +3272,8 @@ function flushPendingLocalRecords() {
     removeDeletedStoreDataFromMemory();
     if (typeof syncPendingOfflineShiftOpens === 'function') syncPendingOfflineShiftOpens();
     (sales || []).slice().forEach(function(item) {
-        if (item && item._pendingSync === true) uploadPendingLocalRecord('sales_data/' + item.id, item);
+        // Stock sales are uploaded with their inventory transaction by stock.js.
+        if (item && item._pendingSync === true && item.stockSale !== true) uploadPendingLocalRecord('sales_data/' + item.id, item);
     });
     (expenses || []).slice().forEach(function(item) {
         if (item && item._pendingSync === true) uploadPendingLocalRecord('expenses_data/' + item.id, item);
@@ -4629,7 +4641,10 @@ function doLogin() {
 }
 
 function doLogout() {
-    if (currentUser) addAudit('logout', 'Выход из системы');
+    if (currentUser) {
+        try { saveAppDraftNow(); } catch (error) {}
+        addAudit('logout', 'Выход из системы');
+    }
     if (typeof stopSalePurchaseCostsSync === 'function') stopSalePurchaseCostsSync();
     if (typeof stopAdminPersonalTasksListener === 'function') stopAdminPersonalTasksListener();
     if (typeof stopPurchaseQueueSync === 'function') stopPurchaseQueueSync();
@@ -4731,6 +4746,7 @@ function enterApp() {
     drawChart();
     if (typeof window.easyAppSyncRenderHeaderMedals === 'function') window.easyAppSyncRenderHeaderMedals();
     if (typeof startSalesExpensesSync === 'function') startSalesExpensesSync();
+    if (typeof restoreAppDraftState === 'function') restoreAppDraftState();
 }
 
 // ========== ADMIN ==========
@@ -6122,7 +6138,7 @@ function toggleStockSaleFields(){bindStockSaleStoreFilter();var enabled=document
 function getPendingStockReservationCount(storeId, productId, size) {
     var normalizedSize = String(size || '').trim().toUpperCase();
     if (!normalizedSize) return 0;
-    return getPendingSaleCart().reduce(function(total, item) {
+    var cartReserved = getPendingSaleCart().reduce(function(total, item) {
         if (!item || !item.stockSale) return total;
         var itemStoreId = String(item.stockStoreId || item.storeId || '');
         var itemProductId = String(item.stockProductId || '');
@@ -6131,6 +6147,10 @@ function getPendingStockReservationCount(storeId, productId, size) {
         var quantity = Number(item.stockQuantity || 1);
         return total + (Number.isInteger(quantity) && quantity > 0 ? quantity : 1);
     }, 0);
+    var queuedReserved = typeof window.stockGetPendingSaleReservationCount === 'function'
+        ? Number(window.stockGetPendingSaleReservationCount(String(storeId || ''), String(productId || ''), normalizedSize)) || 0
+        : 0;
+    return cartReserved + queuedReserved;
 }
 function getAvailableStockSaleSizes(storeId, productId, sizes) {
     var available = {};
@@ -6487,9 +6507,11 @@ function commitSaleItems(items, adminDateInput) {
     var durabilityPromises = localRecords.map(function(localRecord) {
         var saleData = Object.assign({}, localRecord);
         if (saleData.stockSale) {
-            var stockPromise = typeof window.stockCompleteSale === 'function'
-                ? window.stockCompleteSale(Object.assign({}, saleData, { _pendingSync: false })).then(function(result) {
-                    Object.assign(localRecord, result.sale || {}, { _pendingSync: false });
+            // Persist the sale and its stock reservation before trying the server.
+            var stockPromise = typeof window.stockQueueSale === 'function'
+                ? window.stockQueueSale(Object.assign({}, saleData, { _pendingSync: true })).then(function(result) {
+                    Object.assign(localRecord, result.sale || {});
+                    if (localRecord._pendingSync !== false) localRecord._pendingSync = true;
                     return true;
                 })
                 : Promise.resolve(false);
@@ -6526,6 +6548,7 @@ function commitSaleItems(items, adminDateInput) {
         if (notice) notice.style.display = 'none';
         renderPendingSaleCart();
         saveAllToLocal();
+        if (typeof saveAppDraftNow === 'function') saveAppDraftNow();
         renderAll();
         if (window.stockRefresh) window.stockRefresh();
         if (typeof drawChart === 'function') drawChart();
@@ -6564,10 +6587,8 @@ function saveSale(addAnotherItem) {
     if (isShiftMutating) { alert('Смена сейчас закрывается или открывается. Повторите запись продажи через секунду.'); return; }
     if (saleSaveInProgress) { alert('Продажа уже сохраняется. Подождите завершения операции.'); return; }
     if (!checkSessionBeforeAction()) return;
-    if (!canUseStoreData()) {
-        alert(syncConnected
-            ? 'Дождитесь завершения первичной проверки актуальных данных Firebase и повторите сохранение.'
-            : 'На этом устройстве ещё нет подтверждённой локальной копии магазинов и смен. Для первой загрузки каталога и подтверждения смены нужен интернет. После успешной загрузки продажи будут сохраняться в локальную очередь и отправляться автоматически при подключении.');
+    if (!canUseStoreData() && !canRecordSaleLocally()) {
+        alert('На этом устройстве ещё нет подтверждённой локальной копии магазинов и смен. Для первой загрузки данных и подтверждения смены нужен интернет. После первой успешной загрузки продажи можно будет записывать без ожидания синхронизации: они сохранятся на устройстве и отправятся автоматически при восстановлении связи.');
         return;
     }
 
@@ -6718,6 +6739,7 @@ function saveSale(addAnotherItem) {
         window.pendingSaleCart = pendingCart;
         resetSaleEntryForNextItem();
         renderPendingSaleCart();
+        if (typeof saveAppDraftNow === 'function') saveAppDraftNow();
         var stagedNotice = document.getElementById('saleSyncNotice');
         if (stagedNotice) {
             stagedNotice.textContent = 'Позиция добавлена в чек автоматически. Заполните следующую позицию или выберите способ оплаты и сохраните чек.';
@@ -11639,8 +11661,152 @@ var html = '<h4 style="margin-bottom:10px;">' + escapeProductText(formattedDispl
 
 
 // ========== PERSISTENCE ON RELOAD ==========
+var appDraftSaveTimer = null;
+var appDraftRestoredUserKey = '';
+var appDraftRestoreInProgress = false;
+
+function getAppDraftUserKey() {
+    if (!currentUser) return '';
+    return String(currentUser.id || currentUser.username || '').trim();
+}
+function getAppDraftStorageKey() {
+    var userKey = getAppDraftUserKey();
+    return userKey ? 'easyAppSync_formDraft_v1_' + encodeURIComponent(userKey) : '';
+}
+function collectAppDraftSnapshot() {
+    var root = document.getElementById('mainApp');
+    var controls = {};
+    if (root) {
+        root.querySelectorAll('input[id], select[id], textarea[id]').forEach(function(el) {
+            var type = String(el.type || '').toLowerCase();
+            if (['password','file','hidden','button','submit','reset'].indexOf(type) !== -1) return;
+            var item = { tag: String(el.tagName || '').toLowerCase(), type: type };
+            if (type === 'checkbox' || type === 'radio') item.checked = !!el.checked;
+            else if (el.multiple) item.values = Array.prototype.filter.call(el.options || [], function(option) { return option.selected; }).map(function(option) { return String(option.value); });
+            else item.value = String(el.value == null ? '' : el.value);
+            controls[el.id] = item;
+        });
+    }
+    var details = [];
+    if (root) root.querySelectorAll('details[id]').forEach(function(el) { details.push({ id: el.id, open: !!el.open }); });
+    var activePage = root && root.querySelector('#workspaceShell .workspace-page.active');
+    var workspaceContent = root && root.querySelector('.workspace-content');
+    return {
+        version: 1,
+        savedAt: Date.now(),
+        controls: controls,
+        details: details,
+        activePageId: activePage ? activePage.id : '',
+        scrollTop: workspaceContent ? Number(workspaceContent.scrollTop) || 0 : 0,
+        saleState: {
+            pendingSaleCart: Array.isArray(window.pendingSaleCart) ? window.pendingSaleCart : [],
+            activeSaleReceiptId: window.activeSaleReceiptId || '',
+            activePaymentMethod: activePaymentMethod || '',
+            promotionSaleEnabled: promotionSaleEnabled === true,
+            selectedSaleGender: selectedSaleGender || ''
+        }
+    };
+}
+function saveAppDraftNow() {
+    if (appDraftSaveTimer) { clearTimeout(appDraftSaveTimer); appDraftSaveTimer = null; }
+    var key = getAppDraftStorageKey();
+    if (!key) return false;
+    try {
+        localStorage.setItem(key, JSON.stringify(collectAppDraftSnapshot()));
+        return true;
+    } catch (error) {
+        console.warn('Не удалось сохранить черновик формы:', error);
+        return false;
+    }
+}
+function scheduleAppDraftSave() {
+    if (appDraftRestoreInProgress || !currentUser) return;
+    if (appDraftSaveTimer) clearTimeout(appDraftSaveTimer);
+    appDraftSaveTimer = setTimeout(saveAppDraftNow, 120);
+}
+function restoreAppDraftState() {
+    var key = getAppDraftStorageKey();
+    if (!key || appDraftRestoredUserKey === key) return false;
+    appDraftRestoredUserKey = key;
+    var snapshot = null;
+    try { snapshot = JSON.parse(localStorage.getItem(key) || 'null'); } catch (error) {}
+    if (!snapshot || snapshot.version !== 1 || !snapshot.controls) return false;
+    var root = document.getElementById('mainApp');
+    if (!root) return false;
+    appDraftRestoreInProgress = true;
+    try {
+        Object.keys(snapshot.controls).forEach(function(id) {
+            var el = document.getElementById(id);
+            var item = snapshot.controls[id];
+            if (!el || !root.contains(el) || !item) return;
+            if (item.type === 'checkbox' || item.type === 'radio') el.checked = item.checked === true;
+            else if (Array.isArray(item.values) && el.multiple) {
+                Array.prototype.forEach.call(el.options || [], function(option) { option.selected = item.values.indexOf(String(option.value)) !== -1; });
+            } else if (item.value !== undefined) el.value = String(item.value);
+        });
+        (snapshot.details || []).forEach(function(item) {
+            var details = item && item.id ? document.getElementById(item.id) : null;
+            if (details && root.contains(details) && details.tagName === 'DETAILS') details.open = item.open === true;
+        });
+        var saleState = snapshot.saleState || {};
+        window.pendingSaleCart = Array.isArray(saleState.pendingSaleCart) ? saleState.pendingSaleCart : [];
+        window.activeSaleReceiptId = String(saleState.activeSaleReceiptId || '') || null;
+        activePaymentMethod = String(saleState.activePaymentMethod || '');
+        promotionSaleEnabled = saleState.promotionSaleEnabled === true;
+        selectedSaleGender = String(saleState.selectedSaleGender || '');
+        if (typeof toggleStockSaleFields === 'function') toggleStockSaleFields();
+        if (typeof updateProductChooserButton === 'function') updateProductChooserButton();
+        if (typeof updateSplitTotal === 'function') updateSplitTotal();
+        if (typeof updatePromotionSaleToggle === 'function') updatePromotionSaleToggle();
+        document.querySelectorAll('.payment-method').forEach(function(el) {
+            var handler = String(el.getAttribute('onclick') || '');
+            var active = activePaymentMethod === 'Раздельная оплата'
+                ? handler.indexOf('selectSplitPayment') !== -1
+                : handler.indexOf('selectPayment') !== -1 && handler.indexOf("'" + activePaymentMethod + "'") !== -1;
+            el.classList.toggle('active', !!active);
+        });
+        var male = document.getElementById('saleGenderM');
+        var female = document.getElementById('saleGenderF');
+        if (male) { male.classList.toggle('active', selectedSaleGender === 'M'); male.setAttribute('aria-pressed', selectedSaleGender === 'M' ? 'true' : 'false'); }
+        if (female) { female.classList.toggle('active', selectedSaleGender === 'F'); female.setAttribute('aria-pressed', selectedSaleGender === 'F' ? 'true' : 'false'); }
+        if (typeof renderPendingSaleCart === 'function') renderPendingSaleCart();
+        if (typeof updatePendingSalesNotice === 'function') updatePendingSalesNotice();
+    } finally {
+        appDraftRestoreInProgress = false;
+    }
+    if (snapshot.activePageId) {
+        setTimeout(function() {
+            if (!currentUser) return;
+            var pageId = String(snapshot.activePageId).replace('workspacePage-', '');
+            if (typeof window.easyAppSyncShowPage === 'function') window.easyAppSyncShowPage(pageId);
+            var content = document.querySelector('#mainApp .workspace-content');
+            if (content) content.scrollTop = Number(snapshot.scrollTop) || 0;
+            saveAppDraftNow();
+        }, 250);
+    }
+    return true;
+}
+(function attachAppDraftPersistence() {
+    function isAppControl(target) {
+        var root = document.getElementById('mainApp');
+        return !!(root && target && (root === target || root.contains(target)));
+    }
+    ['input','change'].forEach(function(eventName) {
+        document.addEventListener(eventName, function(event) {
+            if (isAppControl(event.target)) scheduleAppDraftSave();
+        }, true);
+    });
+    document.addEventListener('click', function(event) {
+        if (isAppControl(event.target)) setTimeout(scheduleAppDraftSave, 0);
+    }, true);
+    document.addEventListener('toggle', function(event) {
+        if (isAppControl(event.target)) scheduleAppDraftSave();
+    }, true);
+})();
+
 function flushScheduledLocalCacheSave() {
     if (localCacheSaveTimer) { clearTimeout(localCacheSaveTimer); localCacheSaveTimer = null; }
+    try { saveAppDraftNow(); } catch (error) { console.warn('Не удалось сохранить черновик перед уходом:', error); }
     try { saveAllToLocal(); } catch (error) { console.warn('Не удалось сохранить кэш перед уходом:', error); }
 }
 window.addEventListener('beforeunload', function() { flushScheduledLocalCacheSave(); savePresenceToLocal(); });
