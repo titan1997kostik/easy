@@ -6116,13 +6116,18 @@ function updatePendingSalesNotice() {
     var notice = document.getElementById('saleSyncNotice');
     if (!notice) return;
     var pending = (sales || []).filter(function(item) { return item && item._pendingSync === true && !isSaleRecordDeleted(item.id); }).length;
-    if (!pending) {
+    var stockConflicts = typeof window.stockGetPendingSaleSyncConflictCount === 'function'
+        ? Number(window.stockGetPendingSaleSyncConflictCount()) || 0
+        : 0;
+    if (!pending && !stockConflicts) {
         notice.style.display = 'none';
         notice.textContent = '';
         return;
     }
     notice.style.display = 'block';
-    if (!syncConnected || !deletionLedgersFresh) {
+    if (stockConflicts) {
+        notice.textContent = 'Внимание: ' + stockConflicts + ' складских продаж(и) сохранено на устройстве, но Firebase не подтвердил списание размера (возможно, остаток изменился на другом устройстве). Не повторяйте эти продажи вслепую: откройте склад и проверьте конфликт. Остальные ожидающие синхронизации продажи: ' + pending + '.';
+    } else if (!syncConnected || !deletionLedgersFresh) {
         notice.textContent = 'Продажа сохранена на этом устройстве и ожидает отправки в Firebase. Ожидает синхронизации продаж: ' + pending + '. Не очищайте данные браузера; записи отправятся при восстановлении интернета.';
     } else {
         notice.textContent = 'Ожидается подтверждение синхронизации: ' + pending + ' продаж(и).';
