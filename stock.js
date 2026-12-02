@@ -152,7 +152,7 @@
   function startMoveQueueSync(){
     if(!isAdmin()){stopMoveQueueSync();moveQueueItems=[];render();return;}
     var scope=org();loadMoveQueueLocal(scope);
-    if(moveQueueRef&&moveQueueScope===scope){flushMoveQueuePendingOps();render();return;}
+    if(moveQueueRef&&moveQueueScope===scope&&!moveQueueError){flushMoveQueuePendingOps();render();return;}
     stopMoveQueueSync();moveQueueScope=scope;moveQueueError='';moveQueueRemoteReady=false;
     if(!db||typeof db.ref!=='function'){render();return;}
     var ref=db.ref(moveQueuePath(scope));moveQueueRef=ref;
