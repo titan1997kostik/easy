@@ -297,7 +297,7 @@
   function pendingSizeReviewRequest(productId,store){
     loadSizeReviewRequestsLocal(org());
     var found=Object.keys(sizeReviewRequests).map(function(key){return sizeReviewRequests[key];}).filter(function(request){
-      return request&&String(request.org||org())===String(org())&&String(request.productId)===String(productId)&&String(request.storeId)===String(store)&&['pending','needs_update','sync_conflict','approved_pending_log'].indexOf(String(request.status||'pending'))!==-1;
+      return request&&String(request.org||org())===String(org())&&String(request.productId)===String(productId)&&String(request.storeId)===String(store)&&['pending','needs_update','approved_pending_log'].indexOf(String(request.status||'pending'))!==-1;
     }).sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);});
     if(found.length)return found[0];
     return Object.keys(stockOfflineOps||{}).map(function(key){return stockOfflineOps[key];}).filter(function(op){
@@ -1553,6 +1553,15 @@
       alert('По этой карточке уже отправлено изменение размеров. Дождитесь проверки администратора, прежде чем создавать следующую заявку.');
       return;
     }
+    var reviewKey=stockSizeReviewRequestId(id,sid),staleReview=sizeReviewRequests[reviewKey];
+    if(staleReview&&String(staleReview.status||'')==='sync_conflict'){
+      Object.keys(stockOfflineOps||{}).forEach(function(key){
+        var oldOp=stockOfflineOps[key];
+        if(oldOp&&oldOp.type==='size_review_request'&&oldOp.request&&String(oldOp.request.id)===reviewKey&&oldOp.state==='conflict')removeStockOp(oldOp.id);
+      });
+      delete sizeReviewRequests[reviewKey];saveSizeReviewRequestsLocal(org());
+      alert('Предыдущую заявку не удалось отправить: остаток изменился или другая заявка уже ожидала проверки. Старый черновик удалён из очереди. Проверьте фактические размеры и создайте новое изменение.');
+    }
     if(stockBalanceHasPending(sid,id)){
       alert('По этому остатку уже есть несинхронизированное изменение. Дождитесь его отправки и повторите.');
       return;
@@ -1783,7 +1792,7 @@
       });
     }).catch(function(error){
       console.error('Не удалось обработать проверку размеров:',error);
-      alert('Не удалось завершить проверку размеров. Остаток не изменён без подтверждения Firebase. '+String(error&&error.message||error));
+      alert('Не удалось завершить обработку заявки: '+String(error&&error.message||error)+'. Проверьте статус заявки. Если отображается «Подтверждено · завершается запись в историю», остаток уже применён; нажмите «Завершить запись в истории», чтобы повторить запись журнала.');
       return false;
     });
   }
