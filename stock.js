@@ -2216,8 +2216,8 @@
     expose();initPage();window.stockFlushOfflineOperations=flushStockOps;
     restoreStockCache();restoreStockOps().then(function(){if(user()){restoreStockCache();applyStockOpsLocally();render();if(canWriteOnline())flushStockOps();}});
     if(user())load();startMoveQueueSync();
-    window.addEventListener('online',function(){if(user()){syncStockSubscriptions();restoreStockOps().then(function(){if(canWriteOnline())flushStockOps();});}});
-    document.addEventListener('visibilitychange',function(){if(!document.hidden&&user()&&canWriteOnline())flushStockOps();});
+    window.addEventListener('online',function(){if(user()){syncStockSubscriptions();startMoveQueueSync();restoreStockOps().then(function(){if(canWriteOnline())flushStockOps();flushMoveQueuePendingOps();});}});
+    document.addEventListener('visibilitychange',function(){if(!document.hidden&&user()){startMoveQueueSync();if(canWriteOnline()){flushStockOps();flushMoveQueuePendingOps();}}});
     if(typeof window.switchOrg==='function' && !window.switchOrg._stockWrapped){
       var originalSwitchOrg=window.switchOrg;
       var wrappedSwitchOrg=function(key){var result=originalSwitchOrg.apply(this,arguments);syncStockSubscriptions();startMoveQueueSync();render();return result;};
