@@ -9806,21 +9806,224 @@ function updateTaskAttentionIndicator() {
 }
 
 var adminPersonalTasks = [];
+var adminPersonalTasksBase = [];
+var adminPersonalTasksPending = [];
 var adminPersonalTasksLoaded = false;
+var adminPersonalTasksLocalReady = false;
+var adminPersonalTasksRemoteReady = false;
+var adminPersonalTasksSyncInProgress = false;
 var adminPersonalTasksListenerRef = null;
 var adminPersonalTasksListenerPath = '';
 var adminPersonalTasksListenerHandler = null;
+var adminPersonalTasksScope = '';
 
 function safeAdminPersonalTaskKey(value) {
-    return String(value == null ? '' : value).replace(/[.#$\/\[\]]/g, '_');
+    return String(value == null ? '' : value).replace(/[.#$\\/\\[\\]]/g, '_');
 }
-
 function getAdminPersonalTasksPath() {
     if (!currentUser || currentUser.role !== 'admin' || currentUser.id == null) return '';
     var orgKey = (typeof isSuperAdmin === 'function' && isSuperAdmin(currentUser)) ? (currentOrgFilter || 'mine') : (currentUser.org || 'mine');
     return 'admin_personal_tasks_data/shared_org_' + safeAdminPersonalTaskKey(orgKey);
 }
-
+function getAdminPersonalTasksCacheKey(path) {
+    return 'easy_admin_personal_tasks_cache_v1_' + encodeURIComponent(String(path || ''));
+}
+function getAdminPersonalTasksOutboxKey(path) {
+    return 'easy_admin_personal_tasks_outbox_v1_' + encodeURIComponent(String(path || ''));
+}
+function sortAdminPersonalTasks(items) {
+    return (items || []).slice().sort(function(a,b) {
+        if (!!a.done !== !!b.done) return a.done ? 1 : -1;
+        var da = a.dueDate || '9999-12-31', dbb = b.dueDate || '9999-12-31';
+        return da.localeCompare(dbb) || Number(b.createdAt || 0) - Number(a.createdAt || 0);
+    });
+}
+function applyAdminPersonalTaskOps(base, operations) {
+    var result = (Array.isArray(base) ? base : []).slice();
+    (operations || []).slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);}).forEach(function(op) {
+        if (!op) return;
+        if (op.type === 'set' && op.item) {
+            result = result.filter(function(item){return String(item.id) !== String(op.item.id);});
+            result.push(op.item);
+        } else if (op.type === 'done') {
+            result = result.map(function(item) {
+                return String(item.id) === String(op.taskId)
+                    ? Object.assign({}, item, {done:!!op.done, updatedAt:Number(op.updatedAt)||Number(op.createdAt)||Date.now()})
+                    : item;
+            });
+        } else if (op.type === 'remove') {
+            result = result.filter(function(item){return String(item.id) !== String(op.taskId);});
+        }
+    });
+    return sortAdminPersonalTasks(result);
+}
+function loadAdminPersonalTasksLocal(path) {
+    path = String(path || '');
+    if (adminPersonalTasksScope === path) return;
+    adminPersonalTasksScope = path;
+    adminPersonalTasksBase = [];
+    adminPersonalTasksPending = [];
+    adminPersonalTasksLocalReady = false;
+    try {
+        var cachedRaw = localStorage.getItem(getAdminPersonalTasksCacheKey(path));
+        if (cachedRaw !== null) {
+            var cached = JSON.parse(cachedRaw);
+            if (Array.isArray(cached)) {
+                adminPersonalTasksBase = cached.filter(function(item){return item && item.id;});
+                adminPersonalTasksLocalReady = true;
+            }
+        }
+    } catch (error) { console.warn('Не удалось прочитать локальный список задач администраторов:', error); }
+    try {
+        var pendingRaw = localStorage.getItem(getAdminPersonalTasksOutboxKey(path));
+        var pending = pendingRaw ? JSON.parse(pendingRaw) : [];
+        if (Array.isArray(pending)) adminPersonalTasksPending = pending.filter(function(op){return op && op.id && op.type;});
+    } catch (error) { console.warn('Не удалось прочитать очередь задач администраторов:', error); }
+    if (adminPersonalTasksPending.length) adminPersonalTasksLocalReady = true;
+    adminPersonalTasks = applyAdminPersonalTaskOps(adminPersonalTasksBase, adminPersonalTasksPending);
+    adminPersonalTasksLoaded = adminPersonalTasksLocalReady;
+}
+function saveAdminPersonalTasksBase() {
+    try {
+        localStorage.setItem(getAdminPersonalTasksCacheKey(adminPersonalTasksScope), JSON.stringify(adminPersonalTasksBase || []));
+        adminPersonalTasksLocalReady = true;
+        return true;
+    } catch (error) {
+        console.warn('Не удалось сохранить локальный список задач администраторов:', error);
+        return false;
+    }
+}
+function saveAdminPersonalTasksOutbox() {
+    try {
+        localStorage.setItem(getAdminPersonalTasksOutboxKey(adminPersonalTasksScope), JSON.stringify(adminPersonalTasksPending || []));
+        return true;
+    } catch (error) {
+        console.warn('Не удалось сохранить очередь задач администраторов:', error);
+        return false;
+    }
+}
+function enqueueAdminPersonalTaskOp(operation) {
+    if (!adminPersonalTasksLocalReady || !adminPersonalTasksScope) {
+        alert('Для первого использования списка задач администраторов откройте его один раз при подключённом интернете.');
+        return false;
+    }
+    operation = Object.assign({}, operation, {
+        id:'admin_task_op_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,9),
+        createdAt:Date.now(),
+        orgPath:adminPersonalTasksScope
+    });
+    var next = adminPersonalTasksPending.slice();
+    if (operation.type === 'done') {
+        next = next.filter(function(op){return !(op.type === 'done' && String(op.taskId) === String(operation.taskId));});
+    }
+    next.push(operation);
+    var previous = adminPersonalTasksPending;
+    adminPersonalTasksPending = next;
+    if (!saveAdminPersonalTasksOutbox()) {
+        adminPersonalTasksPending = previous;
+        alert('Не удалось надёжно сохранить изменение на устройстве. Проверьте свободное место и повторите.');
+        return false;
+    }
+    adminPersonalTasks = applyAdminPersonalTaskOps(adminPersonalTasksBase, adminPersonalTasksPending);
+    adminPersonalTasksLoaded = true;
+    renderAdminPersonalTasks();
+    if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
+    syncPendingAdminPersonalTasks();
+    return true;
+}
+function syncPendingAdminPersonalTasks() {
+    if (!currentUser || currentUser.role !== 'admin' || !syncConnected || !deletionLedgersLoaded || !deletionLedgersFresh ||
+        !adminPersonalTasksRemoteReady || !adminPersonalTasksListenerPath || adminPersonalTasksListenerPath !== adminPersonalTasksScope ||
+        !db || typeof db.ref !== 'function' || adminPersonalTasksSyncInProgress) return Promise.resolve(false);
+    var queue = adminPersonalTasksPending.slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);});
+    if (!queue.length) return Promise.resolve(true);
+    adminPersonalTasksSyncInProgress = true;
+    var chain = Promise.resolve(true);
+    queue.forEach(function(op) {
+        chain = chain.then(function(previous) {
+            if (previous === false || !syncConnected || !deletionLedgersFresh || adminPersonalTasksScope !== adminPersonalTasksListenerPath) return false;
+            if (op.conflict) return true;
+            var ref = db.ref(adminPersonalTasksScope + '/' + safeAdminPersonalTaskKey(op.taskId || op.item && op.item.id || ''));
+            var write;
+            if (op.type === 'set') {
+                ref = db.ref(adminPersonalTasksScope + '/' + safeAdminPersonalTaskKey(op.item.id));
+                write = ref.set(op.item);
+            } else if (op.type === 'done') {
+                var stamp = Number(op.updatedAt || op.createdAt) || Date.now();
+                write = ref.transaction(function(current) {
+                    if (!current || Number(current.updatedAt || 0) > stamp) return;
+                    return Object.assign({}, current, {done:!!op.done, updatedAt:stamp});
+                }, undefined, false).then(function(result) {
+                    if (result && result.committed) return true;
+                    var remote = result && result.snapshot && result.snapshot.val ? result.snapshot.val() : null;
+                    if (!remote) return true;
+                    op.conflict = true;
+                    op.error = 'Задача была изменена другим администратором. Проверьте её состояние и отметьте повторно.';
+                    saveAdminPersonalTasksOutbox();
+                    renderAdminPersonalTasks();
+                    return true;
+                });
+            } else if (op.type === 'remove') {
+                write = ref.transaction(function(current) {
+                    if (!current) return;
+                    if (Number(current.updatedAt || 0) > Number(op.createdAt || 0)) return;
+                    return null;
+                }, undefined, false).then(function(result) {
+                    if (result && result.committed) return true;
+                    var remote = result && result.snapshot && result.snapshot.val ? result.snapshot.val() : null;
+                    if (!remote) return true;
+                    op.conflict = true;
+                    op.error = 'Задача была изменена другим администратором. Удаление не отправлено поверх более новой версии.';
+                    saveAdminPersonalTasksOutbox();
+                    renderAdminPersonalTasks();
+                    return true;
+                });
+            } else {
+                return true;
+            }
+            return Promise.resolve(write).then(function() {
+                var index = adminPersonalTasksPending.findIndex(function(item){return item && item.id === op.id;});
+                if (index >= 0) {
+                    var removed = adminPersonalTasksPending.splice(index,1)[0];
+                    if (removed.type === 'set') {
+                        adminPersonalTasksBase = adminPersonalTasksBase.filter(function(item){return String(item.id) !== String(removed.item.id);});
+                        adminPersonalTasksBase.push(removed.item);
+                    } else if (removed.type === 'done') {
+                        adminPersonalTasksBase = adminPersonalTasksBase.map(function(item) {
+                            return String(item.id) === String(removed.taskId)
+                                ? Object.assign({},item,{done:!!removed.done,updatedAt:Number(removed.updatedAt)||Number(removed.createdAt)||Date.now()})
+                                : item;
+                        });
+                    } else if (removed.type === 'remove') {
+                        adminPersonalTasksBase = adminPersonalTasksBase.filter(function(item){return String(item.id) !== String(removed.taskId);});
+                    }
+                }
+                if (!saveAdminPersonalTasksOutbox()) {
+                    adminPersonalTasksPending.push(op);
+                    console.warn('Операция уже отправлена, но очередь ещё не очищена; повторная отправка идемпотентна.');
+                }
+                saveAdminPersonalTasksBase();
+                adminPersonalTasks = applyAdminPersonalTaskOps(adminPersonalTasksBase,adminPersonalTasksPending);
+                return true;
+            }).catch(function(error) {
+                console.warn('Изменение личного списка задач ожидает синхронизации:', error);
+                return false;
+            });
+        });
+    });
+    return chain.then(function(result) {
+        adminPersonalTasksSyncInProgress = false;
+        adminPersonalTasksLoaded = true;
+        renderAdminPersonalTasks();
+        if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
+        return result;
+    }, function(error) {
+        adminPersonalTasksSyncInProgress = false;
+        console.warn('Не удалось синхронизировать личный список задач:', error);
+        renderAdminPersonalTasks();
+        return false;
+    });
+}
 function stopAdminPersonalTasksListener() {
     if (adminPersonalTasksListenerRef && adminPersonalTasksListenerHandler) {
         try { adminPersonalTasksListenerRef.off('value', adminPersonalTasksListenerHandler); } catch (e) {}
@@ -9828,53 +10031,73 @@ function stopAdminPersonalTasksListener() {
     adminPersonalTasksListenerRef = null;
     adminPersonalTasksListenerPath = '';
     adminPersonalTasksListenerHandler = null;
+    adminPersonalTasksRemoteReady = false;
     adminPersonalTasksLoaded = false;
+    adminPersonalTasksScope = '';
+    adminPersonalTasksBase = [];
+    adminPersonalTasksPending = [];
     adminPersonalTasks = [];
     if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
     if (typeof updateAchievementAttentionIndicator === 'function') updateAchievementAttentionIndicator();
 }
-
 function startAdminPersonalTasksListener() {
     var path = getAdminPersonalTasksPath();
-    if (!path || typeof db === 'undefined' || !db || typeof db.ref !== 'function') {
+    if (!path) {
         adminPersonalTasksLoaded = false;
         renderAdminPersonalTasks();
         if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
         return;
     }
-    if (adminPersonalTasksListenerRef && adminPersonalTasksListenerPath === path) return;
+    if (adminPersonalTasksListenerRef && adminPersonalTasksListenerPath === path) {
+        syncPendingAdminPersonalTasks();
+        return;
+    }
     if (adminPersonalTasksListenerRef && adminPersonalTasksListenerHandler) {
         try { adminPersonalTasksListenerRef.off('value', adminPersonalTasksListenerHandler); } catch (e) {}
     }
+    adminPersonalTasksListenerRef = null;
+    adminPersonalTasksListenerHandler = null;
     adminPersonalTasksListenerPath = path;
-    adminPersonalTasksLoaded = false;
+    loadAdminPersonalTasksLocal(path);
+    adminPersonalTasksRemoteReady = false;
     if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
-    adminPersonalTasksListenerRef = db.ref(path);
+    if (!db || typeof db.ref !== 'function') {
+        renderAdminPersonalTasks();
+        return;
+    }
+    var ref = db.ref(path);
+    adminPersonalTasksListenerRef = ref;
     adminPersonalTasksListenerHandler = function(snapshot) {
-        var remote = snapshot.val() || {};
+        if (adminPersonalTasksListenerRef !== ref || adminPersonalTasksListenerPath !== path) return;
+        var remote = snapshot && snapshot.val ? snapshot.val() || {} : {};
         var arr = [];
         Object.keys(remote).forEach(function(key) {
             var item = remote[key];
             if (!item || typeof item !== 'object') return;
             arr.push(Object.assign({}, item, {id:key}));
         });
-        arr.sort(function(a,b) {
-            if (!!a.done !== !!b.done) return a.done ? 1 : -1;
-            var da = a.dueDate || '9999-12-31', dbb = b.dueDate || '9999-12-31';
-            return da.localeCompare(dbb) || Number(b.createdAt || 0) - Number(a.createdAt || 0);
-        });
-        adminPersonalTasks = arr;
+        adminPersonalTasksBase = sortAdminPersonalTasks(arr);
+        adminPersonalTasksRemoteReady = true;
+        saveAdminPersonalTasksBase();
+        adminPersonalTasks = applyAdminPersonalTaskOps(adminPersonalTasksBase,adminPersonalTasksPending);
         adminPersonalTasksLoaded = true;
         renderAdminPersonalTasks();
         if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
+        syncPendingAdminPersonalTasks();
     };
-    adminPersonalTasksListenerRef.on('value', adminPersonalTasksListenerHandler, function(error) {
+    ref.on('value', adminPersonalTasksListenerHandler, function(error) {
+        if (adminPersonalTasksListenerRef !== ref || adminPersonalTasksListenerPath !== path) return;
         console.error('Не удалось загрузить общие задания администраторов:', error);
-        adminPersonalTasksLoaded = false;
-        renderAdminPersonalTasks('Не удалось загрузить общий список. Проверьте подключение и права Firebase.');
+        try { ref.off('value', adminPersonalTasksListenerHandler); } catch (e) {}
+        adminPersonalTasksListenerRef = null;
+        adminPersonalTasksListenerHandler = null;
+        adminPersonalTasksRemoteReady = false;
+        adminPersonalTasksLoaded = adminPersonalTasksLocalReady;
+        renderAdminPersonalTasks(adminPersonalTasksLoaded
+            ? 'Показана локальная копия. Изменения сохраняются на устройстве и синхронизируются после восстановления связи.'
+            : 'Для первого использования общего списка задач администраторов подключитесь к интернету.');
     });
 }
-
 function renderAdminPersonalTasks(statusOverride) {
     var panel = document.getElementById('adminPersonalTasksPanel');
     var list = document.getElementById('adminPersonalTasksList');
@@ -9883,13 +10106,15 @@ function renderAdminPersonalTasks(statusOverride) {
     if (typeof updateTaskAttentionIndicator === 'function') updateTaskAttentionIndicator();
     if (!currentUser || currentUser.role !== 'admin') { panel.style.display = 'none'; return; }
     panel.style.display = '';
+    var conflicts = adminPersonalTasksPending.filter(function(op){return op && op.conflict;}).length;
+    var pending = adminPersonalTasksPending.length;
     if (statusOverride) status.textContent = statusOverride;
-    else if (!adminPersonalTasksLoaded) status.textContent = 'Подключаем общий список заданий к Firebase…';
+    else if (!adminPersonalTasksLoaded) status.textContent = 'Для первого использования общего списка задач администраторов требуется интернет.';
+    else if (conflicts) status.textContent = 'Локальная копия · конфликтов: ' + conflicts + '. Проверьте изменения, которые не удалось объединить.';
+    else if (pending) status.textContent = 'Изменения сохранены на устройстве: ' + pending + '. Отправим их в общую базу после восстановления связи.';
+    else if (!adminPersonalTasksRemoteReady) status.textContent = 'Показана локальная копия общего списка задач.';
     else status.textContent = adminPersonalTasks.length ? ('Заданий: ' + adminPersonalTasks.length + ' · общий список для администраторов организации') : 'Пока нет заданий для администраторов.';
-    if (!adminPersonalTasksLoaded) {
-        list.innerHTML = '';
-        return;
-    }
+    if (!adminPersonalTasksLoaded) { list.innerHTML = ''; return; }
     if (!adminPersonalTasks.length) {
         list.innerHTML = '<p class="admin-personal-task-empty">Пока нет заданий. Добавьте первое — оно будет видно всем администраторам этой организации.</p>';
         return;
@@ -9897,11 +10122,11 @@ function renderAdminPersonalTasks(statusOverride) {
     var html = '';
     adminPersonalTasks.forEach(function(task) {
         var due = (task.dueDate ? ('Срок: ' + task.dueDate) : 'Без срока') + (task.ownerName ? (' · Добавил: ' + task.ownerName) : '');
-        html += '<article class="admin-personal-task-row' + (task.done ? ' is-done' : '') + '">' +
-            '<label class="admin-personal-task-check"><input type="checkbox" data-admin-personal-task-toggle="' + taskEscape(task.id) + '" ' + (task.done ? 'checked' : '') + '><span>' + taskEscape(task.title || 'Задание') + '</span></label>' +
-            '<span class="admin-personal-task-due">' + taskEscape(due) + '</span>' +
-            '<button type="button" class="btn btn-danger admin-personal-task-delete" data-admin-personal-task-delete="' + taskEscape(task.id) + '">Удалить</button>' +
-            '</article>';
+        html += '<article class="admin-personal-task-row' + (task.done ? ' is-done' : '') + '">'
+            + '<label class="admin-personal-task-check"><input type="checkbox" data-admin-personal-task-toggle="' + taskEscape(task.id) + '" ' + (task.done ? 'checked' : '') + '><span>' + taskEscape(task.title || 'Задание') + '</span></label>'
+            + '<span class="admin-personal-task-due">' + taskEscape(due) + '</span>'
+            + '<button type="button" class="btn btn-danger admin-personal-task-delete" data-admin-personal-task-delete="' + taskEscape(task.id) + '">Удалить</button>'
+            + '</article>';
     });
     list.innerHTML = html;
     list.querySelectorAll('[data-admin-personal-task-toggle]').forEach(function(control) {
@@ -9911,55 +10136,44 @@ function renderAdminPersonalTasks(statusOverride) {
         button.addEventListener('click', function() { deleteAdminPersonalTask(button.getAttribute('data-admin-personal-task-delete')); });
     });
 }
-
 function addAdminPersonalTask() {
     if (!currentUser || currentUser.role !== 'admin') { alert('Список доступен только администраторам.'); return; }
     if (typeof window.isVovaPrimaryOrgReadOnly === 'function' && window.isVovaPrimaryOrgReadOnly()) { alert('В первой организации для Вовы доступен только просмотр.'); return; }
-    if (!syncConnected || typeof db === 'undefined' || !db || typeof db.ref !== 'function') { alert('Для сохранения задания подключитесь к Firebase и повторите.'); return; }
     startAdminPersonalTasksListener();
-    if (!adminPersonalTasksLoaded) { alert('Дождитесь загрузки общего списка заданий и повторите.'); return; }
+    if (!adminPersonalTasksLoaded) { alert('Для первого использования общего списка задач администраторов подключитесь к интернету.'); return; }
     var titleEl = document.getElementById('adminPersonalTaskTitle');
     var dueEl = document.getElementById('adminPersonalTaskDueDate');
     var title = titleEl ? titleEl.value.trim() : '';
     var dueDate = dueEl ? String(dueEl.value || '') : '';
     if (!title) { alert('Введите текст задания.'); if (titleEl) titleEl.focus(); return; }
+    var path = getAdminPersonalTasksPath();
     var id = 'admin_task_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
-    var item = {title:title, dueDate:dueDate, done:false, createdAt:Date.now(), updatedAt:Date.now(), ownerId:String(currentUser.id), ownerName:String(currentUser.name || currentUser.username || '')};
-    db.ref(adminPersonalTasksListenerPath + '/' + id).set(item).then(function() {
-        if (titleEl) titleEl.value = '';
-        if (dueEl) dueEl.value = '';
-        if (titleEl) titleEl.focus();
-    }).catch(function(error) {
-        console.error('Не удалось сохранить личную задачу:', error);
-        alert('Не удалось сохранить задание. Проверьте соединение и права доступа Firebase.');
-    });
+    var item = {id:id,title:title,dueDate:dueDate,done:false,createdAt:Date.now(),updatedAt:Date.now(),ownerId:String(currentUser.id),ownerName:String(currentUser.name || currentUser.username || '')};
+    if (!enqueueAdminPersonalTaskOp({type:'set',item:item})) return;
+    if (titleEl) titleEl.value = '';
+    if (dueEl) dueEl.value = '';
+    if (titleEl) titleEl.focus();
 }
-
 function setAdminPersonalTaskDone(taskId, done) {
     if (typeof window.isVovaPrimaryOrgReadOnly === 'function' && window.isVovaPrimaryOrgReadOnly()) { alert('В первой организации для Вовы доступен только просмотр.'); renderAdminPersonalTasks(); return; }
-    if (!currentUser || currentUser.role !== 'admin' || !adminPersonalTasksListenerPath || !syncConnected || typeof db === 'undefined' || !db.ref) {
-        alert('Для изменения задания требуется подключение к Firebase.'); renderAdminPersonalTasks(); return;
+    if (!currentUser || currentUser.role !== 'admin' || !adminPersonalTasksLoaded) {
+        alert('Сначала загрузите общий список задач администраторов при подключении к интернету.');
+        renderAdminPersonalTasks();
+        return;
     }
     if (!(adminPersonalTasks || []).some(function(task) { return String(task.id) === String(taskId); })) { renderAdminPersonalTasks(); return; }
-    db.ref(adminPersonalTasksListenerPath + '/' + safeAdminPersonalTaskKey(taskId)).update({done:!!done, updatedAt:Date.now()}).catch(function(error) {
-        console.error('Не удалось изменить задание администратора:', error);
-        alert('Не удалось обновить задание. Проверьте подключение.');
-        renderAdminPersonalTasks();
-    });
+    enqueueAdminPersonalTaskOp({type:'done',taskId:String(taskId),done:!!done,updatedAt:Date.now()});
 }
-
 function deleteAdminPersonalTask(taskId) {
-    if (!currentUser || currentUser.role !== 'admin' || !adminPersonalTasksListenerPath || !syncConnected || typeof db === 'undefined' || !db.ref) {
-        alert('Для удаления задания требуется подключение к Firebase.'); return;
+    if (!currentUser || currentUser.role !== 'admin' || !adminPersonalTasksLoaded) {
+        alert('Сначала загрузите общий список задач администраторов при подключении к интернету.');
+        return;
     }
     var task = (adminPersonalTasks || []).find(function(item) { return String(item.id) === String(taskId); });
     if (!task) { alert('Задача уже удалена или недоступна.'); return; }
     if (typeof window.isVovaPrimaryOrgReadOnly === 'function' && window.isVovaPrimaryOrgReadOnly()) { alert('В первой организации для Вовы доступен только просмотр.'); return; }
     if (!confirm('Удалить задание «' + String(task.title || '') + '» для всех администраторов?')) return;
-    db.ref(adminPersonalTasksListenerPath + '/' + safeAdminPersonalTaskKey(taskId)).remove().catch(function(error) {
-        console.error('Не удалось удалить задание администратора:', error);
-        alert('Не удалось удалить задачу. Проверьте подключение.');
-    });
+    enqueueAdminPersonalTaskOp({type:'remove',taskId:String(taskId)});
 }
 
 function renderTasks() {
