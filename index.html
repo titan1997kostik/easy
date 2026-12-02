@@ -5446,8 +5446,11 @@ function applyPurchaseQueueOperation(items,op){
     }else if(op.type==='remove'){
         result=result.filter(function(item){return !(String(item.productId)===String(op.productId)&&String(item.storeId)===String(op.storeId));});
     }else if(op.type==='reset'){
-        var store=String(op.storeId||'all');
-        result=store==='all'?[]:result.filter(function(item){return String(item.storeId)!==store;});
+        var store=String(op.storeId||'all'),cutoff=Number(op.createdAt)||0;
+        result=result.filter(function(item){
+            var matchesStore=store==='all'||String(item.storeId)===store;
+            return !matchesStore||Number(item.addedAt||0)>cutoff;
+        });
     }
     return result;
 }
@@ -5513,7 +5516,8 @@ function flushPurchaseQueuePendingOps(){
                     var next={};
                     Object.keys(current).forEach(function(key){
                         var item=current[key];
-                        if(String(op.storeId||'all')!=='all'&&item&&String(item.storeId)!==String(op.storeId))next[key]=item;
+                        var matchesStore=String(op.storeId||'all')==='all'||item&&String(item.storeId)===String(op.storeId);
+                        if(!matchesStore||item&&Number(item.addedAt||0)>Number(op.createdAt||0))next[key]=item;
                     });
                     return next;
                 },undefined,false).then(function(result){
