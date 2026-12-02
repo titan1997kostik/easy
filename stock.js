@@ -45,17 +45,140 @@
   var movementsQueryFallback = false;
   var replenishmentCache = Object.create(null);
   var replenishmentCacheRevision = 0;
-  var moveQueueItems = [], moveQueueRef = null, moveQueueListener = null, moveQueueScope = '', moveQueueError = '';
+  var moveQueueItems = [], moveQueueRemoteBaseItems = [], moveQueuePendingOps = [], moveQueuePendingScope = '';
+  var moveQueueRef = null, moveQueueListener = null, moveQueueScope = '', moveQueueRemoteReady = false, moveQueueFlushInProgress = false, moveQueueError = '';
   var stockLocalCacheScope = '', stockLocalCacheLoaded = false, stockCacheSavedAt = 0;
   var stockOfflineOps = Object.create(null), stockOfflineOpsReady = false, stockOfflineDbPromise = null, stockOfflineFlushInProgress = false;
   var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1';
   function moveQueuePath(scope){return 'stock_move_queue_data/'+String(scope||'').replace(/[.#$\/\[\]]/g,'_');}
   function moveQueueItemKey(item){return [item.productId,item.sourceId,item.targetId].map(function(value){return encodeURIComponent(String(value||'')).replace(/\./g,'%2E');}).join('__');}
-  function stopMoveQueueSync(){if(moveQueueRef&&moveQueueListener)moveQueueRef.off('value',moveQueueListener);moveQueueRef=null;moveQueueListener=null;moveQueueScope='';}
-  function startMoveQueueSync(){if(!isAdmin()||!canWriteOnline()){stopMoveQueueSync();return;}var scope=org();if(moveQueueRef&&moveQueueScope===scope)return;stopMoveQueueSync();moveQueueScope=scope;moveQueueError='';moveQueueRef=db.ref(moveQueuePath(scope));moveQueueListener=function(snapshot){var value=snapshot&&snapshot.val?snapshot.val()||{}:{};moveQueueItems=Object.keys(value).map(function(key){var item=value[key];return item&&typeof item==='object'?Object.assign({id:key},item):null;}).filter(Boolean);moveQueueItems.sort(function(a,b){return Number(a.addedAt||0)-Number(b.addedAt||0);});moveQueueError='';render();};moveQueueRef.on('value',moveQueueListener,function(error){moveQueueError='Не удалось загрузить список: '+String(error&&error.message||error||'ошибка Firebase');render();});}
-  function addMoveQueueItem(item){if(!isAdmin()||!canWriteOnline())return;var record={productId:String(item.productId),productName:String(item.productName||'Без названия'),category:String(item.category||''),photoUrl:String(item.photoUrl||''),sourceId:String(item.sourceId),sourceName:String(item.sourceName||''),sourceSizes:Array.isArray(item.sourceSizes)?item.sourceSizes.slice():[],targetId:String(item.targetId),targetName:String(item.targetName||''),targetSizes:Array.isArray(item.targetSizes)?item.targetSizes.slice():[],targetStock:Number(item.targetStock)||0,targetSummary:String(item.targetSummary||''),afterSizes:Array.isArray(item.afterSizes)?item.afterSizes.slice():[],afterSummary:String(item.afterSummary||''),quantity:Number(item.quantity)||0,sizeSummary:String(item.sizeSummary||''),actionLabel:String(item.actionLabel||''),reason:String(item.reason||''),addedAt:Date.now(),addedBy:String(user().username||user().name||user().id||'')};db.ref(moveQueuePath(org())+'/'+moveQueueItemKey(record)).set(record).then(function(){addAuditSafe('stock_move_queue_add','Добавлено в список «К перемещению»: '+record.productName+' ('+record.sourceName+' → '+record.targetName+')');}).catch(function(error){alert('Не удалось добавить товар в список: '+String(error&&error.message||error));});}
-  function removeMoveQueueItem(id){if(!isAdmin()||!canWriteOnline()||!id)return;db.ref(moveQueuePath(org())+'/'+String(id)).remove().catch(function(error){alert('Не удалось удалить позицию: '+String(error&&error.message||error));});}
-  function clearMoveQueue(){if(!isAdmin()||!canWriteOnline()||!moveQueueItems.length)return;if(!confirm('Очистить весь список «К перемещению»?'))return;db.ref(moveQueuePath(org())).remove().catch(function(error){alert('Не удалось очистить список: '+String(error&&error.message||error));});}
+  function moveQueueCacheKey(scope){return 'easy_stock_move_queue_v1_'+encodeURIComponent(String(scope||org()));}
+  function moveQueueOutboxKey(scope){return 'easy_stock_move_queue_outbox_v1_'+encodeURIComponent(String(scope||org()));}
+  function loadMoveQueueLocal(scope){
+    scope=String(scope||org());
+    if(moveQueuePendingScope!==scope){
+      moveQueuePendingScope=scope;moveQueuePendingOps=[];
+      try{var cached=JSON.parse(localStorage.getItem(moveQueueCacheKey(scope))||'[]');moveQueueRemoteBaseItems=Array.isArray(cached)?cached.filter(Boolean):[];}catch(e){moveQueueRemoteBaseItems=[];}
+      try{var pending=JSON.parse(localStorage.getItem(moveQueueOutboxKey(scope))||'[]');moveQueuePendingOps=Array.isArray(pending)?pending.filter(function(op){return op&&op.id&&op.type;}):[];}catch(e){moveQueuePendingOps=[];}
+    }
+    moveQueueItems=applyMoveQueueOps(moveQueueRemoteBaseItems,moveQueuePendingOps);
+    return moveQueueItems;
+  }
+  function applyMoveQueueOps(base,ops){
+    var result=(Array.isArray(base)?base:[]).slice();
+    (ops||[]).slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);}).forEach(function(op){
+      if(op.type==='set'&&op.item){
+        result=result.filter(function(item){return String(item.id)!==String(op.item.id);});
+        result.push(op.item);
+      }else if(op.type==='remove'){
+        result=result.filter(function(item){return String(item.id)!==String(op.itemId);});
+      }else if(op.type==='clear'){
+        result=result.filter(function(item){return Number(item.addedAt||0)>Number(op.cutoffAt||0);});
+      }
+    });
+    result.sort(function(a,b){return Number(a.addedAt||0)-Number(b.addedAt||0);});
+    return result;
+  }
+  function saveMoveQueueLocal(scope){
+    scope=String(scope||org());
+    moveQueueItems=applyMoveQueueOps(moveQueueRemoteBaseItems,moveQueuePendingOps);
+    try{
+      localStorage.setItem(moveQueueCacheKey(scope),JSON.stringify(moveQueueItems));
+      localStorage.setItem(moveQueueOutboxKey(scope),JSON.stringify(moveQueuePendingOps));
+      return true;
+    }catch(error){console.warn('Не удалось сохранить список «К перемещению» на устройстве:',error);return false;}
+  }
+  function moveQueueStatusText(){
+    var count=moveQueuePendingOps.length;
+    if(count)return 'Сохранено на этом устройстве · ожидает синхронизации: '+count;
+    return moveQueueRemoteReady?'Список синхронизирован с Firebase.':'Локальная копия списка. Новые изменения сохраняются на устройстве.';
+  }
+  function moveQueueCanEditLocally(){
+    return !!(isAdmin()&&window.deletionLedgersVerifiedOnce===true&&stockCacheReady()&&loaded.products&&loaded.balances&&loaded.directions);
+  }
+  function enqueueMoveQueueOp(op){
+    var scope=org();
+    loadMoveQueueLocal(scope);
+    op=Object.assign({},op,{id:uid('moveq'),org:scope,createdAt:Date.now()});
+    moveQueuePendingOps.push(op);
+    if(!saveMoveQueueLocal(scope)){
+      moveQueuePendingOps=moveQueuePendingOps.filter(function(item){return item.id!==op.id;});
+      moveQueueItems=applyMoveQueueOps(moveQueueRemoteBaseItems,moveQueuePendingOps);
+      alert('Не удалось надёжно сохранить список на устройстве. Проверьте свободное место и повторите.');
+      return false;
+    }
+    moveQueueError='';render();flushMoveQueuePendingOps();return true;
+  }
+  function flushMoveQueuePendingOps(){
+    var scope=org();
+    if(moveQueueFlushInProgress||!isAdmin()||!canWriteOnline()||!moveQueueRemoteReady||moveQueueScope!==scope)return Promise.resolve(false);
+    if(!moveQueuePendingOps.length)return Promise.resolve(true);
+    moveQueueFlushInProgress=true;
+    var queue=moveQueuePendingOps.slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);});
+    var chain=Promise.resolve(true);
+    queue.forEach(function(op){
+      chain=chain.then(function(previous){
+        if(previous===false||!canWriteOnline()||scope!==org())return false;
+        var ref=db.ref(moveQueuePath(scope)),write;
+        if(op.type==='set')write=ref.child(String(op.item.id)).set(op.item);
+        else if(op.type==='remove')write=ref.child(String(op.itemId)).remove();
+        else if(op.type==='clear'){
+          write=ref.transaction(function(current){
+            current=current&&typeof current==='object'?current:{};
+            var next={};
+            Object.keys(current).forEach(function(key){var item=current[key];if(item&&Number(item.addedAt||0)>Number(op.cutoffAt||0))next[key]=item;});
+            return next;
+          },undefined,false).then(function(result){if(!result||!result.committed)throw new Error('Не удалось подтвердить очистку списка.');return true;});
+        }else return true;
+        return Promise.resolve(write).then(function(){
+          var index=moveQueuePendingOps.findIndex(function(item){return item&&item.id===op.id;});
+          if(index>=0)moveQueuePendingOps.splice(index,1);
+          if(op.type==='set'){
+            moveQueueRemoteBaseItems=moveQueueRemoteBaseItems.filter(function(item){return String(item.id)!==String(op.item.id);});
+            moveQueueRemoteBaseItems.push(op.item);
+          }else if(op.type==='remove'){
+            moveQueueRemoteBaseItems=moveQueueRemoteBaseItems.filter(function(item){return String(item.id)!==String(op.itemId);});
+          }else if(op.type==='clear'){
+            moveQueueRemoteBaseItems=moveQueueRemoteBaseItems.filter(function(item){return Number(item.addedAt||0)>Number(op.cutoffAt||0);});
+          }
+          if(!saveMoveQueueLocal(scope))console.warn('Изменение списка уже принято Firebase, локальная очередь будет очищена при следующем сохранении.');
+          return true;
+        }).catch(function(error){moveQueueError='Список сохранён на устройстве и ожидает синхронизации: '+String(error&&error.message||error);return false;});
+      });
+    });
+    return chain.then(function(result){moveQueueFlushInProgress=false;moveQueueItems=applyMoveQueueOps(moveQueueRemoteBaseItems,moveQueuePendingOps);render();return result;},function(error){moveQueueFlushInProgress=false;moveQueueError=String(error&&error.message||error);render();return false;});
+  }
+  function stopMoveQueueSync(){if(moveQueueRef&&moveQueueListener)moveQueueRef.off('value',moveQueueListener);moveQueueRef=null;moveQueueListener=null;moveQueueScope='';moveQueueRemoteReady=false;}
+  function startMoveQueueSync(){
+    if(!isAdmin()){stopMoveQueueSync();moveQueueItems=[];render();return;}
+    var scope=org();loadMoveQueueLocal(scope);
+    if(moveQueueRef&&moveQueueScope===scope){flushMoveQueuePendingOps();render();return;}
+    stopMoveQueueSync();moveQueueScope=scope;moveQueueError='';moveQueueRemoteReady=false;
+    if(!db||typeof db.ref!=='function'){render();return;}
+    var ref=db.ref(moveQueuePath(scope));moveQueueRef=ref;
+    moveQueueListener=function(snapshot){
+      if(moveQueueScope!==scope||moveQueueRef!==ref)return;
+      var value=snapshot&&snapshot.val?snapshot.val()||{}:{};
+      moveQueueRemoteBaseItems=Object.keys(value).map(function(key){var item=value[key];return item&&typeof item==='object'?Object.assign({id:key},item):null;}).filter(Boolean);
+      moveQueueRemoteReady=true;moveQueueError='';saveMoveQueueLocal(scope);flushMoveQueuePendingOps();render();
+    };
+    ref.on('value',moveQueueListener,function(error){
+      if(moveQueueScope!==scope||moveQueueRef!==ref)return;
+      moveQueueError='Общий список не загрузился. Локальные изменения сохранены: '+String(error&&error.message||error||'ошибка Firebase');
+      moveQueueRemoteReady=false;render();
+    });
+    render();
+  }
+  function addMoveQueueItem(item){
+    if(!moveQueueCanEditLocally()){if(!isAdmin())return;alert('Для первого использования помощника перемещений загрузите каталог и остатки при подключении к интернету.');return;}
+    if(!item||!item.productId||!item.sourceId||!item.targetId)return;
+    var record={id:moveQueueItemKey(item),productId:String(item.productId),productName:String(item.productName||'Без названия'),category:String(item.category||''),photoUrl:String(item.photoUrl||''),sourceId:String(item.sourceId),sourceName:String(item.sourceName||''),sourceSizes:Array.isArray(item.sourceSizes)?item.sourceSizes.slice():[],targetId:String(item.targetId),targetName:String(item.targetName||''),targetSizes:Array.isArray(item.targetSizes)?item.targetSizes.slice():[],targetStock:Number(item.targetStock)||0,targetSummary:String(item.targetSummary||''),afterSizes:Array.isArray(item.afterSizes)?item.afterSizes.slice():[],afterSummary:String(item.afterSummary||''),quantity:Number(item.quantity)||0,sizeSummary:String(item.sizeSummary||''),actionLabel:String(item.actionLabel||''),reason:String(item.reason||''),addedAt:Date.now(),addedBy:String(user().username||user().name||user().id||'')};
+    var added=enqueueMoveQueueOp({type:'set',item:record});
+    if(added)addAuditSafe('stock_move_queue_add','Добавлено в список «К перемещению»: '+record.productName+' ('+record.sourceName+' → '+record.targetName+')');
+  }
+  function removeMoveQueueItem(id){if(!moveQueueCanEditLocally()||!id)return;enqueueMoveQueueOp({type:'remove',itemId:String(id)});}
+  function clearMoveQueue(){if(!moveQueueCanEditLocally()||!moveQueueItems.length)return;if(!confirm('Очистить весь список «К перемещению»?'))return;enqueueMoveQueueOp({type:'clear',cutoffAt:Date.now()});}
+  function invalidateReplenishmentCache(){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor')render(); }
   function invalidateReplenishmentCache(){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor')render(); }
 
   function user(){ return window.currentUser || null; }
@@ -665,7 +788,7 @@
     });
     if(advisorCategoryFilter!=='all'&&!Object.prototype.hasOwnProperty.call(categoryMap,advisorCategoryFilter))advisorCategoryFilter='all';
     var categoryKeys=Object.keys(categoryMap).sort(function(a,b){return categoryMap[a].localeCompare(categoryMap[b],'ru');});
-    var queueHtml='<section class="card" style="margin-bottom:14px;border:1px solid var(--primary);"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><div><h3 style="margin:0 0 4px;border:0;padding:0;">К перемещению · '+moveQueueItems.length+'</h3><div style="font-size:12px;color:var(--text-light);">Отобранные вами предложения. Добавление сюда не выполняет складское перемещение.</div></div>'+(moveQueueItems.length?'<button type="button" class="btn btn-secondary" data-stock-move-queue-clear="1">Очистить список</button>':'')+'</div>';
+    var queueHtml='<section class="card" style="margin-bottom:14px;border:1px solid var(--primary);"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><div><h3 style="margin:0 0 4px;border:0;padding:0;">К перемещению · '+moveQueueItems.length+'</h3><div style="font-size:12px;color:var(--text-light);">Отобранные вами предложения. Добавление сюда не выполняет складское перемещение.</div></div>'+(moveQueueItems.length?'<button type="button" class="btn btn-secondary" data-stock-move-queue-clear="1">Очистить список</button>':'')+'</div><p style="font-size:12px;color:var(--text-light);margin-top:8px;">'+esc(moveQueueStatusText())+'</p>';
     if(moveQueueError)queueHtml+='<p style="font-size:12px;color:#b42318;margin-top:8px;">'+esc(moveQueueError)+'</p>';
     if(moveQueueItems.length){
       queueHtml+='<div style="display:grid;gap:12px;margin-top:12px;">';
