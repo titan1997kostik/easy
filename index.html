@@ -13565,7 +13565,8 @@ function saveStoreSalesPlan() {
     }
     if (Math.floor(checks) !== checks) { alert('Количество чеков должно быть целым числом.'); return; }
     var storeId = String(storeInput.value), org = getSalesPlanOrg(storeId);
-    var old = getStoreSalesPlan(storeId, month) || {};
+    var previousPlan = getStoreSalesPlan(storeId, month);
+    var old = previousPlan || {};
     var plan = {
         org:org, storeId:storeId, storeName:STORES[storeId] || '', month:month,
         revenueTarget:revenue, checksTarget:checks,
@@ -13577,9 +13578,12 @@ function saveStoreSalesPlan() {
     if (!storeSalesPlans[org][storeId]) storeSalesPlans[org][storeId] = {};
     storeSalesPlans[org][storeId][month] = plan;
     var pendingKey = org + '|' + storeId + '|' + month;
+    var previousPendingPlan = pendingSalesPlanWrites[pendingKey];
     pendingSalesPlanWrites[pendingKey] = { org:org, storeId:storeId, month:month, plan:plan, queuedAt:Date.now() };
     if (!savePendingSalesPlanWrites()) {
-        if (old && old.updatedAt) storeSalesPlans[org][storeId][month] = old;
+        if (previousPendingPlan) pendingSalesPlanWrites[pendingKey] = previousPendingPlan;
+        else delete pendingSalesPlanWrites[pendingKey];
+        if (previousPlan) storeSalesPlans[org][storeId][month] = previousPlan;
         else delete storeSalesPlans[org][storeId][month];
         saveSalesPlanCaches();
         loadSalesPlanFormFromSelected();
