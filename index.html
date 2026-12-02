@@ -3139,6 +3139,7 @@ function resumeFirebaseSyncAfterNetworkChange(source) {
             if (typeof window.stockRetryFailedLoads === 'function') window.stockRetryFailedLoads();
             else if (typeof window.stockSyncSubscriptions === 'function') window.stockSyncSubscriptions();
             if (typeof startPurchaseQueueSync === 'function') startPurchaseQueueSync();
+            if (currentUser.role === 'admin' && typeof startAdminPersonalTasksListener === 'function') startAdminPersonalTasksListener();
             if (typeof updatePendingSalesNotice === 'function') updatePendingSalesNotice();
         }
     }
@@ -9921,6 +9922,8 @@ function enqueueAdminPersonalTaskOp(operation) {
     adminPersonalTasksPending = next;
     if (!saveAdminPersonalTasksOutbox()) {
         adminPersonalTasksPending = previous;
+        adminPersonalTasks = applyAdminPersonalTaskOps(adminPersonalTasksBase, adminPersonalTasksPending);
+        renderAdminPersonalTasks();
         alert('Не удалось надёжно сохранить изменение на устройстве. Проверьте свободное место и повторите.');
         return false;
     }
@@ -9982,6 +9985,13 @@ function syncPendingAdminPersonalTasks() {
                 return true;
             }
             return Promise.resolve(write).then(function() {
+                // A newer remote edit must not be hidden by removing the local conflict from the outbox.
+                if (op.conflict) {
+                    adminPersonalTasks = applyAdminPersonalTaskOps(adminPersonalTasksBase, adminPersonalTasksPending);
+                    adminPersonalTasksLoaded = true;
+                    renderAdminPersonalTasks();
+                    return true;
+                }
                 var index = adminPersonalTasksPending.findIndex(function(item){return item && item.id === op.id;});
                 if (index >= 0) {
                     var removed = adminPersonalTasksPending.splice(index,1)[0];
