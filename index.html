@@ -5859,12 +5859,14 @@ function syncPendingPurchaseStockThresholds() {
             return window.db.ref(path).set(item.entry).then(function() {
                 if (purchaseStockThresholdWrites[key] === stamp) delete purchaseStockThresholdWrites[key];
                 var latest = purchaseStockThresholdPending[key];
-                if (latest && Number(latest.entry && latest.entry.updatedAt) === stamp) {
+                var newerPending = !!(latest && Number(latest.entry && latest.entry.updatedAt) !== stamp);
+                if (latest && !newerPending) {
                     delete purchaseStockThresholdPending[key];
                     savePurchaseStockThresholdPending(scope);
                 }
                 var status = document.getElementById('purchaseStockControlStatus');
                 if (status && !Object.keys(purchaseStockThresholdPending).length) status.textContent = 'Пороги сохранены и синхронизированы.';
+                if (newerPending) setTimeout(function() { syncPendingPurchaseStockThresholds(); }, 0);
                 return true;
             }).catch(function(error) {
                 if (purchaseStockThresholdWrites[key] === stamp) delete purchaseStockThresholdWrites[key];
@@ -5951,15 +5953,18 @@ function savePurchaseStockThreshold(input) {
     var entry = { urgentMax: urgentMax, lowMax: lowMax, updatedAt: Date.now(), updatedBy: String(currentUser.username || currentUser.id || '') };
     var storeKey = purchaseStockSafeKey(storeId), categoryStorageKey = purchaseStockSafeKey(categoryKey);
     if (!purchaseStockThresholds[storeKey]) purchaseStockThresholds[storeKey] = Object.create(null);
-    purchaseStockThresholds[storeKey][categoryStorageKey] = entry;
-    try { localStorage.setItem(purchaseStockThresholdStorageKey(scope), JSON.stringify(purchaseStockThresholds)); } catch (e) {}
+    var previousThreshold = purchaseStockThresholds[storeKey][categoryStorageKey];
     var pendingKey = storeKey + '|' + categoryStorageKey;
     purchaseStockThresholdPending[pendingKey] = { storeId:storeId, categoryKey:categoryKey, entry:entry, org:scope };
     var statusNode = document.getElementById('purchaseStockControlStatus');
     if (!savePurchaseStockThresholdPending(scope)) {
+        if (previousThreshold) purchaseStockThresholds[storeKey][categoryStorageKey] = previousThreshold;
+        else delete purchaseStockThresholds[storeKey][categoryStorageKey];
         if (statusNode) statusNode.textContent = 'Не удалось сохранить порог в локальной очереди. Проверьте свободное место и повторите.';
         return;
     }
+    purchaseStockThresholds[storeKey][categoryStorageKey] = entry;
+    try { localStorage.setItem(purchaseStockThresholdStorageKey(scope), JSON.stringify(purchaseStockThresholds)); } catch (e) {}
     if (statusNode) statusNode.textContent = 'Порог сохранён на устройстве. Синхронизация выполнится автоматически после восстановления связи.';
     syncPendingPurchaseStockThresholds();
     var quantity = Number(row.getAttribute('data-current-quantity') || 0);
@@ -10406,14 +10411,28 @@ function saveRecurringExpense() {
     };
     if (allStores) item.org = currentOrgKey;
     recurringExpenses.push(item);
-    saveAllToLocal();
-    uploadPendingLocalRecord('recurring_expenses_data/' + id, item);
-    addAudit('recurring_expense_add', 'Добавлен регулярный расход «' + title + '»: ' + formatRubles(monthlyAmount) + ' в месяц, ' + (allStores ? 'все магазины (общий расход)' : (STORES[storeId] || storeId)));
-    if (nameInput) nameInput.value = '';
-    if (amountInput) amountInput.value = '';
-    if (endInput) endInput.value = '';
-    renderRecurringExpenseManager();
-    drawChart();
+    var recurringCacheSaved = saveAllToLocal();
+    var recurringUploadPromise = uploadPendingLocalRecord('recurring_expenses_data/' + id, item);
+    function finishRecurringExpenseSave() {
+        addAudit('recurring_expense_add', 'Добавлен регулярный расход «' + title + '»: ' + formatRubles(monthlyAmount) + ' в месяц, ' + (allStores ? 'все магазины (общий расход)' : (STORES[storeId] || storeId)));
+        if (nameInput) nameInput.value = '';
+        if (amountInput) amountInput.value = '';
+        if (endInput) endInput.value = '';
+        renderRecurringExpenseManager();
+        drawChart();
+    }
+    function failRecurringExpenseSave() {
+        recurringExpenses = (recurringExpenses || []).filter(function(row) { return !row || String(row.id) !== id; });
+        saveAllToLocal();
+        alert('Не удалось надёжно сохранить регулярный расход на устройстве. Поля формы оставлены без изменений. Проверьте свободное место и повторите.');
+    }
+    if (!recurringCacheSaved) {
+        Promise.resolve(recurringUploadPromise).then(function(saved) {
+            if (saved) finishRecurringExpenseSave(); else failRecurringExpenseSave();
+        }).catch(failRecurringExpenseSave);
+        return;
+    }
+    finishRecurringExpenseSave();
 }
 
 function deleteRecurringExpense(id) {
@@ -13213,9 +13232,11 @@ function syncPendingSalesPlans() {
                     return true;
                 }
                 var currentPending = pendingSalesPlanWrites[key];
-                if (currentPending && Number(currentPending.plan && currentPending.plan.updatedAt) === stamp) delete pendingSalesPlanWrites[key];
+                var newerPending = !!(currentPending && Number(currentPending.plan && currentPending.plan.updatedAt) !== stamp);
+                if (currentPending && !newerPending) delete pendingSalesPlanWrites[key];
                 savePendingSalesPlanWrites();
                 saveSalesPlanCaches();
+                if (newerPending) setTimeout(function() { syncPendingSalesPlans(); }, 0);
                 var status = document.getElementById('salesPlanSaveStatus');
                 if (status) status.textContent = Object.keys(pendingSalesPlanWrites).length
                     ? 'План синхронизирован. Есть другие планы, ожидающие отправки.'
@@ -13535,6 +13556,10 @@ function saveStoreSalesPlan() {
     var pendingKey = org + '|' + storeId + '|' + month;
     pendingSalesPlanWrites[pendingKey] = { org:org, storeId:storeId, month:month, plan:plan, queuedAt:Date.now() };
     if (!savePendingSalesPlanWrites()) {
+        if (old && old.updatedAt) storeSalesPlans[org][storeId][month] = old;
+        else delete storeSalesPlans[org][storeId][month];
+        saveSalesPlanCaches();
+        loadSalesPlanFormFromSelected();
         if (status) status.textContent = 'Не удалось сохранить очередь плана на устройстве. Проверьте свободное место и повторите.';
         return;
     }
