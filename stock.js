@@ -107,6 +107,7 @@
     if(!saveMoveQueueLocal(scope)){
       moveQueuePendingOps=moveQueuePendingOps.filter(function(item){return item.id!==op.id;});
       moveQueueItems=applyMoveQueueOps(moveQueueRemoteBaseItems,moveQueuePendingOps);
+      render();
       alert('Не удалось надёжно сохранить список на устройстве. Проверьте свободное место и повторите.');
       return false;
     }
