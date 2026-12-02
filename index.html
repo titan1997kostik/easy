@@ -3025,8 +3025,8 @@ function completeFirebaseBootstrapIfReady() {
     if (currentUser) renderAll();
     startSalesExpensesSync();
     flushPurchaseQueuePendingOps();
-    syncPendingPurchaseStockThresholds();
-    syncPendingSalesPlans();
+    if (typeof syncPendingPurchaseStockThresholds === 'function') syncPendingPurchaseStockThresholds();
+    if (typeof syncPendingSalesPlans === 'function') syncPendingSalesPlans();
     if (typeof window.stockFlushOfflineOperations === 'function') window.stockFlushOfflineOperations();
     return true;
 }
@@ -5809,6 +5809,7 @@ var purchaseStockThresholds = Object.create(null);
 var purchaseStockThresholdScope = '';
 var purchaseStockThresholdLoadPending = false;
 var purchaseStockThresholdPending = Object.create(null);
+var purchaseStockThresholdWrites = Object.create(null);
 var purchaseStockThresholdListenerRef = null;
 var purchaseStockThresholdListenerFn = null;
 var purchaseStockThresholdListenerScope = '';
@@ -5845,11 +5846,14 @@ function syncPendingPurchaseStockThresholds() {
         chain = chain.then(function(previous) {
             if (previous === false || !syncConnected || !deletionLedgersFresh || purchaseStockThresholdScope !== scope) return false;
             var item = purchaseStockThresholdPending[key];
-            if (!item || !item.entry) return true;
+            if (!item || !item.entry || purchaseStockThresholdWrites[key]) return true;
+            var stamp = Number(item.entry.updatedAt) || 0;
             var path = 'store_category_stock_thresholds/' + purchaseStockSafeKey(scope) + '/' + purchaseStockSafeKey(item.storeId) + '/' + purchaseStockSafeKey(item.categoryKey);
+            purchaseStockThresholdWrites[key] = stamp;
             return window.db.ref(path).set(item.entry).then(function() {
+                if (purchaseStockThresholdWrites[key] === stamp) delete purchaseStockThresholdWrites[key];
                 var latest = purchaseStockThresholdPending[key];
-                if (latest && Number(latest.entry && latest.entry.updatedAt) === Number(item.entry.updatedAt)) {
+                if (latest && Number(latest.entry && latest.entry.updatedAt) === stamp) {
                     delete purchaseStockThresholdPending[key];
                     savePurchaseStockThresholdPending(scope);
                 }
@@ -5857,6 +5861,7 @@ function syncPendingPurchaseStockThresholds() {
                 if (status && !Object.keys(purchaseStockThresholdPending).length) status.textContent = 'Пороги сохранены и синхронизированы.';
                 return true;
             }).catch(function(error) {
+                if (purchaseStockThresholdWrites[key] === stamp) delete purchaseStockThresholdWrites[key];
                 console.warn('Порог остатка ожидает синхронизации:', error);
                 var status = document.getElementById('purchaseStockControlStatus');
                 if (status) status.textContent = 'Пороги сохранены на устройстве и ожидают восстановления связи.';
@@ -13163,7 +13168,14 @@ function syncPendingSalesPlans() {
         chain = chain.then(function(previous) {
             if (previous === false || !syncConnected || !deletionLedgersFresh) return false;
             var pending = pendingSalesPlanWrites[key];
-            if (!pending || !pending.plan || pending.conflict || salesPlanWritesInProgress[key]) return true;
+            if (!pending || !pending.plan) return true;
+            if (String(pending.org) !== getSalesPlanOrg(pending.storeId)) return true;
+            if (pending.conflict) {
+                var conflictStatus = document.getElementById('salesPlanSaveStatus');
+                if (conflictStatus) conflictStatus.textContent = pending.error || 'Конфликт версии плана. Проверьте актуальные данные.';
+                return true;
+            }
+            if (salesPlanWritesInProgress[key]) return true;
             if (isStoreDeleted(pending.storeId) || !isStoreVisibleForUser(pending.storeId)) {
                 pending.conflict = true;
                 pending.error = 'Магазин удалён или больше недоступен в этой организации.';
