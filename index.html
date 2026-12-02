@@ -9842,7 +9842,8 @@ function sortAdminPersonalTasks(items) {
 function applyAdminPersonalTaskOps(base, operations) {
     var result = (Array.isArray(base) ? base : []).slice();
     (operations || []).slice().sort(function(a,b){return Number(a.createdAt||0)-Number(b.createdAt||0);}).forEach(function(op) {
-        if (!op) return;
+        // Show the latest remote value when an offline edit conflicts with another admin.
+        if (!op || op.conflict) return;
         if (op.type === 'set' && op.item) {
             result = result.filter(function(item){return String(item.id) !== String(op.item.id);});
             result.push(op.item);
@@ -9914,8 +9915,10 @@ function enqueueAdminPersonalTaskOp(operation) {
         orgPath:adminPersonalTasksScope
     });
     var next = adminPersonalTasksPending.slice();
-    if (operation.type === 'done') {
-        next = next.filter(function(op){return !(op.type === 'done' && String(op.taskId) === String(operation.taskId));});
+    if (operation.type === 'done' || operation.type === 'remove') {
+        next = next.filter(function(op){
+            return !(String(op.taskId || '') === String(operation.taskId || '') && (op.type === 'done' || op.type === 'remove'));
+        });
     }
     next.push(operation);
     var previous = adminPersonalTasksPending;
