@@ -49,8 +49,8 @@
   var moveQueueRef = null, moveQueueListener = null, moveQueueScope = '', moveQueueRemoteReady = false, moveQueueFlushInProgress = false, moveQueueError = '';
   var stockLocalCacheScope = '', stockLocalCacheLoaded = false, stockCacheSavedAt = 0;
   var stockOfflineOps = Object.create(null), stockOfflineOpsReady = false, stockOfflineDbPromise = null, stockOfflineFlushInProgress = false;
-  var sizeReviewRequests = Object.create(null), sizeReviewRef = null, sizeReviewListener = null, sizeReviewScope = '', sizeReviewCacheScope = '', sizeReviewLoadError = '';
-  var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1', STOCK_SIZE_REVIEW_PATH = 'stock_size_review_requests_data';
+  var sizeReviewRequests = Object.create(null), sizeReviewCacheScope = '', sizeReviewLoadError = '';
+  var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1';
   function moveQueuePath(scope){return 'stock_move_queue_data/'+String(scope||'').replace(/[.#$\/\[\]]/g,'_');}
   function moveQueueItemKey(item){return [item.productId,item.sourceId,item.targetId].map(function(value){return encodeURIComponent(String(value||'')).replace(/\./g,'%2E');}).join('__');}
   function moveQueueCacheKey(scope){return 'easy_stock_move_queue_v1_'+encodeURIComponent(String(scope||org()));}
@@ -280,8 +280,6 @@
   }
   function stockApplied(balance,id){return !!(balance&&balance._appliedOfflineOps&&balance._appliedOfflineOps[String(id)]);}
   function markStockApplied(balance,id,at){var marks=stockObj(balance._appliedOfflineOps);marks[String(id)]=Number(at)||Date.now();var keys=Object.keys(marks).sort(function(a,b){return Number(marks[a]||0)-Number(marks[b]||0);});while(keys.length>250)delete marks[keys.shift()];balance._appliedOfflineOps=marks;return balance;}
-  function sizeReviewScopeSegment(scope){return encodeURIComponent(String(scope||org())).replace(/\./g,'%2E');}
-  function sizeReviewRequestsPath(scope){return STOCK_SIZE_REVIEW_PATH+'/'+sizeReviewScopeSegment(scope);}
   function sizeReviewCacheKey(scope){return 'easy_stock_size_review_cache_v1_'+encodeURIComponent(String(scope||org()));}
   function loadSizeReviewRequestsLocal(scope){
     scope=String(scope||org());
@@ -324,35 +322,34 @@
     });
     saveSizeReviewRequestsLocal(org());
   }
-  function stopSizeReviewSync(){
-    if(sizeReviewRef&&sizeReviewListener&&typeof sizeReviewRef.off==='function')sizeReviewRef.off('value',sizeReviewListener);
-    sizeReviewRef=null;sizeReviewListener=null;sizeReviewScope='';
+  function stopSizeReviewSync(){sizeReviewCacheScope='';}
+  function syncSizeReviewRequestsFromBalances(){
+    if(!user())return;
+    var scope=org();loadSizeReviewRequestsLocal(scope);
+    var next=Object.create(null);
+    // Keep cached requests until their store has a fresh balance snapshot containing
+    // the matching approval/rejection marker. This avoids hiding requests during startup.
+    Object.keys(sizeReviewRequests).forEach(function(key){
+      var old=sizeReviewRequests[key];if(!old||String(old.org||scope)!==scope)return;
+      var store=String(old.storeId||''),balance=balances[store]&&balances[store][String(old.productId)]||{};
+      var resolved=balance.lastSizeReview&&String(balance.lastSizeReview.requestToken||'')===String(old.requestToken||'')&&['approved','rejected'].indexOf(String(balance.lastSizeReview.status||''))!==-1;
+      if(!resolved)next[key]=old;
+    });
+    Object.keys(balances||{}).forEach(function(store){
+      Object.keys(balances[store]||{}).forEach(function(productId){
+        var balance=balances[store][productId]||{},request=balance.pendingSizeReview;
+        if(request&&request.id&&String(request.org||scope)===scope){
+          next[String(request.id)]=Object.assign({},request,{_pendingSync:false});
+        }
+      });
+    });
+    sizeReviewRequests=next;
+    applyQueuedSizeReviewRequests();saveSizeReviewRequestsLocal(scope);
   }
   function listenForSizeReviewRequests(){
     if(!user())return;
-    var scope=org();loadSizeReviewRequestsLocal(scope);
-    if(sizeReviewRef&&sizeReviewScope===scope)return;
-    stopSizeReviewSync();sizeReviewScope=scope;
-    if(!window.db||!db.ref){applyQueuedSizeReviewRequests();return;}
-    var ref=db.ref(sizeReviewRequestsPath(scope));sizeReviewRef=ref;
-    sizeReviewListener=function(snapshot){
-      if(sizeReviewRef!==ref||sizeReviewScope!==scope||scope!==org())return;
-      var value=snapshot&&snapshot.val?snapshot.val()||{}:{},remote=Object.create(null);
-      Object.keys(value).forEach(function(key){
-        var request=value[key];
-        if(request&&typeof request==='object'&&String(request.org||scope)===scope){
-          remote[String(request.id||key)]=Object.assign({},request,{id:String(request.id||key),_pendingSync:false});
-        }
-      });
-      sizeReviewRequests=remote;sizeReviewLoadError='';
-      applyQueuedSizeReviewRequests();saveSizeReviewRequestsLocal(scope);render();
-    };
-    ref.on('value',sizeReviewListener,function(error){
-      if(sizeReviewRef!==ref||sizeReviewScope!==scope)return;
-      sizeReviewLoadError=String(error&&error.message||error||'ошибка Firebase');
-      console.warn('Не удалось загрузить заявки на проверку размеров:',error);
-      applyQueuedSizeReviewRequests();render();
-    });
+    loadSizeReviewRequestsLocal(org());
+    syncSizeReviewRequestsFromBalances();
   }
   function stockBalanceHasPending(storeId,productId){return Object.keys(stockOfflineOps).some(function(id){var op=stockOfflineOps[id];return op&&op.state!=='conflict'&&String(op.storeId)===String(storeId)&&String(op.productId)===String(productId)&&(op.type==='balance_append'||op.type==='balance_replace'||op.type==='size_review_request');})||!!pendingSizeReviewRequest(productId,storeId);}
   function applyStockOpsLocally(){
@@ -400,13 +397,17 @@
       if(!op.request||!op.request.id||!op.request.productId||!op.request.storeId)return Promise.reject(stockConflict('В заявке на проверку размеров отсутствуют обязательные данные.'));
       if(isSeller()&&String(op.request.storeId)!==String(storeId()))return Promise.reject(stockConflict('Продавец может отправлять заявки только по своему магазину.'));
       var request=Object.assign({},op.request);delete request._pendingSync;delete request.syncError;
-      var requestRef=db.ref(sizeReviewRequestsPath(op.org)+'/'+String(request.id));
-      return requestRef.transaction(function(current){
-        if(current&&String(current.requestToken||'')===String(request.requestToken||''))return current;
-        if(current&&['pending','needs_update'].indexOf(String(current.status||''))!==-1)return;
-        return request;
+      var requestBalanceRef=db.ref(BALANCES_PATH+'/'+String(request.storeId)+'/'+String(request.productId));
+      return requestBalanceRef.transaction(function(currentValue){
+        var current=stockObj(currentValue),existing=current.pendingSizeReview;
+        if(existing&&String(existing.requestToken||'')===String(request.requestToken||''))return current;
+        if(existing&&['pending','needs_update'].indexOf(String(existing.status||''))!==-1)return;
+        var liveSizes=Array.isArray(current.sizes)?current.sizes.map(function(value){return String(value).toUpperCase();}):[];
+        var expectedSizes=Array.isArray(request.beforeSizes)?request.beforeSizes.map(function(value){return String(value).toUpperCase();}):[];
+        if(Number(current.updatedAt||0)!==Number(request.expectedUpdatedAt||0)||JSON.stringify(liveSizes)!==JSON.stringify(expectedSizes))return;
+        current.pendingSizeReview=request;return current;
       },undefined,false).then(function(result){
-        if(!result||!result.committed)return Promise.reject(stockConflict('По этой карточке и магазину уже есть заявка, ожидающая проверки администратора.'));
+        if(!result||!result.committed)return Promise.reject(stockConflict('Остаток изменился или уже есть заявка на проверку этой карточки. Обновите склад и повторите.'));
         return true;
       });
     }
@@ -633,6 +634,7 @@
     else if(name==='directions'){loaded.directions=true;stockLoadErrors.directions='';}
     else if(name==='movements'){loaded.movements=true;stockLoadErrors.movements='';}
     applyStockOpsLocally();
+    if(name==='balances')syncSizeReviewRequestsFromBalances();
     if(loaded.products&&loaded.balances&&loaded.directions){stockLocalCacheScope=org();stockLocalCacheLoaded=true;saveStockCache();}
     startMoveQueueSync();
     invalidateReplenishmentCache();
