@@ -972,6 +972,44 @@
     }
     return html;
   }
+  function getPendingSizeReviewRequests(){
+    loadSizeReviewRequestsLocal(org());
+    return Object.keys(sizeReviewRequests).map(function(key){return sizeReviewRequests[key];}).filter(function(request){
+      return request&&String(request.org||org())===String(org())&&['pending','needs_update'].indexOf(String(request.status||''))!==-1;
+    }).sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);});
+  }
+  function renderSizeReviewRequestsHtml(){
+    var requests=getPendingSizeReviewRequests();
+    var html='<div class="card" style="margin-bottom:14px;"><h3 style="margin:0 0 5px;">Изменения размеров на проверке · '+requests.length+'</h3><p style="font-size:13px;color:var(--text-light);margin:0;">Продавец может предложить уменьшить остаток, но размеры в продаже не изменятся, пока администратор не подтвердит заявку. Если остаток успел измениться после отправки, заявка потребует повторной сверки.</p>';
+    if(sizeReviewLoadError)html+='<p style="font-size:12px;color:#b42318;margin-top:8px;">Не удалось обновить общий список заявок: '+esc(sizeReviewLoadError)+'. Показана сохранённая копия.</p>';
+    html+='</div>';
+    if(!requests.length)return html+'<div class="card" style="text-align:center;color:var(--text-light);">Заявок на изменение размеров сейчас нет.</div>';
+    requests.forEach(function(request){
+      var product=products[String(request.productId)]||{};
+      var balance=balances[String(request.storeId)]&&balances[String(request.storeId)][String(request.productId)]||{};
+      var current=Array.isArray(balance.sizes)?balance.sizes.map(String):[];
+      var currentLabel=current.length?sizeLabel(current):'Нет размеров';
+      var beforeLabel=Array.isArray(request.beforeSizes)&&request.beforeSizes.length?sizeLabel(request.beforeSizes):'Нет размеров';
+      var wantedLabel=Array.isArray(request.requestedSizes)&&request.requestedSizes.length?sizeLabel(request.requestedSizes):'Нулевой остаток';
+      var removedLabel=Array.isArray(request.removedSizes)&&request.removedSizes.length?sizeLabel(request.removedSizes):'—';
+      var addedLabel=Array.isArray(request.addedSizes)&&request.addedSizes.length?sizeLabel(request.addedSizes):'—';
+      var stale=String(request.status)==='needs_update';
+      html+='<article class="card" style="margin-bottom:12px;border-left:4px solid '+(stale?'var(--warning,#d99a28)':'var(--primary)')+';">'
+        +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;"><div style="min-width:0;"><b>'+esc(request.productName||product.name||'Товар')+'</b><div style="font-size:12px;color:var(--text-light);margin-top:3px;">'+esc(request.storeName||STORES[request.storeId]||request.storeId)+' · продавец: '+esc(request.requestedByName||request.requestedById||'—')+'</div><div style="font-size:12px;color:var(--text-light);margin-top:3px;">Заявка от '+esc(request.createdAt?new Date(Number(request.createdAt)).toLocaleString('ru-RU'):'—')+'</div></div><span style="font-size:12px;font-weight:700;color:'+(stale?'#9a6700':'var(--primary)')+';">'+(stale?'Нужна повторная сверка':'Ожидает проверки')+'</span></div>'
+        +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px;">'
+        +'<div style="padding:9px;border:1px solid var(--border);border-radius:8px;"><div style="font-size:11px;color:var(--text-light);">Было по заявке</div><b style="font-size:13px;">'+esc(beforeLabel)+'</b></div>'
+        +'<div style="padding:9px;border:1px solid var(--border);border-radius:8px;"><div style="font-size:11px;color:var(--text-light);">Предлагается</div><b style="font-size:13px;">'+esc(wantedLabel)+'</b></div>'
+        +'<div style="padding:9px;border:1px solid var(--border);border-radius:8px;"><div style="font-size:11px;color:var(--text-light);">Удалить</div><b style="font-size:13px;">'+esc(removedLabel)+'</b></div>'
+        +'<div style="padding:9px;border:1px solid var(--border);border-radius:8px;"><div style="font-size:11px;color:var(--text-light);">Добавить</div><b style="font-size:13px;">'+esc(addedLabel)+'</b></div></div>'
+        +'<div style="font-size:12px;color:var(--text-light);margin-top:9px;">Сейчас в локальном снимке склада: <b style="color:var(--text);">'+esc(currentLabel)+'</b>. Применение заявки изменит остаток с '+Number(request.beforeQuantity||0)+' до '+Number(request.requestedQuantity||0)+' шт.</div>';
+      if(request.reviewError)html+='<div style="font-size:12px;color:#9a6700;background:#fff8e6;border-radius:8px;padding:9px;margin-top:9px;">'+esc(request.reviewError)+'</div>';
+      html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">';
+      if(!stale)html+='<button type="button" class="btn btn-success" data-stock-size-review-action="approve" data-request-id="'+esc(request.id)+'">Подтвердить изменение</button>';
+      html+='<button type="button" class="btn btn-secondary" data-stock-size-review-action="reject" data-request-id="'+esc(request.id)+'">Отклонить</button></div></article>';
+    });
+    return html;
+  }
+
   function renderLoadState(root,message,canRetry){
     root.innerHTML='<div class="card" style="white-space:pre-line;">'+esc(message)+
       (canRetry?'<div style="margin-top:12px;"><button type="button" class="btn btn-secondary" data-stock-retry>Повторить загрузку</button></div>':'')+
@@ -1009,7 +1047,7 @@
     list.sort(function(a,b){return Number(b.updatedAt||b.createdAt||0)-Number(a.updatedAt||a.createdAt||0);});
     var html=stockOfflineBanner();
     if(isAdmin()){
-      if(['shops','history','advisor'].indexOf(adminTab)===-1)adminTab='shops';html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn '+(adminTab==='shops'?'btn-primary':'btn-secondary')+'" data-stock-tab="shops" type="button">Магазины</button><button class="btn '+(adminTab==='advisor'?'btn-primary':'btn-secondary')+'" data-stock-tab="advisor" type="button">Помощник склада</button><button class="btn '+(adminTab==='history'?'btn-primary':'btn-secondary')+'" data-stock-tab="history" type="button">История</button></div></div>';
+      if(['shops','history','advisor','review'].indexOf(adminTab)===-1)adminTab='shops';var pendingSizeReviewCount=getPendingSizeReviewRequests().length;html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn '+(adminTab==='shops'?'btn-primary':'btn-secondary')+'" data-stock-tab="shops" type="button">Магазины</button><button class="btn '+(adminTab==='review'?'btn-primary':'btn-secondary')+'" data-stock-tab="review" type="button">Ожидают проверки · '+pendingSizeReviewCount+'</button><button class="btn '+(adminTab==='advisor'?'btn-primary':'btn-secondary')+'" data-stock-tab="advisor" type="button">Помощник склада</button><button class="btn '+(adminTab==='history'?'btn-primary':'btn-secondary')+'" data-stock-tab="history" type="button">История</button></div></div>';
       if(adminTab==='shops'){
         var totalUnits=0,totalProducts=allProducts().filter(function(p){return p.status==='active';}).length;
         locations.forEach(function(k){Object.keys(balances[k]||{}).forEach(function(pid){totalUnits+=Number((balances[k][pid]||{}).quantity||0);});});
@@ -1020,6 +1058,7 @@
         html+='</div></div>';
       }
       if(adminTab==='advisor') html+=renderStockAdvisorHtml();
+      if(adminTab==='review') html+=renderSizeReviewRequestsHtml();
     }
     if(!isAdmin() || adminTab==='shops'){
     html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;"><div><h3 style="margin:0 0 4px;">'+(isAdmin()?(selectedStoreId==='all'?'Все товары':'Товары: «'+esc(stockLocationName(selectedStoreId))+'»'):'Товары')+'</h3><div style="font-size:12px;color:var(--text-light);">'+(isAdmin()?'Общий каталог организации':'Каталог вашего магазина')+'</div></div>'+(isAdmin()&&selectedStoreId!=='all'?'<button class="btn btn-secondary" type="button" id="stockOpenCatalog">＋ Из общего каталога</button>':'')+'<button class="btn btn-primary" type="button" onclick="stockOpenForm()">＋ Новая карточка</button>'+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><input id="stockSearch" type="search" placeholder="Поиск по названию, артикулу, цвету…" value="'+esc(searchText)+'" oninput="stockSetSearch(this.value)" style="flex:1;min-width:180px;">';
@@ -1037,10 +1076,12 @@
       var shownSizes=selectedStoreId==='all'&&isAdmin()?locations.reduce(function(all,loc){var b=balances[loc]&&balances[loc][String(p.id)];return all.concat(b&&Array.isArray(b.sizes)?b.sizes:[]);},[]):(Array.isArray(currentBalance.sizes)?currentBalance.sizes:[]);
       var sizesHtml=shownSizes.length?'<div style="font-size:13px;margin-top:6px;"><span style="color:var(--text-light);">Размеры:</span> <b>'+esc(sizeLabel(shownSizes))+'</b></div>':'<div style="font-size:12px;color:var(--text-light);margin-top:6px;">Размеры пока не добавлены</div>';
       var state=p.status==='pending'?'Ожидает проверки':p.status==='active'?'Опубликован':'Архив';
+      var sellerSizeRequest=isSeller()?pendingSizeReviewRequest(p.id,storeId()):null;
+      var sellerSizeRequestHtml=sellerSizeRequest?'<div style="font-size:12px;color:#9a6700;background:#fff8e6;border-radius:8px;padding:7px 9px;margin-top:7px;">Изменение размеров отправлено на проверку администратору. Текущий остаток пока не изменён.</div>':'';
       var costHtml=isAdmin()&&p.purchaseCost!=null?'<div style="font-size:13px;margin-top:5px;">Закупка: <b>'+esc(p.purchaseCost)+'</b></div>':'';
       var saleIssues=isAdmin()&&activeFilter==='error'?getSaleOptionIssues(p,selectedStoreId):[];
       var saleIssueHtml=saleIssues.length?'<div style="font-size:12px;line-height:1.45;color:#b42336;margin-top:7px;padding:7px 9px;border:1px solid #efc1c8;border-radius:8px;background:#fff7f7;"><b>Ошибки карточки:</b> '+esc(saleIssues.map(function(item){return stockLocationName(item.location)+': '+item.reason;}).join(' · '))+'</div>':'';
-      html+='<div class="card" style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;"><div '+(isSeller()&&p.status==='active'?'data-stock-photo="'+esc(p.id)+'" title="Нажмите, чтобы заменить фото"':'')+' style="width:76px;height:76px;border-radius:10px;background:#f7f2f4;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;'+(isSeller()&&p.status==='active'?'cursor:pointer;outline:1px dashed var(--primary);':'')+'">'+(p.photoUrl?'<img src="'+esc(cardPhotoUrl(p.photoUrl))+'" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;">':'<span style="font-size:25px;">📦</span>')+'</div><div style="flex:1;min-width:160px;"><b '+(isSeller()&&p.status==='active'?'data-stock-rename="'+esc(p.id)+'" title="Нажмите, чтобы изменить название" style="cursor:pointer;border-bottom:1px dashed var(--primary);"':'')+'>'+esc(p.name||'Без названия')+'</b><div style="font-size:12px;color:var(--text-light);margin-top:3px;">'+esc([p.article,p.category,p.color].filter(Boolean).join(' · '))+'</div>'+sizesHtml+'<div style="font-size:12px;margin-top:5px;">'+(isAdmin()?esc(p.direction==='krossy'?'Кроссы':p.direction==='easy'?'Изи':'Не назначено')+' · ':'')+esc(state)+'</div>'+costHtml+(isAdmin()&&selectedStoreId==='all'?'<div style="font-size:13px;margin-top:7px;"><span style="color:var(--text-light);">Остатки по локациям:</span><div style="font-weight:600;margin-top:3px;">'+esc(locations.filter(function(location){return stockBalanceUnits(p.id,location)>0;}).map(function(location){return stockLocationName(location)+': '+stockBalanceUnits(p.id,location)+' шт.';}).join(' · ')||'Нет остатков')+'</div></div>':'<div style="font-size:13px;margin-top:5px;"><b>Остаток: '+q+'</b>'+(isAdmin()?' шт. в этом магазине':' шт.')+'</div>')+saleIssueHtml+'</div><div class="stock-card-actions" style="display:flex;gap:5px;flex-wrap:wrap;">';
+      html+='<div class="card" style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;"><div '+(isSeller()&&p.status==='active'?'data-stock-photo="'+esc(p.id)+'" title="Нажмите, чтобы заменить фото"':'')+' style="width:76px;height:76px;border-radius:10px;background:#f7f2f4;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;'+(isSeller()&&p.status==='active'?'cursor:pointer;outline:1px dashed var(--primary);':'')+'">'+(p.photoUrl?'<img src="'+esc(cardPhotoUrl(p.photoUrl))+'" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;">':'<span style="font-size:25px;">📦</span>')+'</div><div style="flex:1;min-width:160px;"><b '+(isSeller()&&p.status==='active'?'data-stock-rename="'+esc(p.id)+'" title="Нажмите, чтобы изменить название" style="cursor:pointer;border-bottom:1px dashed var(--primary);"':'')+'>'+esc(p.name||'Без названия')+'</b><div style="font-size:12px;color:var(--text-light);margin-top:3px;">'+esc([p.article,p.category,p.color].filter(Boolean).join(' · '))+'</div>'+sizesHtml+sellerSizeRequestHtml+'<div style="font-size:12px;margin-top:5px;">'+(isAdmin()?esc(p.direction==='krossy'?'Кроссы':p.direction==='easy'?'Изи':'Не назначено')+' · ':'')+esc(state)+'</div>'+costHtml+(isAdmin()&&selectedStoreId==='all'?'<div style="font-size:13px;margin-top:7px;"><span style="color:var(--text-light);">Остатки по локациям:</span><div style="font-weight:600;margin-top:3px;">'+esc(locations.filter(function(location){return stockBalanceUnits(p.id,location)>0;}).map(function(location){return stockLocationName(location)+': '+stockBalanceUnits(p.id,location)+' шт.';}).join(' · ')||'Нет остатков')+'</div></div>':'<div style="font-size:13px;margin-top:5px;"><b>Остаток: '+q+'</b>'+(isAdmin()?' шт. в этом магазине':' шт.')+'</div>')+saleIssueHtml+'</div><div class="stock-card-actions" style="display:flex;gap:5px;flex-wrap:wrap;">';
       if(canEditCard(p)) html+='<button class="btn btn-secondary" type="button" onclick="stockOpenForm(\''+esc(p.id)+'\')">Изменить</button>';
       if(isAdmin() && selectedStoreId!=='all' && p.status==='active') html+='<button class="btn btn-primary" type="button" onclick="stockMove(\''+esc(p.id)+'\',\''+esc(balanceStoreId)+'\')">Переместить</button>';
       if(isAdmin() && p.status==='active'){
@@ -1052,7 +1093,7 @@
         } else html+='<button class="btn btn-secondary" type="button" data-stock-merge-cancel="1">Отменить выбор</button>';
       }
       if(isAdmin() && p.status==='pending') html+='<button class="btn btn-success" type="button" onclick="stockReview(\''+esc(p.id)+'\')">Проверить</button>';
-      if(isSeller() && p.status==='active') html+='<button class="btn btn-secondary" type="button" onclick="stockAddSizes(\''+esc(p.id)+'\')">＋ Добавить размер</button>';
+      if(isSeller() && p.status==='active') html+='<button class="btn btn-secondary" type="button" onclick="stockEditSizes(\''+esc(p.id)+'\')" '+(sellerSizeRequest?'disabled title="Изменение размеров ожидает проверки администратора"':'')+'>'+(sellerSizeRequest?'Ожидает проверки':'Редактировать размеры')+'</button>';
       if(isAdmin()) html+='<button class="btn btn-warning" type="button" onclick="stockDelete(\''+esc(p.id)+'\')">Удалить</button>';
       html+='</div></div>';
     });
@@ -1106,6 +1147,7 @@
     var catalogButton=root.querySelector('#stockOpenCatalog');if(catalogButton)catalogButton.addEventListener('click',openCatalog);
     var advisorCategorySelect=root.querySelector('#stockAdvisorCategory');if(advisorCategorySelect)advisorCategorySelect.addEventListener('change',function(){advisorCategoryFilter=String(this.value||'all');render();});
     root.querySelectorAll('[data-stock-tab]').forEach(function(b){b.addEventListener('click',function(){adminTab=b.getAttribute('data-stock-tab');render();});});
+    root.querySelectorAll('[data-stock-size-review-action]').forEach(function(b){b.addEventListener('click',function(){stockReviewSizeChange(b.getAttribute('data-request-id'),b.getAttribute('data-stock-size-review-action'));});});
     root.querySelectorAll('[data-stock-advisor-select]').forEach(function(b){b.addEventListener('click',function(){var productId=String(b.getAttribute('data-product-id')||''),sourceId=String(b.getAttribute('data-source-id')||''),targetId=String(b.getAttribute('data-target-id')||'');var item=getStockConsolidationRecommendations().moves.filter(function(move){return String(move.productId)===productId&&String(move.sourceId)===sourceId&&String(move.targetId)===targetId;})[0];if(item)addMoveQueueItem(item);});});
     root.querySelectorAll('[data-stock-move-queue-remove]').forEach(function(b){b.addEventListener('click',function(){removeMoveQueueItem(b.getAttribute('data-stock-move-queue-remove'));});});
     var clearMoveQueueButton=root.querySelector('[data-stock-move-queue-clear]');if(clearMoveQueueButton)clearMoveQueueButton.addEventListener('click',clearMoveQueue);
@@ -1464,50 +1506,208 @@
       .then(function(){addAuditSafe('stock_sizes_adjustment','Размеры и остаток «'+p.name+'» в магазине «'+(STORES[store]||store)+'»: '+before+' → '+after);render();})
       .catch(function(e){alert('Не удалось сохранить размеры и остаток: '+e.message);});
   }
-  function addSizes(id){
+  function getStockSizeDelta(before,after){
+    var available=Object.create(null),removed=[],added=[];
+    (Array.isArray(before)?before:[]).forEach(function(value){var key=String(value);available[key]=(available[key]||0)+1;});
+    (Array.isArray(after)?after:[]).forEach(function(value){var key=String(value);if(available[key])available[key]--;else added.push(key);});
+    Object.keys(available).forEach(function(key){for(var i=0;i<available[key];i++)removed.push(key);});
+    return {added:added,removed:removed};
+  }
+  function stockSizeReviewRequestId(productId,store){
+    return 'size_review_'+encodeURIComponent(String(store)+'__'+String(productId)).replace(/\./g,'%2E');
+  }
+  function editSizes(id){
     if(!isSeller()||!canUse())return;
     var p=products[id];if(!p||!sellerCanSee(p)||p.status!=='active')return;
     var sid=String(storeId()),current=balances[sid]&&balances[sid][String(id)]||{};
     var existing=Array.isArray(current.sizes)?current.sizes.map(function(x){return String(x).toUpperCase();}):[];
-    var added=[],modal=document.getElementById('stockAddSizesModal');if(modal)modal.remove();
+    var pendingRequest=pendingSizeReviewRequest(id,sid);
+    if(pendingRequest){
+      alert('По этой карточке уже отправлено изменение размеров. Дождитесь проверки администратора, прежде чем создавать следующую заявку.');
+      return;
+    }
+    if(stockBalanceHasPending(sid,id)){
+      alert('По этому остатку уже есть несинхронизированное изменение. Дождитесь его отправки и повторите.');
+      return;
+    }
+    var proposed=existing.slice(),modal=document.getElementById('stockAddSizesModal');
+    if(modal)modal.remove();
     var letters=['XXS','XS','S','M','L','XL','2XL','3XL','4XL','5XL'],sizeMode='numeric';
-    var html='<div id="stockAddSizesModal" style="position:fixed;inset:0;background:rgba(20,10,16,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:14px;"><div class="card" style="width:min(560px,100%);max-height:90vh;overflow:auto;"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><h3 style="margin:0 0 4px;">Добавить размеры</h3><div style="font-size:13px;color:var(--text-light);">'+esc(p.name)+'</div></div><button class="btn btn-secondary" type="button" id="stockAddSizesClose">✕</button></div>';
-    html+='<div style="margin-top:14px;padding:10px;border-radius:9px;background:var(--bg-secondary,#f7f7f7);"><b style="font-size:13px;">Уже есть в магазине</b><div style="font-size:13px;margin-top:5px;">'+(existing.length?esc(sizeLabel(existing)):'Размеры ещё не добавлены')+'</div><div style="font-size:12px;color:var(--text-light);margin-top:4px;">Существующие размеры сохранятся. Удалять их нельзя.</div></div>';
-    html+='<div class="form-group" style="margin-top:14px;"><label>Выберите новые размеры</label><div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px;"><button class="btn btn-secondary" type="button" data-add-size-mode="numeric">Цифры 25–54</button><button class="btn btn-secondary" type="button" data-add-size-mode="letters">Буквы</button></div><div id="stockAddSizeGrid" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;"></div><div style="font-size:12px;color:var(--text-light);margin-top:8px;">Каждое нажатие добавляет одну пару. Повторные нажатия увеличивают количество выбранного размера.</div><div id="stockAddSizeSelected" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;"></div><div id="stockAddSizeCount" style="font-weight:700;margin-top:10px;">Новых пар: 0</div></div>';
-    html+='<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;"><button class="btn btn-secondary" type="button" id="stockAddSizesCancel">Отмена</button><button class="btn btn-primary" type="button" id="stockAddSizesSave" disabled>Добавить размеры</button></div></div></div>';
+    var html='<div id="stockAddSizesModal" style="position:fixed;inset:0;background:rgba(20,10,16,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:14px;"><div class="card" style="width:min(560px,100%);max-height:90vh;overflow:auto;">'
+      +'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><h3 style="margin:0 0 4px;">Редактировать размеры</h3><div style="font-size:13px;color:var(--text-light);">'+esc(p.name)+'</div></div><button class="btn btn-secondary" type="button" id="stockAddSizesClose">✕</button></div>'
+      +'<div style="margin-top:14px;padding:10px;border-radius:9px;background:var(--bg-secondary,#f7f7f7);"><b style="font-size:13px;">Размеры после изменений</b><div id="stockEditSizesCurrent" style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;"></div><div style="font-size:12px;color:var(--text-light);margin-top:7px;">Кнопка «− 1» убирает одну пару выбранного размера. Уменьшение остатка отправляется администратору на проверку и не меняет склад до подтверждения.</div></div>'
+      +'<div class="form-group" style="margin-top:14px;"><label>Добавить новые размеры</label><div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px;"><button class="btn btn-secondary" type="button" data-add-size-mode="numeric">Цифры 25–54</button><button class="btn btn-secondary" type="button" data-add-size-mode="letters">Буквы</button></div><div id="stockAddSizeGrid" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;"></div><div style="font-size:12px;color:var(--text-light);margin-top:8px;">Каждое нажатие добавляет одну пару. Повторные нажатия увеличивают количество выбранного размера.</div></div>'
+      +'<div id="stockEditSizesSummary" style="font-weight:700;margin-top:12px;">Без изменений</div>'
+      +'<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;"><button class="btn btn-secondary" type="button" id="stockAddSizesCancel">Отмена</button><button class="btn btn-primary" type="button" id="stockAddSizesSave" disabled>Сохранить размеры</button></div></div></div>';
     document.body.insertAdjacentHTML('beforeend',html);
-    var grid=document.getElementById('stockAddSizeGrid'),selected=document.getElementById('stockAddSizeSelected'),count=document.getElementById('stockAddSizeCount'),saveButton=document.getElementById('stockAddSizesSave');
+    var grid=document.getElementById('stockAddSizeGrid'),currentHost=document.getElementById('stockEditSizesCurrent'),
+      summary=document.getElementById('stockEditSizesSummary'),saveButton=document.getElementById('stockAddSizesSave');
+    function sortSizes(values){
+      return values.slice().sort(function(a,b){
+        var an=/^\d+$/.test(a),bn=/^\d+$/.test(b);
+        if(an&&bn)return Number(a)-Number(b);
+        if(an)return -1;if(bn)return 1;
+        var ai=letters.indexOf(a),bi=letters.indexOf(b);
+        if(ai>=0&&bi>=0)return ai-bi;
+        if(ai>=0)return -1;if(bi>=0)return 1;
+        return a.localeCompare(b,'ru');
+      });
+    }
+    function sameSizes(a,b){
+      var left=sortSizes(a),right=sortSizes(b);
+      return left.length===right.length&&left.every(function(value,index){return value===right[index];});
+    }
     function draw(){
-      var counts={};added.forEach(function(v){counts[v]=(counts[v]||0)+1;});
+      var delta=getStockSizeDelta(existing,proposed),counts=Object.create(null);
+      proposed.forEach(function(value){counts[value]=(counts[value]||0)+1;});
+      currentHost.innerHTML='';
+      sortSizes(Object.keys(counts)).forEach(function(value){
+        var chip=document.createElement('div');
+        chip.style.cssText='display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card-bg,#fff);font-weight:600;';
+        var label=document.createElement('span');label.textContent=value+' × '+counts[value];
+        var remove=document.createElement('button');remove.type='button';remove.textContent='− 1';remove.setAttribute('aria-label','Убрать одну пару размера '+value);
+        remove.style.cssText='border:0;border-radius:6px;padding:5px 7px;background:#fff0f0;color:#b42318;font-weight:700;cursor:pointer;';
+        remove.addEventListener('click',function(){var index=proposed.lastIndexOf(value);if(index>=0)proposed.splice(index,1);draw();});
+        chip.appendChild(label);chip.appendChild(remove);currentHost.appendChild(chip);
+      });
+      if(!proposed.length)currentHost.textContent='После изменения остаток будет нулевым.';
       grid.innerHTML='';
       var values=sizeMode==='numeric'?Array.from({length:30},function(_,i){return String(i+25);}):letters;
-      values.forEach(function(v){
-        var button=document.createElement('button');button.type='button';button.textContent=v+(counts[v]?' × '+counts[v]:'');
-        button.style.cssText='min-height:42px;border:1px solid '+(counts[v]?'var(--accent,#7c3aed)':'var(--border)')+';border-radius:9px;background:'+(counts[v]?'rgba(124,58,237,.10)':'var(--card-bg,#fff)')+';font-weight:600;cursor:pointer;';
-        button.addEventListener('click',function(){added.push(v);draw();});grid.appendChild(button);
+      values.forEach(function(value){
+        var button=document.createElement('button');button.type='button';button.textContent=value;
+        button.style.cssText='min-height:42px;border:1px solid var(--border);border-radius:9px;background:var(--card-bg,#fff);font-weight:600;cursor:pointer;';
+        button.addEventListener('click',function(){proposed.push(value);draw();});grid.appendChild(button);
       });
-      document.querySelectorAll('[data-add-size-mode]').forEach(function(b){var active=b.getAttribute('data-add-size-mode')===sizeMode;b.style.opacity=active?'1':'.65';b.setAttribute('aria-pressed',active?'true':'false');});
-      selected.innerHTML='';
-      Object.keys(counts).sort(function(a,b){var an=/^\d+$/.test(a),bn=/^\d+$/.test(b);if(an&&bn)return Number(a)-Number(b);if(an)return -1;if(bn)return 1;return letters.indexOf(a)-letters.indexOf(b);}).forEach(function(v){
-        var chip=document.createElement('span');chip.style.cssText='padding:5px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card-bg,#fff);font-weight:600;';chip.textContent=v+' × '+counts[v];selected.appendChild(chip);
+      document.querySelectorAll('[data-add-size-mode]').forEach(function(button){
+        var active=button.getAttribute('data-add-size-mode')===sizeMode;
+        button.style.opacity=active?'1':'.65';button.setAttribute('aria-pressed',active?'true':'false');
       });
-      count.textContent='Новых пар: '+added.length;saveButton.disabled=!added.length;
+      summary.textContent='Итого: '+proposed.length+' шт. · добавить: '+delta.added.length+' · убрать: '+delta.removed.length;
+      saveButton.disabled=sameSizes(existing,proposed);
+      saveButton.textContent=delta.removed.length?'Отправить на проверку':'Сохранить размеры';
     }
-    function close(){var el=document.getElementById('stockAddSizesModal');if(el)el.remove();}
+    function close(){var element=document.getElementById('stockAddSizesModal');if(element)element.remove();}
     document.getElementById('stockAddSizesClose').addEventListener('click',close);
     document.getElementById('stockAddSizesCancel').addEventListener('click',close);
-    document.querySelectorAll('[data-add-size-mode]').forEach(function(b){b.addEventListener('click',function(){sizeMode=b.getAttribute('data-add-size-mode');draw();});});
+    document.querySelectorAll('[data-add-size-mode]').forEach(function(button){
+      button.addEventListener('click',function(){sizeMode=button.getAttribute('data-add-size-mode');draw();});
+    });
     saveButton.addEventListener('click',function(){
-      if(!added.length)return;
+      var delta=getStockSizeDelta(existing,proposed);
+      if(!delta.added.length&&!delta.removed.length){close();return;}
+      if(stockBalanceHasPending(sid,id)){
+        alert('По этому остатку уже есть несинхронизированное изменение. Дождитесь его отправки и повторите.');
+        return;
+      }
       saveButton.disabled=true;saveButton.textContent='Сохраняем…';
-      if(stockBalanceHasPending(sid,id)){saveButton.disabled=false;saveButton.textContent='Добавить размеры';alert('По этому остатку уже есть несинхронизированные изменения. Дождитесь их отправки и повторите.');return;}
-      var before=qty(id,sid),after=before+added.length,now=Date.now(),mid=uid('sm');
-      var movement={id:mid,org:org(),productId:id,productName:p.name,storeId:sid,type:'receipt',quantityDelta:added.length,before:before,after:after,note:'Добавлены размеры в магазине',createdAt:now,createdById:String(user().id),createdByName:user().name||''};
-      enqueueStockOp({id:uid('stockop'),type:'balance_append',org:org(),storeId:sid,productId:String(id),sizes:added.slice(),movement:movement,createdAt:now,createdById:String(user().id)})
-        .then(function(){addAuditSafe('stock_store_sizes_added','Добавлены размеры товара «'+p.name+'» в магазине «'+(STORES[sid]||sid)+'»: '+added.join(', '));close();render();})
-        .catch(function(e){saveButton.disabled=false;saveButton.textContent='Добавить размеры';alert('Не удалось добавить размеры: '+e.message);});
+      var now=Date.now(),before=existing.length,after=proposed.length;
+      if(delta.removed.length){
+        var requestId=stockSizeReviewRequestId(id,sid);
+        var request={
+          id:requestId,requestToken:uid('review'),org:org(),productId:String(id),productName:String(p.name||'Без названия'),
+          storeId:sid,storeName:String(STORES[sid]||sid),requestedById:String(user().id),
+          requestedByName:String(user().name||user().username||''),beforeSizes:existing.slice(),requestedSizes:proposed.slice(),
+          removedSizes:delta.removed.slice(),addedSizes:delta.added.slice(),expectedUpdatedAt:Number(current.updatedAt)||0,
+          beforeQuantity:before,requestedQuantity:after,createdAt:now,status:'pending'
+        };
+        enqueueStockOp({id:uid('stockop'),type:'size_review_request',org:org(),storeId:sid,productId:String(id),request:request,createdAt:now,createdById:String(user().id)})
+          .then(function(){
+            addAuditSafe('stock_sizes_review_requested','Продавец отправил размеры товара «'+p.name+'» в магазине «'+(STORES[sid]||sid)+'» на проверку администратору. Было: '+sizeLabel(existing)+'. Предлагается: '+sizeLabel(proposed)+'.');
+            close();render();
+          }).catch(function(error){
+            saveButton.disabled=false;saveButton.textContent='Отправить на проверку';
+            alert('Не удалось сохранить заявку на проверку размеров: '+String(error&&error.message||error));
+          });
+        return;
+      }
+      var movementId=uid('sm');
+      var movement={id:movementId,org:org(),productId:String(id),productName:p.name,storeId:sid,type:'receipt',
+        quantityDelta:delta.added.length,before:before,after:after,note:'Добавлены размеры в магазине',
+        createdAt:now,createdById:String(user().id),createdByName:user().name||''};
+      enqueueStockOp({id:uid('stockop'),type:'balance_append',org:org(),storeId:sid,productId:String(id),sizes:delta.added.slice(),movement:movement,createdAt:now,createdById:String(user().id)})
+        .then(function(){
+          addAuditSafe('stock_store_sizes_added','Добавлены размеры товара «'+p.name+'» в магазине «'+(STORES[sid]||sid)+'»: '+delta.added.join(', '));
+          close();render();
+        }).catch(function(error){
+          saveButton.disabled=false;saveButton.textContent='Сохранить размеры';
+          alert('Не удалось сохранить новые размеры: '+String(error&&error.message||error));
+        });
     });
     draw();
+  }
+  function stockReviewSizeChange(requestId,action){
+    if(!isAdmin()){alert('Проверять изменения размеров может только администратор.');return;}
+    if(!canWriteOnline()){alert('Для подтверждения изменения размеров подключитесь к Firebase и дождитесь проверки актуальных данных.');return;}
+    loadSizeReviewRequestsLocal(org());
+    var request=sizeReviewRequests[String(requestId)];
+    if(!request||String(request.org||org())!==String(org()))return;
+    var requestRef=db.ref(sizeReviewRequestsPath(org())+'/'+String(request.id));
+    if(action==='reject'){
+      if(['pending','needs_update'].indexOf(String(request.status||''))===-1)return;
+      if(!confirm('Отклонить изменение размеров товара «'+String(request.productName||'')+'» в магазине «'+String(request.storeName||request.storeId)+'»? Остаток останется без изменений.'))return;
+      var rejected={status:'rejected',reviewedAt:Date.now(),reviewedById:String(user().id),reviewedByName:String(user().name||user().username||''),reviewError:''};
+      requestRef.update(rejected).then(function(){
+        Object.assign(request,rejected);saveSizeReviewRequestsLocal(org());
+        addAuditSafe('stock_sizes_review_rejected','Отклонено изменение размеров товара «'+request.productName+'» в магазине «'+request.storeName+'».');
+        render();
+      }).catch(function(error){alert('Не удалось отклонить заявку: '+String(error&&error.message||error));});
+      return;
+    }
+    if(action!=='approve'||String(request.status||'')!=='pending')return;
+    if(!confirm('Подтвердить изменение размеров товара «'+String(request.productName||'')+'» в магазине «'+String(request.storeName||request.storeId)+'»? Остаток изменится с '+Number(request.beforeQuantity||0)+' до '+Number(request.requestedQuantity||0)+' шт.'))return;
+    var store=String(request.storeId),productId=String(request.productId),product=products[productId];
+    if(!product||String(product.org)!==String(org())||isStoreDeleted(store)||
+      (typeof isRecordBeforeStoreReset==='function'&&isRecordBeforeStoreReset({storeId:store,createdAt:request.createdAt,timestamp:request.createdAt}))){
+      var staleError='Карточка или магазин изменились после создания заявки. Проверьте остатки вручную; заявка не применена.';
+      requestRef.update({status:'needs_update',reviewError:staleError,reviewCheckedAt:Date.now(),reviewedById:String(user().id)}).then(function(){
+        Object.assign(request,{status:'needs_update',reviewError:staleError});saveSizeReviewRequestsLocal(org());render();
+      });
+      alert(staleError);return;
+    }
+    var marker='size_review_'+String(request.requestToken||request.id),balanceRef=db.ref(BALANCES_PATH+'/'+store+'/'+productId);
+    balanceRef.transaction(function(currentValue){
+      var current=stockObj(currentValue);
+      if(stockApplied(current,marker))return current;
+      var liveSizes=Array.isArray(current.sizes)?current.sizes.map(function(value){return String(value).toUpperCase();}):[];
+      var beforeSizes=Array.isArray(request.beforeSizes)?request.beforeSizes.map(function(value){return String(value).toUpperCase();}):[];
+      if(Number(current.updatedAt||0)!==Number(request.expectedUpdatedAt||0)||JSON.stringify(liveSizes)!==JSON.stringify(beforeSizes))return;
+      var wanted=Array.isArray(request.requestedSizes)?request.requestedSizes.map(function(value){return String(value).toUpperCase();}):[];
+      if(wanted.some(function(value){return !/^(2[5-9]|[3-4][0-9]|5[0-4]|XXS|XS|S|M|L|XL|2XL|3XL|4XL|5XL)$/.test(value);}))return;
+      var next=Object.assign({},current,{sizes:wanted,quantity:wanted.length,updatedAt:Math.max(Number(current.updatedAt)||0,Date.now())+1});
+      markStockApplied(next,marker,request.createdAt);return next;
+    },undefined,false).then(function(result){
+      if(!result||!result.committed){
+        var stale='Остаток изменился после отправки заявки (например, была продажа). Сверьте фактические размеры и попросите продавца отправить новое изменение.';
+        return requestRef.update({status:'needs_update',reviewError:stale,reviewCheckedAt:Date.now(),reviewedById:String(user().id)}).then(function(){
+          Object.assign(request,{status:'needs_update',reviewError:stale});saveSizeReviewRequestsLocal(org());render();
+          alert(stale);
+        });
+      }
+      var saved=result.snapshot&&result.snapshot.val?result.snapshot.val()||{}:{};
+      var before=Array.isArray(request.beforeSizes)?request.beforeSizes.length:Number(request.beforeQuantity)||0;
+      var after=Array.isArray(saved.sizes)?saved.sizes.length:Number(saved.quantity)||0;
+      var movementId='sm_review_'+String(request.requestToken||request.id);
+      var movement={id:movementId,org:org(),productId:productId,productName:String(request.productName||product.name||''),
+        storeId:store,type:'adjustment',quantityDelta:after-before,before:before,after:after,
+        note:'Изменение размеров после проверки администратора',createdAt:Date.now(),
+        createdById:String(request.requestedById||''),createdByName:String(request.requestedByName||''),
+        reviewedById:String(user().id),reviewedByName:String(user().name||user().username||''),reviewRequestId:String(request.id)};
+      var approved={status:'approved',reviewedAt:Date.now(),reviewedById:String(user().id),
+        reviewedByName:String(user().name||user().username||''),reviewError:'',appliedUpdatedAt:Number(saved.updatedAt)||Date.now()};
+      var updates={};
+      updates[MOVEMENTS_PATH+'/'+movementId]=movement;
+      Object.keys(approved).forEach(function(key){updates[sizeReviewRequestsPath(org())+'/'+String(request.id)+'/'+key]=approved[key];});
+      return db.ref().update(updates).then(function(){
+        balances[store]=stockObj(balances[store]);balances[store][productId]=saved;
+        movements[movementId]=movement;Object.assign(request,approved);request.status='approved';
+        saveStockCache();saveSizeReviewRequestsLocal(org());
+        addAuditSafe('stock_sizes_review_approved','Подтверждено изменение размеров товара «'+request.productName+'» в магазине «'+request.storeName+'»: '+before+' → '+after+'.');
+        render();
+      });
+    }).catch(function(error){
+      console.error('Не удалось подтвердить изменение размеров:',error);
+      alert('Не удалось завершить проверку размеров. Если остаток уже изменился, повторное подтверждение безопасно: операция защищена идентификатором заявки. '+String(error&&error.message||error));
+    });
   }
   function deleteProduct(id){
     if(!isAdmin()||!canWriteOnline())return;var p=products[id];if(!p)return;
