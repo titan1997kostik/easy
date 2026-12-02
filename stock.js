@@ -132,7 +132,6 @@
       var op=stockOfflineOps[key];
       if(!op||op.type!=='stock_sale'||!op.sale||!op.sale.id||String(op.org)!==String(org()))return;
       if(String(op.createdById||'')!==String(user()&&user().id||''))return;
-      if(op.state==='conflict')return;
       if((typeof isStoreDeleted==='function'&&isStoreDeleted(op.storeId))||(typeof isRecordBeforeStoreReset==='function'&&isRecordBeforeStoreReset({storeId:op.storeId,createdAt:op.createdAt,timestamp:op.createdAt})))return;
       var existing=localSales.find(function(row){return row&&String(row.id)===String(op.sale.id);});
       if(existing)Object.assign(existing,op.sale,{_pendingSync:true});
@@ -1621,6 +1620,13 @@
       return total+Math.max(1,Number(op.quantity)||1);
     },0);
   }
+  function getPendingStockSaleSyncConflictCount(){
+    return Object.keys(stockOfflineOps||{}).reduce(function(total,id){
+      var op=stockOfflineOps[id];
+      if(op&&op.type==='stock_sale'&&op.state==='conflict'&&String(op.org)===String(org())&&String(op.createdById||'')===String(user()&&user().id||''))return total+1;
+      return total;
+    },0);
+  }
   function queueStockSaleFromStock(sale){
     if(!sale||!sale.id||!sale.stockProductId||!sale.stockSize)return Promise.reject(new Error('Не заполнены данные складской продажи.'));
     return restoreStockOps().then(function(){
@@ -2081,7 +2087,7 @@
   }
   function expose(){
     window.stockOpenForm=openForm;window.stockCloseForm=closeForm;window.stockSave=save;window.stockReview=review;
-    window.stockAdjust=adjust;window.stockAddSizes=addSizes;window.stockDelete=deleteProduct;window.stockMove=moveProduct;window.stockSetSearch=setSearch;window.stockSetFilter=setFilter;window.stockGetSaleOptions=getSaleOptions;window.stockGetPendingSaleReservationCount=getPendingStockSaleReservationCount;window.stockQueueSale=queueStockSaleFromStock;window.stockGetStoreDirection=getStoreDirectionSetting;window.stockSaveStoreDirection=saveStoreDirectionSetting;window.stockCompleteSale=completeSaleFromStock;window.stockPrepareSaleReturn=prepareSaleReturn;window.stockPrepareSaleDelete=prepareSaleDelete;window.stockRefresh=render;window.stockGetFinancialSummary=getFinancialSummary;window.stockGetReplenishmentRecommendations=getReplenishmentRecommendations;window.stockGetStoreCategoryStockSummary=getStoreCategoryStockSummary;window.stockGetCardSalesRanking=getCardSalesRanking;window.stockGetCardSalesAntiRanking=getCardSalesAntiRanking;window.stockGetStockConsolidationRecommendations=getStockConsolidationRecommendations;window.stockInvalidateReplenishmentCache=invalidateReplenishmentCache;window.stockSyncSubscriptions=syncStockSubscriptions;window.stockRetryFailedLoads=retryFailedLoads;
+    window.stockAdjust=adjust;window.stockAddSizes=addSizes;window.stockDelete=deleteProduct;window.stockMove=moveProduct;window.stockSetSearch=setSearch;window.stockSetFilter=setFilter;window.stockGetSaleOptions=getSaleOptions;window.stockGetPendingSaleReservationCount=getPendingStockSaleReservationCount;window.stockGetPendingSaleSyncConflictCount=getPendingStockSaleSyncConflictCount;window.stockQueueSale=queueStockSaleFromStock;window.stockGetStoreDirection=getStoreDirectionSetting;window.stockSaveStoreDirection=saveStoreDirectionSetting;window.stockCompleteSale=completeSaleFromStock;window.stockPrepareSaleReturn=prepareSaleReturn;window.stockPrepareSaleDelete=prepareSaleDelete;window.stockRefresh=render;window.stockGetFinancialSummary=getFinancialSummary;window.stockGetReplenishmentRecommendations=getReplenishmentRecommendations;window.stockGetStoreCategoryStockSummary=getStoreCategoryStockSummary;window.stockGetCardSalesRanking=getCardSalesRanking;window.stockGetCardSalesAntiRanking=getCardSalesAntiRanking;window.stockGetStockConsolidationRecommendations=getStockConsolidationRecommendations;window.stockInvalidateReplenishmentCache=invalidateReplenishmentCache;window.stockSyncSubscriptions=syncStockSubscriptions;window.stockRetryFailedLoads=retryFailedLoads;
   }
   function start(){
     expose();initPage();window.stockFlushOfflineOperations=flushStockOps;
