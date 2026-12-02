@@ -1092,6 +1092,7 @@
       var sellerSizeRequest=isSeller()?pendingSizeReviewRequest(p.id,storeId()):null;
       var sellerSizeRequestHtml=sellerSizeRequest?'<div style="font-size:12px;color:'+(sellerSizeRequest.status==='sync_conflict'?'#b42318':'#9a6700')+';background:#fff8e6;border-radius:8px;padding:7px 9px;margin-top:7px;">'+(sellerSizeRequest.status==='sync_conflict'?'Заявка не отправлена: '+esc(sellerSizeRequest.syncError||'проверьте остаток и повторите'):'Изменение размеров отправлено на проверку администратору. Текущий остаток пока не изменён.')+'</div>':'';
       var adminSizeRequestsForProduct=isAdmin()?getPendingSizeReviewRequests().filter(function(request){return String(request.productId)===String(p.id)&&(selectedStoreId==='all'||String(request.storeId)===String(selectedStoreId));}):[];
+      if(isAdmin()&&adminSizeRequestsForProduct.length&&p.status==='active')state='Изменение размеров ожидает проверки';
       var adminSizeReviewHtml=adminSizeRequestsForProduct.map(function(request){
         var historyPending=String(request.status)==='approved_pending_log',needsUpdate=String(request.status)==='needs_update';
         var beforeText=Array.isArray(request.beforeSizes)?sizeLabel(request.beforeSizes):'';
