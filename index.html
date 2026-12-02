@@ -7149,7 +7149,10 @@ function saveExpense(formSource) {
     if (isNaN(amount) || amount <= 0) { alert('Введите сумму расхода!'); if (amountInput) amountInput.focus(); return; }
     if (!reason) { alert('Укажите причину расхода!'); if (reasonInput) reasonInput.focus(); return; }
     var storeId = currentUser.role === 'admin' ? document.getElementById('storeFilter').value : currentUser.store;
-    if (storeId === 'all') { alert('Выберите конкретный магазин!'); return; }
+    if (!storeId || storeId === 'all' || !STORES[storeId] || isStoreDeleted(storeId) || !isStoreVisibleForUser(storeId)) {
+        alert('Выберите конкретный доступный магазин для записи расхода!');
+        return;
+    }
     var expenseData = {
         amount: amount, reason: reason,
         storeId: storeId, storeName: STORES[storeId],
@@ -7424,7 +7427,10 @@ function logShiftCashMismatch(storeId, opening, amount) {
 
 function toggleShift(cashCheckDone, cashAnswer, cashAmount) {
     if (!checkSessionBeforeAction()) return;
-    if (!canUseStoreData()) { alert('Подождите завершения проверки синхронизации и повторите действие. Для первого запуска требуется интернет, чтобы приложение загрузило список магазинов.'); return; }
+    if (!canUseStoreData() && !canRecordSaleLocally()) {
+        alert('Для первого запуска требуется интернет, чтобы загрузить список магазинов и подтвердить смены. После загрузки смену можно будет открыть офлайн.');
+        return;
+    }
     if (isShiftMutating) { alert('Смена уже обрабатывается. Подождите.'); return; }
     var shiftStore = String(getShiftStoreId() || '');
     if (!shiftStore || shiftStore === 'all' || isStoreDeleted(shiftStore) || !STORES[shiftStore]) { alert('Выберите конкретный магазин!'); return; }
@@ -7436,7 +7442,7 @@ function toggleShift(cashCheckDone, cashAnswer, cashAmount) {
     var opening = !existingLocalShift;
     if (opening && !cashCheckDone) { showShiftCashConfirmation(shiftStore, true, function(answer, amount){ toggleShift(true, answer, amount); }); return; }
     if (opening && cashCheckDone && cashAnswer === false) logShiftCashMismatch(shiftStore, true, cashAmount);
-    var shiftNetworkAvailable = !!syncConnected && !(typeof navigator !== 'undefined' && navigator.onLine === false);
+    var shiftNetworkAvailable = !!syncConnected && deletionLedgersLoaded === true && deletionLedgersFresh === true && !(typeof navigator !== 'undefined' && navigator.onLine === false);
     if (!shiftNetworkAvailable && !opening) { alert('Смену можно открыть без интернета, но для её закрытия требуется подключение, чтобы безопасно сохранить историю и начисление зарплаты.'); return; }
     if (!shiftNetworkAvailable && opening) {
         var offlineToday = getTodayStr();
