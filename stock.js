@@ -124,10 +124,28 @@
     stockOfflineOps[String(op.id)]=op;var fallback=stockOpsFallbackSave();
     return openStockOpsDb().then(function(dbx){return new Promise(function(resolve){try{var tx=dbx.transaction(['operations'],'readwrite');tx.objectStore('operations').put(op);tx.oncomplete=function(){resolve(true);};tx.onerror=tx.onabort=function(){resolve(!!fallback);};}catch(e){resolve(!!fallback);}});}).catch(function(){return !!fallback;}).then(function(ok){if(!ok)delete stockOfflineOps[String(op.id)];return !!ok;});
   }
+  function restoreQueuedStockSalesLocally(){
+    var localSales=window.sales;
+    if(!Array.isArray(localSales))return;
+    var changed=false;
+    Object.keys(stockOfflineOps||{}).forEach(function(key){
+      var op=stockOfflineOps[key];
+      if(!op||op.type!=='stock_sale'||!op.sale||!op.sale.id||String(op.org)!==String(org()))return;
+      if(String(op.createdById||'')!==String(user()&&user().id||''))return;
+      if(op.state==='conflict')return;
+      if((typeof isStoreDeleted==='function'&&isStoreDeleted(op.storeId))||(typeof isRecordBeforeStoreReset==='function'&&isRecordBeforeStoreReset({storeId:op.storeId,createdAt:op.createdAt,timestamp:op.createdAt})))return;
+      var existing=localSales.find(function(row){return row&&String(row.id)===String(op.sale.id);});
+      if(existing)Object.assign(existing,op.sale,{_pendingSync:true});
+      else localSales.push(Object.assign({},op.sale,{_pendingSync:true}));
+      changed=true;
+    });
+    if(changed&&typeof window.saveAllToLocal==='function')window.saveAllToLocal();
+    if(changed&&typeof window.updatePendingSalesNotice==='function')window.updatePendingSalesNotice();
+  }
   function restoreStockOps(){
-    if(stockOfflineOpsReady)return Promise.resolve(true);
+    if(stockOfflineOpsReady){restoreQueuedStockSalesLocally();return Promise.resolve(true);}
     try{var fallback=JSON.parse(localStorage.getItem(STOCK_OPS_KEY)||'[]');if(Array.isArray(fallback))fallback.forEach(function(op){if(op&&op.id)stockOfflineOps[String(op.id)]=op;});}catch(e){}
-    return openStockOpsDb().then(function(dbx){return new Promise(function(resolve){try{var tx=dbx.transaction(['operations'],'readonly'),req=tx.objectStore('operations').getAll();req.onsuccess=function(){(req.result||[]).forEach(function(op){if(op&&op.id)stockOfflineOps[String(op.id)]=op;});resolve(true);};req.onerror=function(){resolve(false);};}catch(e){resolve(false);}});}).catch(function(){return false;}).then(function(){stockOfflineOpsReady=true;stockOpsFallbackSave();applyStockOpsLocally();return true;});
+    return openStockOpsDb().then(function(dbx){return new Promise(function(resolve){try{var tx=dbx.transaction(['operations'],'readonly'),req=tx.objectStore('operations').getAll();req.onsuccess=function(){(req.result||[]).forEach(function(op){if(op&&op.id)stockOfflineOps[String(op.id)]=op;});resolve(true);};req.onerror=function(){resolve(false);};}catch(e){resolve(false);}});}).catch(function(){return false;}).then(function(){stockOfflineOpsReady=true;stockOpsFallbackSave();applyStockOpsLocally();restoreQueuedStockSalesLocally();return true;});
   }
   function removeStockOp(id){
     delete stockOfflineOps[String(id)];stockOpsFallbackSave();
