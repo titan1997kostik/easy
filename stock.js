@@ -990,7 +990,7 @@
   }
   function renderSizeReviewRequestsHtml(){
     var requests=getPendingSizeReviewRequests();
-    var html='<div class="card" style="margin-bottom:14px;"><h3 style="margin:0 0 5px;">Изменения размеров на проверке · '+requests.length+'</h3><p style="font-size:13px;color:var(--text-light);margin:0;">Продавец может предложить уменьшить остаток, но размеры в продаже не изменятся, пока администратор не подтвердит заявку. Если остаток успел измениться после отправки, заявка потребует повторной сверки.</p>';
+    var html='<div class="card" style="margin-bottom:14px;"><h3 style="margin:0 0 5px;">Запросы на изменение · '+requests.length+'</h3><p style="font-size:13px;color:var(--text-light);margin:0;">Продавец может предложить любое изменение остатка. Новые размеры и количество станут действующими только после подтверждения администратором. Если остаток успел измениться после отправки, заявка потребует повторной сверки.</p>';
     if(sizeReviewLoadError)html+='<p style="font-size:12px;color:#b42318;margin-top:8px;">Не удалось обновить общий список заявок: '+esc(sizeReviewLoadError)+'. Показана сохранённая копия.</p>';
     html+='</div>';
     if(!requests.length)return html+'<div class="card" style="text-align:center;color:var(--text-light);">Заявок на изменение размеров сейчас нет.</div>';
@@ -1060,7 +1060,7 @@
     list.sort(function(a,b){return Number(b.updatedAt||b.createdAt||0)-Number(a.updatedAt||a.createdAt||0);});
     var html=stockOfflineBanner();
     if(isAdmin()){
-      if(['shops','history','advisor','review'].indexOf(adminTab)===-1)adminTab='shops';var pendingSizeReviewCount=getPendingSizeReviewRequests().length;html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn '+(adminTab==='shops'?'btn-primary':'btn-secondary')+'" data-stock-tab="shops" type="button">Магазины</button><button class="btn '+(adminTab==='review'?'btn-primary':'btn-secondary')+'" data-stock-tab="review" type="button">Ожидают проверки · '+pendingSizeReviewCount+'</button><button class="btn '+(adminTab==='advisor'?'btn-primary':'btn-secondary')+'" data-stock-tab="advisor" type="button">Помощник склада</button><button class="btn '+(adminTab==='history'?'btn-primary':'btn-secondary')+'" data-stock-tab="history" type="button">История</button></div></div>';
+      if(['shops','history','advisor','review'].indexOf(adminTab)===-1)adminTab='shops';var pendingSizeReviewCount=getPendingSizeReviewRequests().length;html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn '+(adminTab==='shops'?'btn-primary':'btn-secondary')+'" data-stock-tab="shops" type="button">Магазины</button><button class="btn '+(adminTab==='review'?'btn-primary':'btn-secondary')+'" data-stock-tab="review" type="button">Запросы на изменение · '+pendingSizeReviewCount+'</button><button class="btn '+(adminTab==='advisor'?'btn-primary':'btn-secondary')+'" data-stock-tab="advisor" type="button">Помощник склада</button><button class="btn '+(adminTab==='history'?'btn-primary':'btn-secondary')+'" data-stock-tab="history" type="button">История</button></div></div>';
       if(adminTab==='shops'){
         var totalUnits=0,totalProducts=allProducts().filter(function(p){return p.status==='active';}).length;
         locations.forEach(function(k){Object.keys(balances[k]||{}).forEach(function(pid){totalUnits+=Number((balances[k][pid]||{}).quantity||0);});});
@@ -1627,7 +1627,7 @@
       });
       summary.textContent='Итого: '+proposed.length+' шт. · добавить: '+delta.added.length+' · убрать: '+delta.removed.length;
       saveButton.disabled=sameSizes(existing,proposed);
-      saveButton.textContent=delta.removed.length?'Отправить на проверку':'Сохранить размеры';
+      saveButton.textContent='Отправить на проверку';
     }
     function close(){var element=document.getElementById('stockAddSizesModal');if(element)element.remove();}
     document.getElementById('stockAddSizesClose').addEventListener('click',close);
@@ -1644,7 +1644,7 @@
       }
       saveButton.disabled=true;saveButton.textContent='Сохраняем…';
       var now=Date.now(),before=existing.length,after=proposed.length;
-      if(delta.removed.length){
+      if(delta.removed.length||delta.added.length){
         var requestId=stockSizeReviewRequestId(id,sid);
         var request={
           id:requestId,requestToken:uid('review'),org:org(),productId:String(id),productName:String(p.name||'Без названия'),
@@ -2622,6 +2622,10 @@
     expose();initPage();window.stockFlushOfflineOperations=flushStockOps;
     restoreStockCache();restoreStockOps().then(function(){if(user()){restoreStockCache();applyStockOpsLocally();render();if(canWriteOnline())flushStockOps();}});
     if(user())load();startMoveQueueSync();
+    // A browser 'online' event can fire before Firebase has re-established its
+    // authenticated Realtime Database connection. Retry the durable outbox when
+    // Firebase itself confirms connectivity, not only on the browser event.
+    if(db&&db.ref)db.ref('.info/connected').on('value',function(snapshot){if(snapshot&&snapshot.val()===true&&user()){restoreStockOps().then(function(){if(canWriteOnline())flushStockOps();});}});
     window.addEventListener('online',function(){if(user()){syncStockSubscriptions();startMoveQueueSync();restoreStockOps().then(function(){if(canWriteOnline())flushStockOps();flushMoveQueuePendingOps();});}});
     document.addEventListener('visibilitychange',function(){if(!document.hidden&&user()){startMoveQueueSync();if(canWriteOnline()){flushStockOps();flushMoveQueuePendingOps();}}});
     if(typeof window.switchOrg==='function' && !window.switchOrg._stockWrapped){
