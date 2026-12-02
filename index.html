@@ -4126,6 +4126,13 @@ db.ref('.info/connected').on('value', function(snapshot) {
     syncConnected = snapshot.val() === true;
     var st = document.getElementById('sync-status');
     if (syncConnected) {
+        // Rebind the four authoritative deletion-ledger listeners on every confirmed
+        // connection. Firebase can keep a stale client-side subscription after a cold
+        // mobile startup/network handover; the active flags alone do not prove that the
+        // server has delivered an initial value. off()+on() forces a fresh snapshot.
+        Object.keys(deletionLedgerListenerActive).forEach(function(name) {
+            deletionLedgerListenerActive[name] = false;
+        });
         attachDeletionLedgerListeners();
         if (st) st.textContent = 'Облако подключено';
         deletionLedgersFresh = false;
