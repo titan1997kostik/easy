@@ -990,7 +990,7 @@
   }
   function renderSizeReviewRequestsHtml(){
     var requests=getPendingSizeReviewRequests();
-    var html='<div class="card" style="margin-bottom:14px;"><h3 style="margin:0 0 5px;">Запросы на изменение · '+requests.length+'</h3><p style="font-size:13px;color:var(--text-light);margin:0;">Продавец может предложить уменьшить остаток, но размеры в продаже не изменятся, пока администратор не подтвердит заявку. Если остаток успел измениться после отправки, заявка потребует повторной сверки.</p>';
+    var html='<div class="card" style="margin-bottom:14px;"><h3 style="margin:0 0 5px;">Запросы на изменение · '+requests.length+'</h3><p style="font-size:13px;color:var(--text-light);margin:0;">Продавец может предложить любое изменение остатка. Новые размеры и количество станут действующими только после подтверждения администратором. Если остаток успел измениться после отправки, заявка потребует повторной сверки.</p>';
     if(sizeReviewLoadError)html+='<p style="font-size:12px;color:#b42318;margin-top:8px;">Не удалось обновить общий список заявок: '+esc(sizeReviewLoadError)+'. Показана сохранённая копия.</p>';
     html+='</div>';
     if(!requests.length)return html+'<div class="card" style="text-align:center;color:var(--text-light);">Заявок на изменение размеров сейчас нет.</div>';
