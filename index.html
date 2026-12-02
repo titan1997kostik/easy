@@ -3025,6 +3025,7 @@ function completeFirebaseBootstrapIfReady() {
     if (currentUser) renderAll();
     startSalesExpensesSync();
     flushPurchaseQueuePendingOps();
+    syncPendingPurchaseStockThresholds();
     if (typeof window.stockFlushOfflineOperations === 'function') window.stockFlushOfflineOperations();
     return true;
 }
@@ -5806,6 +5807,64 @@ function populatePurchaseCategoryOptions(rows) {
 var purchaseStockThresholds = Object.create(null);
 var purchaseStockThresholdScope = '';
 var purchaseStockThresholdLoadPending = false;
+var purchaseStockThresholdPending = Object.create(null);
+var purchaseStockThresholdListenerRef = null;
+var purchaseStockThresholdListenerFn = null;
+var purchaseStockThresholdListenerScope = '';
+function purchaseStockThresholdOutboxKey(scope) { return 'easy_store_category_stock_thresholds_outbox_v1_' + purchaseStockSafeKey(scope); }
+function loadPurchaseStockThresholdPending(scope) {
+    var pending = Object.create(null);
+    try {
+        var raw = JSON.parse(localStorage.getItem(purchaseStockThresholdOutboxKey(scope)) || '{}');
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) pending = raw;
+    } catch (e) {}
+    return pending;
+}
+function savePurchaseStockThresholdPending(scope) {
+    try { localStorage.setItem(purchaseStockThresholdOutboxKey(scope), JSON.stringify(purchaseStockThresholdPending)); return true; }
+    catch (e) { console.warn('Не удалось сохранить очередь порогов остатков:', e); return false; }
+}
+function mergePendingPurchaseStockThresholds(base, pending) {
+    var result = base && typeof base === 'object' && !Array.isArray(base) ? base : Object.create(null);
+    Object.keys(pending || {}).forEach(function(key) {
+        var item = pending[key];
+        if (!item || !item.entry || !item.storeId || !item.categoryKey) return;
+        var storeKey = purchaseStockSafeKey(item.storeId), categoryKey = purchaseStockSafeKey(item.categoryKey);
+        if (!result[storeKey] || typeof result[storeKey] !== 'object') result[storeKey] = Object.create(null);
+        result[storeKey][categoryKey] = item.entry;
+    });
+    return result;
+}
+function syncPendingPurchaseStockThresholds() {
+    var scope = purchaseStockScopeKey();
+    if (!currentUser || currentUser.role !== 'admin' || !syncConnected || !deletionLedgersLoaded || !deletionLedgersFresh || !window.db || typeof window.db.ref !== 'function' || purchaseStockThresholdScope !== scope) return Promise.resolve(false);
+    var keys = Object.keys(purchaseStockThresholdPending || {});
+    var chain = Promise.resolve(true);
+    keys.forEach(function(key) {
+        chain = chain.then(function(previous) {
+            if (previous === false || !syncConnected || !deletionLedgersFresh || purchaseStockThresholdScope !== scope) return false;
+            var item = purchaseStockThresholdPending[key];
+            if (!item || !item.entry) return true;
+            var path = 'store_category_stock_thresholds/' + purchaseStockSafeKey(scope) + '/' + purchaseStockSafeKey(item.storeId) + '/' + purchaseStockSafeKey(item.categoryKey);
+            return window.db.ref(path).set(item.entry).then(function() {
+                var latest = purchaseStockThresholdPending[key];
+                if (latest && Number(latest.entry && latest.entry.updatedAt) === Number(item.entry.updatedAt)) {
+                    delete purchaseStockThresholdPending[key];
+                    savePurchaseStockThresholdPending(scope);
+                }
+                var status = document.getElementById('purchaseStockControlStatus');
+                if (status && !Object.keys(purchaseStockThresholdPending).length) status.textContent = 'Пороги сохранены и синхронизированы.';
+                return true;
+            }).catch(function(error) {
+                console.warn('Порог остатка ожидает синхронизации:', error);
+                var status = document.getElementById('purchaseStockControlStatus');
+                if (status) status.textContent = 'Пороги сохранены на устройстве и ожидают восстановления связи.';
+                return false;
+            });
+        });
+    });
+    return chain;
+}
 function purchaseStockScopeKey() {
     if (currentUser && typeof isSuperAdmin === 'function' && isSuperAdmin(currentUser)) return String(currentOrgFilter || 'mine');
     return String((currentUser && currentUser.org) || 'mine');
@@ -5818,26 +5877,44 @@ function purchaseStockThresholdStorageKey(scope) {
 }
 function loadPurchaseStockThresholds() {
     var scope = purchaseStockScopeKey();
-    if (purchaseStockThresholdScope === scope) return;
-    purchaseStockThresholdScope = scope;
-    purchaseStockThresholds = Object.create(null);
-    try {
-        var cached = JSON.parse(localStorage.getItem(purchaseStockThresholdStorageKey(scope)) || '{}');
-        if (cached && typeof cached === 'object' && !Array.isArray(cached)) purchaseStockThresholds = cached;
-    } catch (e) { purchaseStockThresholds = Object.create(null); }
-    if (purchaseStockThresholdLoadPending || !window.db || typeof window.db.ref !== 'function') return;
+    if (purchaseStockThresholdScope !== scope) {
+        if (purchaseStockThresholdListenerRef && purchaseStockThresholdListenerFn) purchaseStockThresholdListenerRef.off('value', purchaseStockThresholdListenerFn);
+        purchaseStockThresholdListenerRef = null; purchaseStockThresholdListenerFn = null; purchaseStockThresholdListenerScope = '';
+        purchaseStockThresholdScope = scope;
+        purchaseStockThresholds = Object.create(null);
+        purchaseStockThresholdPending = loadPurchaseStockThresholdPending(scope);
+        try {
+            var cached = JSON.parse(localStorage.getItem(purchaseStockThresholdStorageKey(scope)) || '{}');
+            if (cached && typeof cached === 'object' && !Array.isArray(cached)) purchaseStockThresholds = cached;
+        } catch (e) { purchaseStockThresholds = Object.create(null); }
+        purchaseStockThresholds = mergePendingPurchaseStockThresholds(purchaseStockThresholds, purchaseStockThresholdPending);
+    }
+    if (!window.db || typeof window.db.ref !== 'function') return;
+    if (purchaseStockThresholdListenerRef && purchaseStockThresholdListenerScope === scope) {
+        syncPendingPurchaseStockThresholds();
+        return;
+    }
+    if (purchaseStockThresholdLoadPending) return;
     purchaseStockThresholdLoadPending = true;
-    window.db.ref('store_category_stock_thresholds/' + purchaseStockSafeKey(scope)).once('value').then(function(snapshot) {
-        if (purchaseStockThresholdScope !== scope) return;
+    var ref = window.db.ref('store_category_stock_thresholds/' + purchaseStockSafeKey(scope));
+    purchaseStockThresholdListenerRef = ref;
+    purchaseStockThresholdListenerScope = scope;
+    purchaseStockThresholdListenerFn = function(snapshot) {
+        if (purchaseStockThresholdScope !== scope || purchaseStockThresholdListenerRef !== ref) return;
         var value = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
-        purchaseStockThresholds = value && typeof value === 'object' && !Array.isArray(value) ? value : Object.create(null);
+        purchaseStockThresholds = mergePendingPurchaseStockThresholds(value, purchaseStockThresholdPending);
         try { localStorage.setItem(purchaseStockThresholdStorageKey(scope), JSON.stringify(purchaseStockThresholds)); } catch (e) {}
+        purchaseStockThresholdLoadPending = false;
         renderPurchaseStockControl();
-    }).catch(function(error) {
+        syncPendingPurchaseStockThresholds();
+    };
+    ref.on('value', purchaseStockThresholdListenerFn, function(error) {
+        if (purchaseStockThresholdScope !== scope || purchaseStockThresholdListenerRef !== ref) return;
+        purchaseStockThresholdLoadPending = false;
         console.warn('Не удалось загрузить пороги остатков:', error);
         var status = document.getElementById('purchaseStockControlStatus');
-        if (status) status.textContent = 'Не удалось загрузить общие настройки порогов. Проверьте подключение.';
-    }).finally(function() { purchaseStockThresholdLoadPending = false; });
+        if (status) status.textContent = 'Показаны сохранённые на устройстве пороги. Общая синхронизация ожидает подключения.';
+    });
 }
 function savePurchaseStockThreshold(input) {
     if (!input || !currentUser || currentUser.role !== 'admin') return;
@@ -5864,17 +5941,15 @@ function savePurchaseStockThreshold(input) {
     if (!purchaseStockThresholds[storeKey]) purchaseStockThresholds[storeKey] = Object.create(null);
     purchaseStockThresholds[storeKey][categoryStorageKey] = entry;
     try { localStorage.setItem(purchaseStockThresholdStorageKey(scope), JSON.stringify(purchaseStockThresholds)); } catch (e) {}
+    var pendingKey = storeKey + '|' + categoryStorageKey;
+    purchaseStockThresholdPending[pendingKey] = { storeId:storeId, categoryKey:categoryKey, entry:entry, org:scope };
     var statusNode = document.getElementById('purchaseStockControlStatus');
-    if (!window.db || typeof window.db.ref !== 'function') {
-        if (statusNode) statusNode.textContent = 'Пороги сохранены на этом устройстве. Общая синхронизация пока недоступна.';
+    if (!savePurchaseStockThresholdPending(scope)) {
+        if (statusNode) statusNode.textContent = 'Не удалось сохранить порог в локальной очереди. Проверьте свободное место и повторите.';
         return;
     }
-    window.db.ref('store_category_stock_thresholds/' + purchaseStockSafeKey(scope) + '/' + purchaseStockSafeKey(storeId) + '/' + purchaseStockSafeKey(categoryKey)).set(entry).then(function() {
-        if (statusNode) statusNode.textContent = 'Пороги сохранены и синхронизированы.';
-    }).catch(function(error) {
-        console.warn('Не удалось синхронизировать пороги остатков:', error);
-        if (statusNode) statusNode.textContent = 'Пороги сохранены локально, но не синхронизированы. Проверьте доступ к Firebase.';
-    });
+    if (statusNode) statusNode.textContent = 'Порог сохранён на устройстве. Синхронизация выполнится автоматически после восстановления связи.';
+    syncPendingPurchaseStockThresholds();
     var quantity = Number(row.getAttribute('data-current-quantity') || 0);
     var badge = row.querySelector('[data-stock-threshold-status]');
     if (badge) {
@@ -13378,7 +13453,10 @@ if (typeof db !== 'undefined' && db && db.ref) {
 }
 
 if (currentUser) renderStoreSalesPlans(true);
-window.addEventListener('focus', function() { if (currentUser) renderStoreSalesPlans(false); });
+window.addEventListener('focus', function() {
+    if (currentUser) renderStoreSalesPlans(false);
+    syncPendingPurchaseStockThresholds();
+});
 </script>
 
 
