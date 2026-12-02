@@ -1740,9 +1740,10 @@
     if(!targetSize)return 0;
     return Object.keys(stockOfflineOps||{}).reduce(function(total,id){
       var op=stockOfflineOps[id];
-      if(!op||op.type!=='stock_sale'||op.state==='conflict'||String(op.org)!==String(org()))return total;
+      if(!op||op.type!=='stock_sale'||String(op.org)!==String(org()))return total;
       if(String(op.storeId||'')!==String(storeId||'')||String(op.productId||'')!==String(productId||'')||String(op.size||'').toUpperCase()!==targetSize)return total;
-      if(String(op.createdById||'')!==String(user()&&user().id||''))return total;
+      // Even a conflicted sale keeps its size reserved locally until an admin resolves it.
+      // This prevents a second cashier from accidentally recording the same stale-cache size.
       return total+Math.max(1,Number(op.quantity)||1);
     },0);
   }
