@@ -3026,6 +3026,7 @@ function completeFirebaseBootstrapIfReady() {
     startSalesExpensesSync();
     flushPurchaseQueuePendingOps();
     syncPendingPurchaseStockThresholds();
+    syncPendingSalesPlans();
     if (typeof window.stockFlushOfflineOperations === 'function') window.stockFlushOfflineOperations();
     return true;
 }
@@ -7118,7 +7119,10 @@ function returnSale(id) {
 function saveExpense(formSource) {
     if (expenseSaveInProgress) { alert('Расход уже добавляется. Подождите завершения операции.'); return; }
     if (!checkSessionBeforeAction()) return;
-    if (!canUseStoreData()) { alert('Подождите завершения проверки синхронизации и повторите сохранение.'); return; }
+    if (!canUseStoreData() && !canRecordSaleLocally()) {
+        alert('Для первой загрузки магазинов и подтверждения смены подключитесь к интернету. После этого расходы можно будет записывать офлайн с автоматической отправкой при восстановлении связи.');
+        return;
+    }
     if (currentUser && currentUser.role === 'seller') {
         var sellerExpenseShift = storeShifts && storeShifts[String(currentUser.store)];
         if (!sellerExpenseShift || String(sellerExpenseShift.userId || '') !== String(currentUser.id)) {
@@ -10353,7 +10357,10 @@ function renderRecurringExpenseManager() {
 function saveRecurringExpense() {
     if (!checkSessionBeforeAction()) return;
     if (!currentUser || currentUser.role !== 'admin') { alert('Добавлять регулярные расходы может только администратор.'); return; }
-    if (!canUseStoreData()) { alert('Подождите завершения проверки синхронизации и повторите сохранение.'); return; }
+    if (!canUseStoreData() && !canRecordSaleLocally()) {
+        alert('Для первой загрузки списка магазинов подключитесь к интернету. После этого регулярные расходы можно будет сохранять офлайн и синхронизировать автоматически.');
+        return;
+    }
     // New recurring expenses use the durable local outbox and sync after authoritative ledgers load.
     var nameInput = document.getElementById('recurringExpenseName');
     var amountInput = document.getElementById('recurringExpenseAmount');
@@ -13113,15 +13120,94 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 <script>
 // Monthly store sales plans: one plan per organisation, store and calendar month.
 var storeSalesPlans = {};
+var pendingSalesPlanWrites = Object.create(null);
+var salesPlanWritesInProgress = Object.create(null);
 var lastSalesPlanFormContext = '';
 var lastSalesPlanUserKey = '';
+var SALES_PLAN_PENDING_KEY = 'easyAppSync_storeSalesPlansPending_v1';
 
 (function initLocalStoreSalesPlans() {
     try {
         var cached = localStorage.getItem('easyAppSync_storeSalesPlans');
         if (cached) storeSalesPlans = JSON.parse(cached) || {};
     } catch (e) { storeSalesPlans = {}; }
+    try {
+        var pending = JSON.parse(localStorage.getItem(SALES_PLAN_PENDING_KEY) || '{}');
+        if (pending && typeof pending === 'object' && !Array.isArray(pending)) pendingSalesPlanWrites = pending;
+    } catch (e) { pendingSalesPlanWrites = Object.create(null); }
 })();
+
+function saveSalesPlanCaches() {
+    try { localStorage.setItem('easyAppSync_storeSalesPlans', JSON.stringify(storeSalesPlans || {})); } catch (e) {}
+}
+function savePendingSalesPlanWrites() {
+    try { localStorage.setItem(SALES_PLAN_PENDING_KEY, JSON.stringify(pendingSalesPlanWrites || {})); return true; }
+    catch (e) { console.warn('Не удалось сохранить очередь планов продаж:', e); return false; }
+}
+function mergePendingSalesPlans(remote) {
+    var merged = remote && typeof remote === 'object' && !Array.isArray(remote) ? remote : {};
+    Object.keys(pendingSalesPlanWrites || {}).forEach(function(key) {
+        var pending = pendingSalesPlanWrites[key];
+        if (!pending || !pending.plan || !pending.org || !pending.storeId || !pending.month) return;
+        if (!merged[pending.org]) merged[pending.org] = {};
+        if (!merged[pending.org][pending.storeId]) merged[pending.org][pending.storeId] = {};
+        merged[pending.org][pending.storeId][pending.month] = pending.plan;
+    });
+    return merged;
+}
+function syncPendingSalesPlans() {
+    if (!currentUser || currentUser.role !== 'admin' || !syncConnected || !deletionLedgersLoaded || !deletionLedgersFresh || !db || !db.ref) return Promise.resolve(false);
+    var keys = Object.keys(pendingSalesPlanWrites || {});
+    var chain = Promise.resolve(true);
+    keys.forEach(function(key) {
+        chain = chain.then(function(previous) {
+            if (previous === false || !syncConnected || !deletionLedgersFresh) return false;
+            var pending = pendingSalesPlanWrites[key];
+            if (!pending || !pending.plan || pending.conflict || salesPlanWritesInProgress[key]) return true;
+            if (isStoreDeleted(pending.storeId) || !isStoreVisibleForUser(pending.storeId)) {
+                pending.conflict = true;
+                pending.error = 'Магазин удалён или больше недоступен в этой организации.';
+                savePendingSalesPlanWrites();
+                return true;
+            }
+            var path = 'sales_plans_data/' + String(pending.org) + '/' + String(pending.storeId) + '/' + String(pending.month);
+            var stamp = Number(pending.plan.updatedAt) || 0;
+            salesPlanWritesInProgress[key] = stamp;
+            return db.ref(path).transaction(function(current) {
+                if (current && Number(current.updatedAt || 0) > stamp) return;
+                return pending.plan;
+            }, undefined, false).then(function(result) {
+                if (salesPlanWritesInProgress[key] !== stamp) return true;
+                delete salesPlanWritesInProgress[key];
+                if (!result || !result.committed) {
+                    var latest = pendingSalesPlanWrites[key];
+                    if (latest && Number(latest.plan && latest.plan.updatedAt) === stamp) {
+                        latest.conflict = true;
+                        latest.error = 'На сервере уже есть более новая версия плана. Повторное сохранение не выполнено, чтобы не затереть чужие изменения.';
+                        savePendingSalesPlanWrites();
+                    }
+                    return true;
+                }
+                var currentPending = pendingSalesPlanWrites[key];
+                if (currentPending && Number(currentPending.plan && currentPending.plan.updatedAt) === stamp) delete pendingSalesPlanWrites[key];
+                savePendingSalesPlanWrites();
+                saveSalesPlanCaches();
+                var status = document.getElementById('salesPlanSaveStatus');
+                if (status) status.textContent = Object.keys(pendingSalesPlanWrites).length
+                    ? 'План синхронизирован. Есть другие планы, ожидающие отправки.'
+                    : 'План сохранён и синхронизирован.';
+                return true;
+            }).catch(function(error) {
+                if (salesPlanWritesInProgress[key] === stamp) delete salesPlanWritesInProgress[key];
+                console.warn('План продаж ожидает синхронизации:', error);
+                var status = document.getElementById('salesPlanSaveStatus');
+                if (status) status.textContent = 'План сохранён на устройстве и будет отправлен после восстановления связи.';
+                return false;
+            });
+        });
+    });
+    return chain;
+}
 
 function salesPlanEscape(value) {
     return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -13394,8 +13480,11 @@ function renderStoreSalesPlans(forceFormLoad) {
 }
 function saveStoreSalesPlan() {
     if (!currentUser || currentUser.role !== 'admin') { alert('Только администратор может изменять планы продаж.'); return; }
-    if (!syncConnected || !db || !db.ref) { alert('Для сохранения плана нужно подключение к Firebase.'); return; }
-    if (!canUseStoreData()) { alert('Дождитесь завершения проверки синхронизации и повторите.'); return; }
+    if (typeof window.isVovaPrimaryOrgReadOnly === 'function' && window.isVovaPrimaryOrgReadOnly()) { alert('В этой организации изменение планов доступно только для просмотра.'); return; }
+    if (!canUseStoreData() && !canRecordSaleLocally()) {
+        alert('Для первой загрузки магазинов подключитесь к интернету. После этого планы продаж можно будет сохранять офлайн и синхронизировать автоматически.');
+        return;
+    }
     var storeInput = document.getElementById('salesPlanStoreSelect');
     var monthInput = document.getElementById('salesPlanMonthSelect');
     if (!storeInput || !storeInput.value || !isStoreVisibleForUser(storeInput.value) || isStoreDeleted(storeInput.value)) { alert('Выберите доступный магазин.'); return; }
@@ -13416,33 +13505,34 @@ function saveStoreSalesPlan() {
         checksReward:String(document.getElementById('salesPlanChecksReward').value || '').trim(),
         createdAt:old.createdAt || Date.now(), updatedAt:Date.now(), updatedBy:String(currentUser.id || currentUser.name || '')
     };
-    var path = 'sales_plans_data/' + org + '/' + storeId + '/' + month;
-    var status = document.getElementById('salesPlanSaveStatus');
-    if (status) status.textContent = 'Сохраняем…';
-    db.ref(path).set(plan).then(function() {
-        if (!storeSalesPlans[org]) storeSalesPlans[org] = {};
-        if (!storeSalesPlans[org][storeId]) storeSalesPlans[org][storeId] = {};
-        storeSalesPlans[org][storeId][month] = plan;
-        try { localStorage.setItem('easyAppSync_storeSalesPlans', JSON.stringify(storeSalesPlans)); } catch(e) {}
-        lastSalesPlanFormContext = org + '|' + storeId + '|' + month;
-        loadSalesPlanFormFromSelected();
-        renderStoreSalesPlans(false);
-        if (typeof addAudit === 'function') addAudit('sales_plan_save', 'Сохранён план продаж: ' + (STORES[storeId] || storeId) + ', ' + month);
-        if (status) status.textContent = 'План сохранён';
-    }).catch(function(error) {
-        console.error('Не удалось сохранить план продаж', error);
-        if (status) status.textContent = 'Ошибка сохранения';
-        alert('Не удалось сохранить план. Проверьте права Firebase и повторите попытку.');
-    });
+    if (!storeSalesPlans[org]) storeSalesPlans[org] = {};
+    if (!storeSalesPlans[org][storeId]) storeSalesPlans[org][storeId] = {};
+    storeSalesPlans[org][storeId][month] = plan;
+    var pendingKey = org + '|' + storeId + '|' + month;
+    pendingSalesPlanWrites[pendingKey] = { org:org, storeId:storeId, month:month, plan:plan, queuedAt:Date.now() };
+    if (!savePendingSalesPlanWrites()) {
+        if (status) status.textContent = 'Не удалось сохранить очередь плана на устройстве. Проверьте свободное место и повторите.';
+        return;
+    }
+    saveSalesPlanCaches();
+    lastSalesPlanFormContext = org + '|' + storeId + '|' + month;
+    loadSalesPlanFormFromSelected();
+    renderStoreSalesPlans(false);
+    if (typeof addAudit === 'function') addAudit('sales_plan_save', 'Локально сохранён план продаж: ' + (STORES[storeId] || storeId) + ', ' + month);
+    if (status) status.textContent = (syncConnected && deletionLedgersFresh)
+        ? 'План сохранён на устройстве. Отправляем в Firebase…'
+        : 'План сохранён на устройстве и ожидает восстановления синхронизации.';
+    syncPendingSalesPlans();
 }
 
 // Keep plans available offline from the local cache and then sync from Firebase.
 if (typeof db !== 'undefined' && db && db.ref) {
     db.ref('sales_plans_data').on('value', function(snapshot) {
         clearFirebaseCoreDataError('sales_plans_data');
-        storeSalesPlans = snapshot.val() || {};
-        try { localStorage.setItem('easyAppSync_storeSalesPlans', JSON.stringify(storeSalesPlans)); } catch(e) {}
+        storeSalesPlans = mergePendingSalesPlans(snapshot.val() || {});
+        saveSalesPlanCaches();
         if (currentUser) {
+            syncPendingSalesPlans();
             renderStoreSalesPlans(true);
             renderSalesPlanAnalytics();
         }
@@ -13456,6 +13546,7 @@ if (currentUser) renderStoreSalesPlans(true);
 window.addEventListener('focus', function() {
     if (currentUser) renderStoreSalesPlans(false);
     syncPendingPurchaseStockThresholds();
+    syncPendingSalesPlans();
 });
 </script>
 
