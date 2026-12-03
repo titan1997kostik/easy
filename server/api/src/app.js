@@ -15,7 +15,8 @@ async function buildApp({ pool, config }) {
         'req.headers.authorization',
         'req.headers.cookie',
         'req.body.password',
-        'req.body.refreshToken'
+        'req.body.refreshToken',
+        'req.body.inviteToken'
       ]
     },
     bodyLimit: 1024 * 1024
