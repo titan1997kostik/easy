@@ -97,14 +97,22 @@ async function main() {
       })]
     );
 
+    let stagedRows = 0;
     for (const [root, value] of Object.entries(sanitized)) {
-      const payload = JSON.stringify(value);
-      const payloadHash = crypto.createHash('sha256').update(payload).digest('hex');
-      await client.query(
-        'INSERT INTO firebase_import_rows(batch_id, source_root, source_key, payload, source_payload_sha256) ' +
-        'VALUES ($1, $2, $3, $4::jsonb, $5)',
-        [batchId, root, '__root__', payload, payloadHash]
-      );
+      const entries = value && typeof value === 'object'
+        ? Object.entries(value)
+        : [['__root__', value]];
+
+      for (const [sourceKey, record] of entries) {
+        const payload = JSON.stringify(record);
+        const payloadHash = crypto.createHash('sha256').update(payload).digest('hex');
+        await client.query(
+          'INSERT INTO firebase_import_rows(batch_id, source_root, source_key, payload, source_payload_sha256) ' +
+          'VALUES ($1, $2, $3, $4::jsonb, $5)',
+          [batchId, root, String(sourceKey), payload, payloadHash]
+        );
+        stagedRows += 1;
+      }
     }
 
     await client.query(
