@@ -6379,7 +6379,7 @@ function updatePendingSalesNotice() {
 
 
 var stockSalePickerItems=[];
-function stockSalePhotoUrl(url){return String(url||'').replace('/image/upload/','/image/upload/c_fill,w_240,h_240,q_auto:low,f_auto/');}
+function stockSalePhotoUrl(url){return String(url||'').replace('/image/upload/','/image/upload/c_fill,w_240,h_240/q_auto:low/f_auto/');}
 function getStockSaleStoreId(){if(currentUser&&currentUser.role==='seller')return String(currentUser.store||'');var el=document.getElementById('storeFilter');return el&&el.value?String(el.value):'';}
 function bindStockSaleStoreFilter(){var el=document.getElementById('storeFilter');if(el&&!el.dataset.stockSaleBound){el.dataset.stockSaleBound='1';el.addEventListener('change',function(){var t=document.getElementById('stockSaleEnabled');if(t&&t.checked)refreshStockSaleProducts();});}}
 function toggleStockSaleFields(){bindStockSaleStoreFilter();var enabled=document.getElementById('stockSaleEnabled'),active=!!(enabled&&enabled.checked),panel=document.getElementById('stockSaleFields'),regularDetails=document.getElementById('regularSaleDetails'),gender=document.getElementById('saleGenderField'),details=document.getElementById('prodDetailName'),chooser=document.getElementById('chooseProductButton');if(regularDetails)regularDetails.open=!active;if(panel)panel.style.display=active?'block':'none';if(gender)gender.style.display=active?'none':'';if(details){var wrap=details.closest('.form-group');if(wrap)wrap.style.display=active?'none':'';}if(chooser){var chooserWrap=chooser.closest('.form-group');if(chooserWrap)chooserWrap.style.display=active?'none':'';}if(active){refreshStockSaleProducts();openStockSaleCatalog();}else closeStockSaleCatalog(true);}
@@ -6488,8 +6488,15 @@ function renderStockSalePicker(){
         button.className='stock-sale-product-card'+(document.getElementById('stockSaleProduct').value===item.id?' selected':'');
         var photo=document.createElement('div');photo.className='stock-sale-photo';
         if(item.photoUrl){
-            var img=document.createElement('img');img.src=stockSalePhotoUrl(item.photoUrl);img.alt='';img.loading='lazy';img.decoding='async';
-            img.onerror=function(){photo.textContent='📦';};photo.appendChild(img);
+            var img=document.createElement('img'),originalPhotoUrl=String(item.photoUrl||''),originalPhotoTried=false;
+            img.alt='';img.loading='lazy';img.decoding='async';
+            img.onerror=function(){
+                if(!originalPhotoTried&&originalPhotoUrl&&img.getAttribute('src')!==originalPhotoUrl){
+                    originalPhotoTried=true;img.src=originalPhotoUrl;return;
+                }
+                img.onerror=null;photo.textContent='📦';
+            };
+            img.src=stockSalePhotoUrl(originalPhotoUrl);photo.appendChild(img);
         }else photo.textContent='📦';
         var info=document.createElement('div'),name=document.createElement('strong');
         info.className='stock-sale-product-info';name.textContent=item.name;info.appendChild(name);
@@ -14776,7 +14783,7 @@ body.seller-mode #analyticsSellerPerformancePanel .seller-performance-table td:n
 </style>
 
 <script src="backup-tools.js"></script>
-<script src="stock.js?v=70"></script>
+<script src="stock.js?v=71"></script>
 <script src="business-advisor.js?v=8"></script>
 
 
