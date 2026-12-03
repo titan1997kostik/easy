@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-npm install --omit=dev
-rm -f function.zip
-zip -qr function.zip index.js package.json node_modules
-echo "Created: $(pwd)/function.zip"
+npm install
+rm -rf dist function.zip
+npm run build
+(cd dist && zip -q ../function.zip index.js)
+echo "Created compact bundle: $(pwd)/function.zip"
