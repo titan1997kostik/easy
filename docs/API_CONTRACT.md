@@ -30,7 +30,7 @@ This is the target contract for replacing Firebase Realtime Database calls. It i
 | POST | /v1/admin/users/:id/invite | Issue one-time invite (current implementation path uses userId) |
 | DELETE | /v1/users/:id/sessions | Revoke all sessions for a user (admin/superadmin) |
 
-New employee accounts start with password_reset_required=true and no password hash. The admin creates the record, then issues a single-use invite. Existing Firebase plaintext passwords are never imported.
+New employee accounts start with password_reset_required=true and no password hash. The admin creates the record, then issues a single-use invite. Ordinary admins may create sellers only within their own organization; only a superadmin may create admin-role users or select another organization. Existing Firebase plaintext passwords are never imported.
 
 ## Organizations, stores and catalogue
 
