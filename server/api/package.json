@@ -4,11 +4,14 @@
   "private": true,
   "description": "EASY backend API running on Yandex Serverless Containers",
   "main": "src/server.js",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.js",
     "db:migrate": "node scripts/migrate.js",
-    "test": "node --test"
+    "test": "node --test",
+    "import:firebase": "node scripts/import-firebase-export.js"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.2",
