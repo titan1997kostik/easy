@@ -130,7 +130,7 @@ class MainActivity : Activity() {
                 exportTempFile = temp
                 exportOutputStream = FileOutputStream(temp)
                 pendingExportMimeType = mimeType.takeIf { it.contains("/") } ?: "text/html"
-                pendingExportFileName = fileName.replace(Regex("[/\\\\\\\\:*?\\"<>|]"), "_").take(120)
+                pendingExportFileName = fileName.replace(Regex("""[/\\:*?"<>|]"""), "_").take(120)
                     .ifBlank { "easy-export.html" }
                 true
             } catch (_: Exception) {
@@ -209,7 +209,7 @@ class MainActivity : Activity() {
                     } ?: throw IllegalStateException("Не удалось открыть файл для записи.")
                     Toast.makeText(this, "Каталог EASY сохранён.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
-                    Toast.makeText(this, "Ошибка сохранения: \${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show()
                 } finally {
                     tempFile.delete()
                 }
