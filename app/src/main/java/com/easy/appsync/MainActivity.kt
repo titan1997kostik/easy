@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
-import android.util.Base64
 import android.os.Bundle
 import android.text.InputType
 import android.webkit.CookieManager
@@ -18,12 +17,17 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.Toast
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
-    private var pendingExportBytes: ByteArray? = null
+    private var pendingExportFile: File? = null
     private var pendingExportMimeType: String = "text/html"
+    private var pendingExportFileName: String = "easy-export.html"
+    private var exportTempFile: File? = null
+    private var exportOutputStream: FileOutputStream? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,36 +114,79 @@ class MainActivity : Activity() {
     }
 
     private inner class EasyFileBridge {
-        @JavascriptInterface
-        fun saveBase64(base64: String, fileName: String, mimeType: String) {
-            if (!::webView.isInitialized || !webView.url.orEmpty().startsWith(APP_URL)) return
+        private fun isTrustedPage(): Boolean {
+            if (!::webView.isInitialized) return false
+            val uri = Uri.parse(webView.url.orEmpty())
+            return uri.host == "titan1997kostik.github.io" && uri.path.orEmpty().startsWith("/easy/")
+        }
 
-            val bytes = try {
-                Base64.decode(base64, Base64.DEFAULT)
-            } catch (_: IllegalArgumentException) {
-                runOnUiThread {
-                    Toast.makeText(this@MainActivity, "Не удалось подготовить файл.", Toast.LENGTH_LONG).show()
-                }
+        @JavascriptInterface
+        fun beginTextSave(fileName: String, mimeType: String): Boolean {
+            if (!isTrustedPage()) return false
+            return try {
+                exportOutputStream?.close()
+                exportTempFile?.delete()
+                val temp = File.createTempFile("easy-export-", ".html", cacheDir)
+                exportTempFile = temp
+                exportOutputStream = FileOutputStream(temp)
+                pendingExportMimeType = mimeType.takeIf { it.contains("/") } ?: "text/html"
+                pendingExportFileName = fileName.replace(Regex("[/\\\\\\\\:*?\\"<>|]"), "_").take(120)
+                    .ifBlank { "easy-export.html" }
+                true
+            } catch (_: Exception) {
+                exportOutputStream = null
+                exportTempFile?.delete()
+                exportTempFile = null
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun appendText(chunk: String): Boolean {
+            if (!isTrustedPage()) return false
+            return try {
+                val stream = exportOutputStream ?: return false
+                if (chunk.length > 32 * 1024) return false
+                stream.write(chunk.toByteArray(Charsets.UTF_8))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun finishTextSave() {
+            if (!isTrustedPage()) return
+            try {
+                exportOutputStream?.flush()
+                exportOutputStream?.close()
+                exportOutputStream = null
+            } catch (_: Exception) {
+                cancelTextSave()
                 return
             }
-
             runOnUiThread {
-                pendingExportBytes = bytes
-                pendingExportMimeType = mimeType.takeIf { it.contains("/") } ?: "application/octet-stream"
-                val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120)
-                    .ifBlank { "easy-export.html" }
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = pendingExportMimeType
-                    putExtra(Intent.EXTRA_TITLE, safeName)
+                    putExtra(Intent.EXTRA_TITLE, pendingExportFileName)
                 }
                 try {
                     startActivityForResult(intent, FILE_SAVE_REQUEST)
                 } catch (_: Exception) {
-                    pendingExportBytes = null
-                    Toast.makeText(this@MainActivity, "Не удалось открыть выбор папки для сохранения.", Toast.LENGTH_LONG).show()
+                    exportTempFile?.delete()
+                    exportTempFile = null
+                    Toast.makeText(this@MainActivity, "Не удалось открыть окно сохранения.", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun cancelTextSave() {
+            try { exportOutputStream?.close() } catch (_: Exception) {}
+            exportOutputStream = null
+            exportTempFile?.delete()
+            exportTempFile = null
         }
     }
 
@@ -152,23 +199,27 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == FILE_SAVE_REQUEST) {
-            val bytes = pendingExportBytes
-            pendingExportBytes = null
+            val tempFile = exportTempFile
+            exportTempFile = null
             val uri = data?.data
-            if (resultCode == RESULT_OK && uri != null && bytes != null) {
+            if (resultCode == RESULT_OK && uri != null && tempFile != null && tempFile.exists()) {
                 try {
-                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: throw IllegalStateException("Не удалось открыть файл для записи.")
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        tempFile.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Не удалось открыть файл для записи.")
                     Toast.makeText(this, "Каталог EASY сохранён.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
-                    Toast.makeText(this, "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Ошибка сохранения: \${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show()
+                } finally {
+                    tempFile.delete()
                 }
             } else {
+                tempFile?.delete()
                 Toast.makeText(this, "Сохранение отменено.", Toast.LENGTH_SHORT).show()
             }
             return
         }
-        if (requestCode == FILE_CHOOSER_REQUEST) {
+                if (requestCode == FILE_CHOOSER_REQUEST) {
             val callback = fileChooserCallback ?: return
             fileChooserCallback = null
             val result = if (resultCode == RESULT_OK) {
@@ -187,6 +238,9 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         fileChooserCallback?.onReceiveValue(null)
         fileChooserCallback = null
+        try { exportOutputStream?.close() } catch (_: Exception) {}
+        exportTempFile?.delete()
+        exportTempFile = null
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
