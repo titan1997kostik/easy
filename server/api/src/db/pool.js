@@ -15,7 +15,7 @@ function createPool(config) {
   return new Pool({
     connectionString: config.databaseUrl,
     ssl,
-    max: Number(process.env.DB_POOL_MAX || 8),
+    max: Number(process.env.DB_POOL_MAX || 5),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
     application_name: 'easy-yandex-api'
