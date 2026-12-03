@@ -1,0 +1,11 @@
+name = "easy-r2-photos"
+main = "src/index.js"
+compatibility_date = "2026-12-03"
+workers_dev = true
+
+[vars]
+FIREBASE_DATABASE_URL = "https://easy-f555c-default-rtdb.europe-west1.firebasedatabase.app"
+
+[[r2_buckets]]
+binding = "PRODUCT_PHOTOS"
+bucket_name = "easy-stock-product-photos"
