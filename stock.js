@@ -1082,7 +1082,7 @@
             if(blob)photoData=await stockBlobToDataUrl(blob);
           }catch(photoError){console.warn('Не удалось добавить фото карточки '+String(product.id||''),photoError);}
         }
-        if(photoData)withPhotos++;else if(product.photoUrl)withoutPhotos++;
+        if(photoData)withPhotos++;else withoutPhotos++;
         var state=product.status==='pending'?'Ожидает проверки':product.status==='active'?'Опубликован':'Архив';
         exported.push({
           id:String(product.id||''),
