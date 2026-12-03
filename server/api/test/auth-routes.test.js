@@ -362,3 +362,36 @@ test('admin creates a reset-required employee and reads only scoped users', asyn
   assert.equal(foreignStore.statusCode, 400);
   assert.equal(foreignStore.json().error, 'INVALID_STORE');
 });
+
+
+test('ordinary admins cannot create other admin accounts', async () => {
+  user.is_super_admin = false;
+  try {
+    const login = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: { origin: TEST_ORIGIN },
+      payload: { username: 'owner', password: TEST_PASSWORD }
+    });
+    assert.equal(login.statusCode, 200);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/admin/users',
+      headers: {
+        origin: TEST_ORIGIN,
+        authorization: 'Bearer ' + login.json().accessToken
+      },
+      payload: {
+        username: 'unexpected-admin',
+        name: 'Unexpected Admin',
+        role: 'admin',
+        organizationId: 'org_main'
+      }
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().error, 'ROLE_FORBIDDEN');
+  } finally {
+    user.is_super_admin = true;
+  }
+});
