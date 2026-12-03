@@ -34,6 +34,7 @@ Access Key ID и Secret Access Key хранятся только в переме
 aws s3api put-bucket-cors \
   --bucket easy-stock-product-photos \
   --cors-configuration file://server/yandex-storage/cors.json \
+  --region ru-central1 \
   --endpoint-url=https://storage.yandexcloud.net
 ```
 
