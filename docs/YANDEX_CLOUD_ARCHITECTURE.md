@@ -166,3 +166,11 @@ Serverless Containers выбран для единого HTTP API и фонов�
 
 Инвентаризация Android WebView, GitHub Pages, MQTT, BroadcastChannel, IndexedDB и Service Worker находится в \`docs/EXTERNAL_DEPENDENCIES.md\`. В частности, старый MQTT-механизм отправляет через публичные брокеры username, имя сотрудника, магазин и время присутствия. Этот канал нельзя переносить в новую архитектуру без замены; целевой вариант — авторизованный cursor sync API и при необходимости SSE.
 
+
+
+## Домен и браузерная сессия
+
+Текущий frontend находится на \`titan1997kostik.github.io\`, а API в Yandex Cloud будет на другом домене. Перед production-включением авторизации нужно выбрать собственный домен и желательно разместить frontend и API на поддоменах одного зарегистрированного домена (например, \`app.example.ru\` и \`api.example.ru\`). Это позволит использовать Secure/HttpOnly cookie с предсказуемой same-site политикой. Нельзя проектировать долгоживущий refresh token как обычное значение в localStorage.
+
+Android WebView также жёстко указывает текущий GitHub Pages URL и проверяет этот host в back-navigation. При смене домена нужно одновременно обновить \`APP_URL\`, allowlist навигации и проверить file bridge, камеру, загрузку файлов и offline storage. См. \`docs/EXTERNAL_DEPENDENCIES.md\`.
+
