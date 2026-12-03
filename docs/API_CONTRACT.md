@@ -63,6 +63,8 @@ Organization and store scoping is enforced on every query. Superadmin can cross 
 | GET | /v1/stock/movements | Movement history |
 | GET | /v1/stock/transfers | Store direction/transfer list |
 | POST | /v1/stock/transfers | Create/confirm a transfer |
+| GET/POST/PATCH | /v1/stock/move-queue | Pending store transfer suggestions (not applied movements) |
+| GET/PUT | /v1/stock/category-thresholds | Category replenishment thresholds |
 
 A stock movement and its balance updates commit in one PostgreSQL transaction. A transfer atomically decrements source and increments destination; repeated client retries must not double-apply it.
 
@@ -83,6 +85,18 @@ A stock movement and its balance updates commit in one PostgreSQL transaction. A
 | POST/PATCH | /v1/sales-plans | Update plans |
 
 Sale, return, related cash ledger, cost and stock effects must be transactional. The exact inventory-deduction policy and payment semantics must be inferred from current code before implementation, not assumed from endpoint names.
+
+## Community and purchasing helpers
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET/POST | /v1/purchase/suppliers | Organization-scoped supplier directory |
+| GET | /v1/community/messages | Last 100 messages for the current organization |
+| POST | /v1/community/messages | Add a message; sender identity comes from the session |
+| GET | /v1/community/game-state | Read achievements/state for caller-visible users |
+| POST | /v1/community/game-events | Record a validated achievement event |
+
+These features correspond to optional Firebase roots. They are retained when present in a fresh export, but empty/missing optional roots do not block a staging dry-run.
 
 ## Shifts, breaks, salaries and tasks
 
