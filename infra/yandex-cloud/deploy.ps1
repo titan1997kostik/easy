@@ -91,7 +91,7 @@ try {
     $approval = Read-Host "Чтобы создать ресурсы и начать списание средств, введите CREATE"
     if ($approval -cne "CREATE") {
         Write-Host "Отменено. Ресурсы не создавались." -ForegroundColor Yellow
-        exit 0
+        return
     }
 
     Write-Host ""
