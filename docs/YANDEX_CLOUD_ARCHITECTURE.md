@@ -88,7 +88,10 @@ Serverless Containers выбран для единого HTTP API и фонов�
 - return_events_data
 - salary_expenses_data, salary_ledger_data, salary_payments_data
 - recurring_expenses_data, tasks_data
-- sale_purchase_costs_data, purchase_journal_data
+- sale_purchase_costs_data, purchase_journal_data, purchase_suppliers_data
+- community_game_data, community_messages_data
+- store_category_stock_thresholds, stock_move_queue_data
+- transient locks: return_operation_locks, salary_operation_locks, stock_sale_locks (never import)
 - audit_log_data
 - deleted_stores_data, store_reset_data, deleted_sales_data, deleted_expenses_data, deleted_user_ids_data, deleted_super_admins_data
 - sales_plans_data, system_settings, admin_personal_tasks_data
