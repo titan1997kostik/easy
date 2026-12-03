@@ -61,7 +61,7 @@ npm run import:firebase -- /secure/path/firebase-export.json
 npm run import:firebase -- /secure/path/firebase-export.json --write
 ```
 
-Отсутствие обязательных корней блокирует запись. Разрешать неполный экспорт можно только после проверки:
+Отсутствие обязательных корней блокирует запись. Дополнительные корни community_game_data, community_messages_data, purchase_suppliers_data, store_category_stock_thresholds и stock_move_queue_data выводятся как optional и не блокируют пустые базы. Временные блокировки return_operation_locks, salary_operation_locks и stock_sale_locks удаляются и не импортируются. Разрешать неполный экспорт можно только после проверки:
 
 ```bash
 npm run import:firebase -- /secure/path/firebase-export.json --write --allow-missing-roots
