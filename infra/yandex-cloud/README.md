@@ -27,7 +27,8 @@ Managed PostgreSQL — платный постоянно работающий р
 
 - Yandex Cloud CLI (`yc`): https://yandex.cloud/ru/docs/cli/quickstart
 - Terraform 1.11.0 или новее: https://developer.hashicorp.com/terraform/install
-- PowerShell 7 рекомендуется (Windows PowerShell 5.1 также подойдёт для большинства команд).
+- Windows: PowerShell 7 (Windows PowerShell 5.1 также подходит для базовых команд).
+- macOS/Linux: Bash и Yandex Cloud CLI.
 
 ## Перед запуском
 
