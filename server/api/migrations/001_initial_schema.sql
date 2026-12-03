@@ -378,6 +378,8 @@ CREATE INDEX IF NOT EXISTS sync_events_org_cursor_idx ON sync_events(organizatio
 CREATE TABLE IF NOT EXISTS user_sessions (
   id UUID PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  access_token_hash TEXT NOT NULL UNIQUE,
+  access_expires_at TIMESTAMPTZ NOT NULL,
   refresh_token_hash TEXT NOT NULL UNIQUE,
   expires_at TIMESTAMPTZ NOT NULL,
   revoked_at TIMESTAMPTZ,
@@ -385,6 +387,26 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   last_used_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS user_sessions_user_idx ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS user_sessions_access_expiry_idx ON user_sessions(access_expires_at) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS user_sessions_refresh_expiry_idx ON user_sessions(expires_at) WHERE revoked_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS user_invites (
+  id UUID PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_by_user_id TEXT REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS user_invites_user_idx ON user_invites(user_id);
+
+CREATE TABLE IF NOT EXISTS auth_login_attempts (
+  id BIGSERIAL PRIMARY KEY,
+  username_hash TEXT NOT NULL,
+  attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS auth_login_attempts_user_time_idx ON auth_login_attempts(username_hash, attempted_at DESC);
 
 CREATE TABLE IF NOT EXISTS firebase_import_batches (
   id UUID PRIMARY KEY,
