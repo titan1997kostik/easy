@@ -1,6 +1,6 @@
 'use strict';
 
-const { randomUUID, timingSafeEqual } = require('node:crypto');
+const { randomUUID } = require('node:crypto');
 const {
   createOpaqueToken,
   hashOpaqueToken,
@@ -9,7 +9,6 @@ const {
 const {
   hashPassword,
   verifyPassword,
-  validateNewPassword,
   createDummyPasswordHash
 } = require('../auth/passwords');
 
@@ -362,20 +361,23 @@ async function registerAuthRoutes(app, { pool, config }) {
       return sendAuthError(reply, 400, 'WEAK_PASSWORD', error.message);
     }
 
-    await pool.query('BEGIN');
+    const client = await pool.connect();
     try {
-      await pool.query(
+      await client.query('BEGIN');
+      await client.query(
         'UPDATE users SET password_hash = $1, password_reset_required = FALSE, updated_at_ms = $2 WHERE id = $3',
         [passwordHash, Date.now(), request.auth.userId]
       );
-      await pool.query(
+      await client.query(
         'UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL',
         [request.auth.userId]
       );
-      await pool.query('COMMIT');
+      await client.query('COMMIT');
     } catch (error) {
-      await pool.query('ROLLBACK');
+      await client.query('ROLLBACK');
       throw error;
+    } finally {
+      client.release();
     }
 
     const updated = await pool.query(
