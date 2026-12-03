@@ -610,8 +610,16 @@
   }
   function uploadStockPhotoToYandexStorage(file,record,onProgress){
     var apiUrl=stockYandexStorageApiUrl(),activeUser=user();
+    // Temporary migration bridge: the legacy Cloud Function still checks the
+    // Firebase user record. Never read a password from the persisted session;
+    // use the currently loaded Firebase record in memory only.
+    var liveUsers=Array.isArray(window.users)?window.users:[];
+    var firebaseRecord=activeUser&&activeUser.username?liveUsers.find(function(candidate){
+      return candidate&&String(candidate.username)===String(activeUser.username);
+    }):null;
+    var legacyPassword=firebaseRecord&&typeof firebaseRecord.password==='string'?firebaseRecord.password:'';
     if(!apiUrl)return Promise.reject(new Error('Yandex Object Storage ещё не подключён: укажите URL Cloud Function в yandex-storage-config.js.'));
-    if(!activeUser||!activeUser.username||!activeUser.password)return Promise.reject(new Error('Не удалось подтвердить пользователя для загрузки фото. Выйдите и войдите в приложение заново.'));
+    if(!activeUser||!activeUser.username||!legacyPassword)return Promise.reject(new Error('Не удалось подтвердить учётную запись через Firebase. Подключитесь к сети и войдите в приложение заново.'));
     if(!file)return Promise.reject(new Error('Файл фотографии не выбран.'));
     return prepareStockPhoto(file).then(function(preparedFile){
       var contentType=String(preparedFile.type||file.type||'image/jpeg').toLowerCase();
@@ -627,7 +635,7 @@
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({
           username:String(activeUser.username),
-          password:String(activeUser.password),
+          password:String(legacyPassword),
           org:String(record&&record.org||org()||'mine'),
           productId:String(record&&record.id||'product'),
           contentType:contentType,
