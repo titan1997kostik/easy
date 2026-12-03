@@ -16,7 +16,7 @@ test('new passwords require at least 12 chars and must not include username', ()
 
 test('passwords are hashed with Argon2id and verified safely', async () => {
   const hash = await hashPassword('Correct-Horse-Battery-42', 'admin');
-  assert.match(hash, /^\\$argon2id\\$/);
+  assert.match(hash, /^\$argon2id\$/);
   assert.equal(await verifyPassword(hash, 'Correct-Horse-Battery-42'), true);
   assert.equal(await verifyPassword(hash, 'not-the-password'), false);
   assert.equal(await verifyPassword('not-a-hash', 'Correct-Horse-Battery-42'), false);
