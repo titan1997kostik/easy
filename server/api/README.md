@@ -67,6 +67,6 @@ npm run import:firebase -- /secure/path/firebase-export.json --write
 npm run import:firebase -- /secure/path/firebase-export.json --write --allow-missing-roots
 ```
 
-Перед staging importer удаляет users_data.password и устанавливает passwordResetRequired=true. Открытые пароли в PostgreSQL не записываются. Каждый Firebase root сохраняется отдельной staging-строкой; преобразование staging в рабочие таблицы — следующий этап.
+Перед staging importer удаляет users_data.password и устанавливает passwordResetRequired=true. Открытые пароли в PostgreSQL не записываются. Внутри каждого Firebase root верхнеуровневые записи сохраняются отдельными staging-строками с исходным source_key; вложенные структуры остаются в JSONB соответствующей записи. Преобразование staging в рабочие таблицы — следующий этап.
 
 Свежий экспорт храните вне публичного Git-репозитория. Для реальной миграции не используйте старый экспорт, который был закоммичен в репозитории.
