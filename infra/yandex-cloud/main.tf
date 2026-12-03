@@ -31,6 +31,8 @@ locals {
     }
   }
 
+  primary_subnet_key = element(split("-", var.primary_zone), 2)
+
   common_labels = {
     application = "easy"
     environment = "v2"
@@ -101,7 +103,7 @@ resource "yandex_mdb_postgresql_cluster" "easy" {
 
   host {
     zone      = var.primary_zone
-    subnet_id = yandex_vpc_subnet.easy["a"].id
+    subnet_id = yandex_vpc_subnet.easy[local.primary_subnet_key].id
   }
 
   lifecycle {
@@ -130,7 +132,7 @@ resource "yandex_storage_bucket" "assets" {
   folder_id  = var.folder_id
   acl        = "private"
   force_destroy = false
-  labels     = local.common_labels
+  tags       = local.common_labels
 
   versioning {
     enabled = true
@@ -165,10 +167,10 @@ resource "yandex_iam_service_account" "runtime" {
   folder_id   = var.folder_id
 }
 
-resource "yandex_resourcemanager_folder_iam_member" "runtime_registry_puller" {
-  folder_id = var.folder_id
-  role      = "container-registry.images.puller"
-  member    = "serviceAccount:${yandex_iam_service_account.runtime.id}"
+resource "yandex_container_registry_iam_binding" "runtime_registry_puller" {
+  registry_id = yandex_container_registry.easy.id
+  role        = "container-registry.images.puller"
+  members     = ["serviceAccount:${yandex_iam_service_account.runtime.id}"]
 }
 
 resource "yandex_resourcemanager_folder_iam_member" "runtime_logging_writer" {
