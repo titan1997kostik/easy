@@ -43,7 +43,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const raw = fs.readFileSync(args.file);
   const rawHash = crypto.createHash('sha256').update(raw).digest('hex');
-  const jsonText = raw.toString('utf8').replace(/^\\uFEFF/, '');
+  const jsonText = raw.toString('utf8').replace(/^\uFEFF/, '');
   const source = JSON.parse(jsonText);
   const { sanitized, removedPasswordFields } = sanitizeFirebaseExport(source);
   const missingRoots = findMissingRoots(sanitized);
