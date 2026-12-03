@@ -1117,13 +1117,28 @@
       var documentHtml='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Каталог EASY</title><style>'
         +'*{box-sizing:border-box}body{margin:0;padding:24px;background:#f5f5f7;color:#202124;font:15px/1.45 Arial,sans-serif}.wrap{max-width:1000px;margin:0 auto}.top{background:#fff;border-radius:14px;padding:18px;margin-bottom:16px}.top h1{margin:0 0 6px;font-size:24px}.muted{color:#62666d;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.product{display:flex;gap:14px;align-items:flex-start;background:#fff;border-radius:14px;padding:14px;break-inside:avoid;box-shadow:0 1px 3px #0000000d}.photo{width:120px;height:120px;flex:0 0 120px;border-radius:10px;overflow:hidden;background:#f1f2f4;display:flex;align-items:center;justify-content:center}.photo img{width:100%;height:100%;object-fit:cover}.no-photo{text-align:center;color:#8a8f98;font-size:12px;padding:8px}.info{min-width:0}.info h2{font-size:17px;margin:0 0 6px}.info p{margin:5px 0}.details,.state{font-size:12px;color:#62666d}.source-link{font-size:12px;display:inline-block;margin-top:6px;color:#2458a6}footer{margin:18px 0;color:#777;font-size:12px}@media(max-width:520px){body{padding:12px}.product{gap:10px;padding:10px}.photo{width:92px;height:92px;flex-basis:92px}.top h1{font-size:20px}}@media print{body{padding:0;background:#fff}.product,.top{box-shadow:none;border:1px solid #ddd}.grid{display:block}.product{margin-bottom:10px}}'
         +'</style></head><body><main class="wrap"><header class="top"><h1>Каталог товаров EASY</h1><div class="muted">Карточек: '+exported.length+' · Фотографий встроено: '+withPhotos+' · Фото недоступно: '+withoutPhotos+' · Создано: '+esc(new Date().toLocaleString('ru-RU'))+'</div><p class="muted">Фотографии встроены в этот файл, если они были доступны в кэше устройства или по исходной ссылке на момент экспорта. Этот каталог можно открыть без интернета.</p></header><section class="grid">'+htmlCards+'</section><footer>Экспорт из EASY. Резервная копия карточек в формате JSON встроена в этот HTML-файл.</footer></main><script type="application/json" id="easy-catalog-data">'+payload+'</script></body></html>';
-      var blob=new Blob([documentHtml],{type:'text/html;charset=utf-8'});
-      var url=URL.createObjectURL(blob),anchor=document.createElement('a');
-      anchor.href=url;
-      anchor.download='EASY-карточки-'+new Date().toISOString().slice(0,10)+'.html';
-      document.body.appendChild(anchor);anchor.click();anchor.remove();
-      setTimeout(function(){URL.revokeObjectURL(url);},10000);
-      setStatus('Каталог скачан: '+exported.length+' карточек, фотографий встроено '+withPhotos+(withoutPhotos?'. Не удалось получить фото: '+withoutPhotos+'.':' .'),withoutPhotos>0);
+      var fileName='EASY-карточки-'+new Date().toISOString().slice(0,10)+'.html';
+      if(window.EasyFileBridge&&typeof window.EasyFileBridge.saveBase64==='function'){
+        var binary='';
+        if(typeof TextEncoder==='function'){
+          var encodedBytes=new TextEncoder().encode(documentHtml);
+          for(var byteOffset=0;byteOffset<encodedBytes.length;byteOffset+=32768){
+            binary+=String.fromCharCode.apply(null,encodedBytes.subarray(byteOffset,Math.min(byteOffset+32768,encodedBytes.length)));
+          }
+        }else{
+          binary=unescape(encodeURIComponent(documentHtml));
+        }
+        window.EasyFileBridge.saveBase64(btoa(binary),fileName,'text/html');
+        setStatus('Каталог подготовлен. Выберите папку и подтвердите сохранение файла.',false);
+      }else{
+        var blob=new Blob([documentHtml],{type:'text/html;charset=utf-8'});
+        var url=URL.createObjectURL(blob),anchor=document.createElement('a');
+        anchor.href=url;
+        anchor.download=fileName;
+        document.body.appendChild(anchor);anchor.click();anchor.remove();
+        setTimeout(function(){URL.revokeObjectURL(url);},10000);
+        setStatus('Каталог скачан: '+exported.length+' карточек, фотографий встроено '+withPhotos+(withoutPhotos?'. Не удалось получить фото: '+withoutPhotos+'.':' .'),withoutPhotos>0);
+      }
     }catch(error){
       console.error('Не удалось экспортировать карточки EASY:',error);
       setStatus('Не удалось создать каталог: '+String(error&&error.message||error),true);
