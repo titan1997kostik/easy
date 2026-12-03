@@ -40,6 +40,11 @@
 | sales_plans_data | sales_plans |
 | system_settings | store_settings / organization_settings |
 | admin_personal_tasks_data | admin_personal_tasks |
+| community_game_data | community_game_state (optional) |
+| community_messages_data | community_messages (optional) |
+| purchase_suppliers_data | purchase_suppliers (optional) |
+| store_category_stock_thresholds | stock_category_thresholds (optional) |
+| stock_move_queue_data | stock_move_queue_items (optional) |
 | admins, sales, revenue, store_plans | legacy roots; usage review before mapping |
 
 ## Количества в закоммиченном экспорте
@@ -77,7 +82,18 @@
 - stock_movements_data
 - store_directions_data
 
-Эти корни отсутствуют в экспортном файле, который сейчас лежит в репозитории. До импорта необходимо выгрузить актуальную базу и убедиться, что эти коллекции присутствуют. Отсутствие корня в старой копии не означает, что в production он пуст.
+Эти корни отсутствуют в экспортном файле, который сейчас лежит в репозитории. Также текущий код использует дополнительные опциональные корни community_game_data, community_messages_data, purchase_suppliers_data, store_category_stock_thresholds и stock_move_queue_data. До импорта необходимо выгрузить актуальную базу и проверить наличие данных во всех используемых модулях. Отсутствие корня в старой копии не означает, что в production он пуст.
+
+
+
+## Временные блокировки — не переносить
+
+Исходный клиент использует эти RTDB roots для коротких transaction locks:
+- return_operation_locks — сериализация возвратов/отмены возврата одной продажи.
+- salary_operation_locks — защита от повторной выплаты/начисления зарплаты.
+- stock_sale_locks — защита от повторного списания остатков при продаже.
+
+Они специально удаляются sanitization-слоем импортёра и не попадают в staging. При финальном cutover все старые lock holders должны быть остановлены; новый backend начинает с пустого состояния блокировок, а корректность обеспечивается PostgreSQL transactions, уникальными mutation_id и idempotency keys.
 
 ## Замечание по безопасности
 
