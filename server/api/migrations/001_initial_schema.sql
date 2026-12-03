@@ -428,5 +428,65 @@ CREATE TABLE IF NOT EXISTS firebase_import_rows (
 );
 CREATE INDEX IF NOT EXISTS firebase_import_rows_root_idx ON firebase_import_rows(batch_id, source_root);
 
+CREATE TABLE IF NOT EXISTS purchase_suppliers (
+  id TEXT NOT NULL,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  name TEXT NOT NULL DEFAULT '',
+  sells TEXT NOT NULL DEFAULT '',
+  created_at_ms BIGINT,
+  created_by_user_id TEXT,
+  updated_at_ms BIGINT,
+  updated_by_user_id TEXT,
+  source_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  PRIMARY KEY (organization_id, id)
+);
+CREATE INDEX IF NOT EXISTS purchase_suppliers_name_idx ON purchase_suppliers(organization_id, name);
+
+CREATE TABLE IF NOT EXISTS stock_category_thresholds (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  category_key TEXT NOT NULL,
+  threshold_quantity NUMERIC(18, 3),
+  source_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at_ms BIGINT,
+  PRIMARY KEY (organization_id, category_key)
+);
+
+-- A pending transfer suggestion/queue item is not an applied stock movement.
+CREATE TABLE IF NOT EXISTS stock_move_queue_items (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  id TEXT NOT NULL,
+  product_id TEXT,
+  source_store_id TEXT,
+  target_store_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  source_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at_ms BIGINT,
+  updated_at_ms BIGINT,
+  PRIMARY KEY (organization_id, id)
+);
+CREATE INDEX IF NOT EXISTS stock_move_queue_target_idx ON stock_move_queue_items(organization_id, target_store_id, status);
+
+CREATE TABLE IF NOT EXISTS community_messages (
+  id TEXT NOT NULL,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  sender_user_id TEXT,
+  sender_name TEXT NOT NULL DEFAULT '',
+  store_id TEXT,
+  message_text TEXT NOT NULL,
+  created_at_ms BIGINT,
+  source_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  PRIMARY KEY (organization_id, id)
+);
+CREATE INDEX IF NOT EXISTS community_messages_org_time_idx ON community_messages(organization_id, created_at_ms DESC);
+
+CREATE TABLE IF NOT EXISTS community_game_state (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  user_id TEXT NOT NULL,
+  game_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at_ms BIGINT,
+  source_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  PRIMARY KEY (organization_id, user_id)
+);
+
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
