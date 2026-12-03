@@ -8,6 +8,7 @@ const { Pool } = require('pg');
 const {
   sanitizeFirebaseExport,
   findMissingRoots,
+  findMissingOptionalRoots,
   summarizeFirebaseExport,
   toStagingEntries
 } = require('./lib/firebase-export');
@@ -48,8 +49,9 @@ async function main() {
   const rawHash = crypto.createHash('sha256').update(raw).digest('hex');
   const jsonText = raw.toString('utf8').replace(/^\uFEFF/, '');
   const source = JSON.parse(jsonText);
-  const { sanitized, removedPasswordFields } = sanitizeFirebaseExport(source);
+  const { sanitized, removedPasswordFields, removedTransientRoots } = sanitizeFirebaseExport(source);
   const missingRoots = findMissingRoots(sanitized);
+  const missingOptionalRoots = findMissingOptionalRoots(sanitized);
   const rootSummary = summarizeFirebaseExport(sanitized);
 
   const report = {
@@ -57,6 +59,8 @@ async function main() {
     sourceSha256: rawHash,
     rootCount: Object.keys(sanitized).length,
     missingRequiredRoots: missingRoots,
+    missingOptionalRoots,
+    removedTransientRoots,
     removedPasswordFields,
     roots: rootSummary
   };
@@ -94,6 +98,8 @@ async function main() {
       [batchId, rawHash, 'running', JSON.stringify({
         rootCount: Object.keys(sanitized).length,
         missingRoots,
+        missingOptionalRoots,
+        removedTransientRoots,
         removedPasswordFields
       })]
     );
