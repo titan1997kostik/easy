@@ -223,6 +223,10 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
 
+    if (url.pathname === "/health" && request.method === "GET") {
+      return jsonResponse({ ok: true, service: "easy-r2-photos" });
+    }
+
     if (url.pathname === "/api/upload" && request.method === "POST") {
       return uploadPhoto(request, env);
     }
