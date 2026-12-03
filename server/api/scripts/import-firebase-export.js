@@ -125,6 +125,7 @@ async function main() {
       ...report,
       batchId,
       stagedRoots: Object.keys(sanitized).length,
+      stagedRows,
       passwordsCopied: 0,
       status: 'completed'
     }, null, 2));
