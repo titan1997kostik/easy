@@ -605,50 +605,81 @@
   function addAuditSafe(action,details){ try { if(typeof addAudit === 'function') addAudit(action,details); } catch(e) { console.warn(e); } }
   function setStatus(msg,isError){ var el=document.getElementById('stockStatus'); if(el){el.textContent=msg || '';el.style.color=isError?'#b42318':'var(--text-light)';} }
 
-  function stockR2BaseUrl(){
-    return String(window.EASY_R2_PHOTO_API_URL||'').trim().replace(/\/+$/,'');
+  function stockYandexStorageApiUrl(){
+    return String(window.EASY_YANDEX_STORAGE_API_URL||'').trim().replace(/\/+$/,'');
   }
-  function uploadStockPhotoToR2(file,record,onProgress){
-    var baseUrl=stockR2BaseUrl(),activeUser=user();
-    if(!baseUrl)return Promise.reject(new Error('Cloudflare R2 ещё не подключён: сначала укажите адрес Worker в r2-config.js.'));
-    if(!activeUser||!activeUser.username||!activeUser.password)return Promise.reject(new Error('Не удалось подтвердить пользователя для загрузки фото. Выйдите и войдите в приложение заново.'));
+  function uploadStockPhotoToYandexStorage(file,record,onProgress){
+    var apiUrl=stockYandexStorageApiUrl(),activeUser=user();
+    // Temporary migration bridge: the legacy Cloud Function still checks the
+    // Firebase user record. Never read a password from the persisted session;
+    // use the currently loaded Firebase record in memory only.
+    var liveUsers=Array.isArray(window.users)?window.users:[];
+    var firebaseRecord=activeUser&&activeUser.username?liveUsers.find(function(candidate){
+      return candidate&&String(candidate.username)===String(activeUser.username);
+    }):null;
+    var legacyPassword=firebaseRecord&&typeof firebaseRecord.password==='string'?firebaseRecord.password:'';
+    if(!apiUrl)return Promise.reject(new Error('Yandex Object Storage ещё не подключён: укажите URL Cloud Function в yandex-storage-config.js.'));
+    if(!activeUser||!activeUser.username||!legacyPassword)return Promise.reject(new Error('Не удалось подтвердить учётную запись через Firebase. Подключитесь к сети и войдите в приложение заново.'));
     if(!file)return Promise.reject(new Error('Файл фотографии не выбран.'));
     return prepareStockPhoto(file).then(function(preparedFile){
-      return new Promise(function(resolve,reject){
-        var data=new FormData(),xhr=new XMLHttpRequest();
-        data.append('file',preparedFile,preparedFile.name||file.name||'product-photo.jpg');
-        data.append('username',String(activeUser.username));
-        data.append('password',String(activeUser.password));
-        data.append('org',String(record&&record.org||org()||'mine'));
-        data.append('productId',String(record&&record.id||'product'));
-        xhr.open('POST',baseUrl+'/api/upload',true);
-        xhr.timeout=60000;
-        xhr.upload.onprogress=function(event){
-          if(event.lengthComputable&&typeof onProgress==='function')onProgress(Math.round(event.loaded/event.total*100));
-        };
-        xhr.onload=function(){
-          var result={};
-          try{result=JSON.parse(xhr.responseText||'{}');}catch(e){}
-          if(xhr.status>=200&&xhr.status<300&&result.url&&result.key){
-            record.photoUrl=result.url;
-            record.photoKey=result.key;
-            record.photoStorage='r2';
-            delete record.photoPublicId;
-            delete record.photoPath;
-            resolve(result);
-          }else{
-            reject(new Error(result.error||'Cloudflare R2 вернул ошибку загрузки (HTTP '+xhr.status+').'));
+      var contentType=String(preparedFile.type||file.type||'image/jpeg').toLowerCase();
+      var contentLength=Number(preparedFile.size||file.size||0);
+      if(['image/jpeg','image/png','image/webp'].indexOf(contentType)<0){
+        throw new Error('Поддерживаются фотографии JPEG, PNG и WebP.');
+      }
+      if(!contentLength||contentLength>8*1024*1024){
+        throw new Error('Размер подготовленной фотографии должен быть не больше 8 МБ.');
+      }
+      return fetch(apiUrl,{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          username:String(activeUser.username),
+          password:String(legacyPassword),
+          org:String(record&&record.org||org()||'mine'),
+          productId:String(record&&record.id||'product'),
+          contentType:contentType,
+          contentLength:contentLength
+        })
+      }).then(function(response){
+        return response.json().catch(function(){return {};}).then(function(result){
+          if(!response.ok||!result.uploadUrl||!result.url||!result.key){
+            throw new Error(result.error||'Не удалось получить разрешение на загрузку в Yandex Object Storage (HTTP '+response.status+').');
           }
-        };
-        xhr.onerror=function(){reject(new Error('Не удалось связаться с Cloudflare Worker. Проверьте адрес R2 и интернет.'));};
-        xhr.ontimeout=function(){reject(new Error('Загрузка фото в R2 не завершилась за 60 секунд.'));};
-        xhr.onabort=function(){reject(new Error('Загрузка фотографии отменена.'));};
-        try{xhr.send(data);}catch(error){reject(error);}
+          return result;
+        });
+      }).then(function(result){
+        return new Promise(function(resolve,reject){
+          var xhr=new XMLHttpRequest();
+          xhr.open('PUT',result.uploadUrl,true);
+          xhr.timeout=60000;
+          xhr.setRequestHeader('Content-Type',contentType);
+          xhr.setRequestHeader('Cache-Control','public, max-age=31536000, immutable');
+          xhr.upload.onprogress=function(event){
+            if(event.lengthComputable&&typeof onProgress==='function')onProgress(Math.round(event.loaded/event.total*100));
+          };
+          xhr.onload=function(){
+            if(xhr.status>=200&&xhr.status<300){
+              record.photoUrl=result.url;
+              record.photoKey=result.key;
+              record.photoStorage='yandex';
+              delete record.photoPublicId;
+              delete record.photoPath;
+              resolve(result);
+            }else{
+              reject(new Error('Yandex Object Storage вернул ошибку загрузки (HTTP '+xhr.status+'). Проверьте CORS и настройки бакета.'));
+            }
+          };
+          xhr.onerror=function(){reject(new Error('Не удалось загрузить фотографию в Yandex Object Storage. Проверьте интернет и CORS бакета.'));};
+          xhr.ontimeout=function(){reject(new Error('Загрузка фотографии в Yandex Object Storage не завершилась за 60 секунд.'));};
+          xhr.onabort=function(){reject(new Error('Загрузка фотографии отменена.'));};
+          try{xhr.send(preparedFile);}catch(error){reject(error);}
+        });
       });
     });
   }
   function cardPhotoUrl(url){
-    // The Worker serves the already-prepared image file stored in R2.
+    // Image files are served directly from the configured object storage.
     return String(url||'');
   }
   function initPage(){
@@ -1649,10 +1680,10 @@
     if(saveButton){saveButton.disabled=true;saveButton.textContent=file?'Загружаем фото…':'Сохраняем…';}
     var upload=Promise.resolve();
     if(file){
-      upload=uploadStockPhotoToR2(file,record,function(percent){
-        if(saveButton)saveButton.textContent='Загружаем фото в R2… '+percent+'%';
+      upload=uploadStockPhotoToYandexStorage(file,record,function(percent){
+        if(saveButton)saveButton.textContent='Загружаем фото в Object Storage… '+percent+'%';
       });
-      if(saveButton)saveButton.textContent='Подготавливаем фото для R2…';
+      if(saveButton)saveButton.textContent='Подготавливаем фото для Object Storage…';
     }
     var initialStore='';if(!old&&isAdmin()&&formSizes.length){var initialStoreEl=document.getElementById('stockInitialStore');initialStore=initialStoreEl?String(initialStoreEl.value||''):'';if(!initialStore||stockLocationIds().indexOf(initialStore)<0){showError('Выберите магазин для начального остатка.');return;}}
     upload.then(function(){var patch={};patch[PRODUCTS_PATH+'/'+id]=record;if(isSeller()&&old){var sid=String(storeId()),before=qty(id,sid),after=formSizes.length,now=Date.now();patch[BALANCES_PATH+'/'+sid+'/'+id]={quantity:after,sizes:formSizes.slice(),updatedAt:now};if(after!==before){var mid=uid('sm');patch[MOVEMENTS_PATH+'/'+mid]={id:mid,org:org(),productId:id,productName:record.name,storeId:sid,type:after>before?'receipt':'adjustment',quantityDelta:after-before,before:before,after:after,note:'Изменение размеров при редактировании карточки',createdAt:now,createdById:String(user().id),createdByName:user().name||''};}}if(isAdmin()&&old){var editStoreEl=document.getElementById('stockEditStore'),adminSid=String(editStoreEl?editStoreEl.value:(selectedStoreId||'')),adminBefore=qty(id,adminSid),adminAfter=formSizes.length,adminNow=Date.now();if(!adminSid||stockLocationIds().indexOf(adminSid)<0)throw new Error('Выберите магазин для обновления остатков.');selectedStoreId=adminSid;patch[BALANCES_PATH+'/'+adminSid+'/'+id]={quantity:adminAfter,sizes:formSizes.slice(),updatedAt:adminNow};if(adminAfter!==adminBefore){var adminMid=uid('sm');patch[MOVEMENTS_PATH+'/'+adminMid]={id:adminMid,org:org(),productId:id,productName:record.name,storeId:adminSid,type:adminAfter>adminBefore?'receipt':'adjustment',quantityDelta:adminAfter-adminBefore,before:adminBefore,after:adminAfter,note:'Изменение размеров при редактировании карточки администратором',createdAt:adminNow,createdById:String(user().id),createdByName:user().name||''};}}if(!old&&formSizes.length&&(isSeller()||isAdmin())){var initialQty=formSizes.length,initialNow=Date.now(),initialMid=uid('sm'),sid=isSeller()?String(storeId()):initialStore;patch[BALANCES_PATH+'/'+sid+'/'+id]={quantity:initialQty,sizes:formSizes.slice(),updatedAt:initialNow};patch[MOVEMENTS_PATH+'/'+initialMid]={id:initialMid,org:org(),productId:id,productName:record.name,storeId:sid,type:'receipt',quantityDelta:initialQty,before:0,after:initialQty,note:isSeller()?'Новая карточка и начальные размеры от продавца':'Начальный остаток по выбранным размерам',createdAt:initialNow,createdById:String(user().id),createdByName:user().name||''};}if(canWriteOnline())return db.ref().update(patch);
@@ -2267,21 +2298,21 @@
       var file=input.files&&input.files[0];input.remove();if(!file)return;
       if(!/^image\\//i.test(file.type)){alert('Выберите файл изображения.');return;}
       if(file.size>8*1024*1024){alert('Фото должно быть не больше 8 МБ.');return;}
-      setStatus('Подготавливаем фотографию для Cloudflare R2…');
-      uploadStockPhotoToR2(file,p,function(percent){setStatus('Загружаем фото в R2… '+percent+'%');}).then(function(result){
+      setStatus('Подготавливаем фотографию для Yandex Object Storage…');
+      uploadStockPhotoToYandexStorage(file,p,function(percent){setStatus('Загружаем фото в Object Storage… '+percent+'%');}).then(function(result){
         var patch={};
         patch[PRODUCTS_PATH+'/'+id+'/photoUrl']=result.url;
         patch[PRODUCTS_PATH+'/'+id+'/photoKey']=result.key;
-        patch[PRODUCTS_PATH+'/'+id+'/photoStorage']='r2';
+        patch[PRODUCTS_PATH+'/'+id+'/photoStorage']='yandex';
         patch[PRODUCTS_PATH+'/'+id+'/photoPublicId']=null;
         patch[PRODUCTS_PATH+'/'+id+'/updatedAt']=Date.now();
         patch[PRODUCTS_PATH+'/'+id+'/updatedById']=String(user().id);
         db.ref().update(patch).then(function(){
-          p.photoUrl=result.url;p.photoKey=result.key;p.photoStorage='r2';delete p.photoPublicId;p.updatedAt=Date.now();
+          p.photoUrl=result.url;p.photoKey=result.key;p.photoStorage='yandex';delete p.photoPublicId;p.updatedAt=Date.now();
           addAuditSafe('stock_product_photo','Продавец обновил фото товара: '+(p.name||id));
-          setStatus('Фотография сохранена в Cloudflare R2.');render();
-        }).catch(function(e){setStatus('');alert('Фото уже загружено в R2, но не удалось сохранить карточку: '+(e&&e.message||e));});
-      }).catch(function(error){setStatus('');console.error('R2 photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в R2.');});
+          setStatus('Фотография сохранена в Yandex Object Storage.');render();
+        }).catch(function(e){setStatus('');alert('Фото уже загружено в Yandex Object Storage, но не удалось сохранить карточку: '+(e&&e.message||e));});
+      }).catch(function(error){setStatus('');console.error('Yandex Object Storage photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в Yandex Object Storage.');});
     },{once:true});
     input.click();
   }

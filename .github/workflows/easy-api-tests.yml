@@ -1,0 +1,36 @@
+name: EASY Yandex API tests
+
+on:
+  push:
+    branches:
+      - migration/yandex-cloud-backend
+    paths:
+      - "server/api/**"
+      - "stock.js"
+      - "service-worker.js"
+      - "backup-tools.js"
+      - ".github/workflows/easy-api-tests.yml"
+  pull_request:
+    paths:
+      - "server/api/**"
+      - ".github/workflows/easy-api-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/api/package.json
+      - run: npm install
+      - run: npm run check
+      - run: node --check ../../stock.js
+      - run: node --check ../../service-worker.js
+      - run: node --check ../../backup-tools.js
+      - run: npm test

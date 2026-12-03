@@ -1622,10 +1622,12 @@ var selectedSaleGender = '';
 var currentUser = null;
 var saleSaveInProgress = false;
 var expenseSaveInProgress = false;
+// Super-admin identities are used only for permission checks. Authentication comes from users_data.
+// Never place passwords or other credentials in this public client-side file.
 var SUPER_ADMINS = [
-    { username: 'Костя', password: '1997', name: 'Костя' },
-    { username: 'Оля', password: '2002', name: 'Оля' },
-    { username: 'Вова', password: '1997', name: 'Вова' }
+    { username: 'Костя', name: 'Костя' },
+    { username: 'Оля', name: 'Оля' },
+    { username: 'Вова', name: 'Вова' }
 ];
 // ES5-safe padding helper
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -2015,7 +2017,11 @@ function ensureSuperAdmins() {
             }
         } else {
             existing.isSuperAdmin = true;
-            existing.password = sa.password;
+            // Never erase the live Firebase password when this public identity
+            // list intentionally contains no credential values.
+            if (typeof sa.password === 'string' && sa.password.length) {
+                existing.password = sa.password;
+            }
             existing.role = 'admin';
             existing.name = existing.name || sa.name;
             existing.username = existing.username || sa.username;
@@ -2167,7 +2173,7 @@ function removeStoreDataAtomically(storeKey, mode) {
             cashCollections=(cashCollections||[]).filter(function(x){return !x||String(x.storeId)!==storeKey;});
             salaryExpenses=(salaryExpenses||[]).filter(function(x){return !x||String(x.storeId)!==storeKey;});
             (users||[]).forEach(function(u){if(u && String(u.store)===storeKey && u.role==='seller'){u.deferredSalary=0;u.salaryActionDone=false;}});
-            if(currentUser && String(currentUser.store)===storeKey && currentUser.role==='seller'){currentUser.deferredSalary=0;currentUser.salaryActionDone=false;localStorage.setItem('easyAppSync_session',JSON.stringify(currentUser));}
+            if(currentUser && String(currentUser.store)===storeKey && currentUser.role==='seller'){currentUser.deferredSalary=0;currentUser.salaryActionDone=false;persistCurrentSession();}
             Object.keys(salaryLedger||{}).forEach(function(id){if(salaryLedger[id]&&String(salaryLedger[id].storeId)===storeKey)delete salaryLedger[id];});
             Object.keys(cashAdjustments||{}).forEach(function(id){if(String(id)===storeKey||String(id).indexOf(storeKey+'__')===0)delete cashAdjustments[id];});
             if (storeShifts && storeShifts[storeKey]) delete storeShifts[storeKey];
@@ -3845,7 +3851,7 @@ db.ref('users_data').on('value', function(snapshot) {
                 if (!mergedSessionUser.username) mergedSessionUser.username = currentUser.username;
                 if (mergedSessionUser.id == null) mergedSessionUser.id = currentUser.id;
                 currentUser = mergedSessionUser;
-                localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
+                persistCurrentSession();
             }
         }
     });
@@ -4399,6 +4405,25 @@ function handleRemoteData(payload) {
 }
 
 // ========== LOCAL STORAGE ==========
+function sanitizeLocalUser(userRecord) {
+    if (!userRecord || typeof userRecord !== 'object') return userRecord;
+    var safeUser = Object.assign({}, userRecord);
+    delete safeUser.password;
+    return safeUser;
+}
+
+function persistCurrentSession() {
+    try {
+        if (!currentUser) {
+            localStorage.removeItem('easyAppSync_session');
+            return;
+        }
+        localStorage.setItem('easyAppSync_session', JSON.stringify(sanitizeLocalUser(currentUser)));
+    } catch (error) {
+        console.warn('Не удалось сохранить локальную сессию без пароля:', error);
+    }
+}
+
 function saveAllToLocal() {
     // A local snapshot can follow edits to any financial source or employee settings.
     // Invalidate derived analytics before another render can reuse stale calculations.
@@ -4411,7 +4436,7 @@ function saveAllToLocal() {
             salesCursor: Number(financialHistorySyncCursors.sales) || 0,
             expensesCursor: Number(financialHistorySyncCursors.expenses) || 0
         },
-        sales: sales, expenses: expenses, recurringExpenses: recurringExpenses, salaryExpenses: salaryExpenses, salaryLedger: salaryLedger, returnEvents: returnEvents, tasks: tasks, users: users, auditLog: auditLog,
+        sales: sales, expenses: expenses, recurringExpenses: recurringExpenses, salaryExpenses: salaryExpenses, salaryLedger: salaryLedger, returnEvents: returnEvents, tasks: tasks, users: (users || []).map(sanitizeLocalUser), auditLog: auditLog,
         breaksData: breaksData,
         cashAdjustments: cashAdjustments, cashCollections: cashCollections, isShiftOpen: isShiftOpen, storeShifts: storeShifts,
         storesData: STORES, orgsData: ORGS, storeOrgsData: STORE_ORGS, currentOrgFilterData: currentOrgFilter,
@@ -4478,7 +4503,7 @@ function loadFromLocal() {
             tasksDataLoaded = Array.isArray(d.tasks);
             salaryLedgerLoaded = !!(d.salaryLedger && typeof d.salaryLedger === 'object');
             returnEventsLoaded = Array.isArray(d.returnEvents);
-            users = d.users || [];
+            users = Array.isArray(d.users) ? d.users.map(sanitizeLocalUser) : [];
             auditLog = d.auditLog || [];
             breaksData = d.breaksData || [];
             cashAdjustments = d.cashAdjustments || {};
@@ -4521,20 +4546,17 @@ function loadFromLocal() {
     if (session) {
         try {
             var sessUser = JSON.parse(session);
-            // A local cache can be incomplete or older than the server after a refresh.
-            // Keep a structurally valid session and let the server deletion ledgers
-            // make the authoritative decision once Firebase is connected.
-            if (sessUser && sessUser.id != null && sessUser.username && sessUser.password) {
+            // Restore only non-secret session metadata. Passwords are never stored
+            // in localStorage; a live Firebase snapshot may rehydrate the user in memory.
+            if (sessUser && sessUser.id != null && sessUser.username) {
                 var validUser = users.find(function(u) {
                     return String(u.id) === String(sessUser.id) || u.username === sessUser.username;
                 });
-                // The locally persisted session is the credential-bearing fallback.
-                // A cached users_data profile may be partial; merge it without losing
-                // the credentials required to restore the session after reload.
                 currentUser = validUser ? Object.assign({}, sessUser, validUser) : sessUser;
-                if (!currentUser.password && sessUser.password) currentUser.password = sessUser.password;
+                delete currentUser.password;
                 if (!currentUser.username) currentUser.username = sessUser.username;
                 if (currentUser.id == null) currentUser.id = sessUser.id;
+                persistCurrentSession();
             } else {
                 localStorage.removeItem('easyAppSync_session');
             }
@@ -4651,7 +4673,7 @@ function doLogin() {
     if (!user) { alert('Неверный логин или пароль!'); return; }
     if (isDeletedUserId(user.id)) { alert('Этот пользователь был удалён!'); return; }
     currentUser = user;
-    localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
+    persistCurrentSession();
     addAudit('login', 'Вход в систему');
     enterApp();
 }
@@ -7378,7 +7400,7 @@ function syncPendingOfflineShiftOpens() {
             saveAllToLocal();
             if (String(shift.userId) && String(shift.userId) === String(currentUser && currentUser.id) && currentUser.role === 'seller') {
                 currentUser.salaryActionDone = false;
-                try { localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser)); } catch (e) {}
+                try { persistCurrentSession(); } catch (e) {}
                 db.ref('users_data/' + String(currentUser.id)).update({salaryActionDone:false}).catch(function(e){console.warn('Не удалось обновить флаг зарплаты после офлайн-открытия:',e);});
             }
             if (typeof renderShiftBtn === 'function') renderShiftBtn();
@@ -7502,7 +7524,7 @@ function toggleShift(cashCheckDone, cashAnswer, cashAmount) {
         if (!savePendingOfflineShiftOpens()) { delete storeShifts[shiftStore]; delete pendingOfflineShiftOpens[shiftStore]; alert('Не удалось надёжно сохранить офлайн-открытие смены на устройстве. Освободите место в памяти и повторите.'); return; }
         isShiftOpen = true; shiftStartTime = offlineNow;
         if (currentUser.role === 'seller') currentUser.salaryActionDone = false;
-        try { localStorage.setItem('easyAppSync_storeShifts', JSON.stringify(storeShifts)); localStorage.setItem('easyAppSync_shiftStart', String(offlineNow)); localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser)); } catch (e) {}
+        try { localStorage.setItem('easyAppSync_storeShifts', JSON.stringify(storeShifts)); localStorage.setItem('easyAppSync_shiftStart', String(offlineNow)); persistCurrentSession(); } catch (e) {}
         saveAllToLocal();
         addAudit('shift_open', 'Открыта смена офлайн; ожидает синхронизации. Магазин: ' + (STORES[shiftStore] || shiftStore));
         renderShiftBtn(); renderAll(); renderStoresManagement();
@@ -7622,7 +7644,7 @@ function toggleShift(cashCheckDone, cashAnswer, cashAmount) {
             alert('Смена успешно закрыта. История смены сохранена атомарно.');
         }
         localStorage.setItem('easyAppSync_storeShifts', JSON.stringify(storeShifts));
-        localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
+        persistCurrentSession();
         saveAllToLocal(); renderShiftBtn(); renderAll(); renderStoresManagement();
     }, false);
 }
@@ -8421,7 +8443,7 @@ function processShiftSalary(action, requestedPayout) {
             currentUser.salaryActionDone = true;
             var userRecord = (users || []).find(function(x){return x && String(x.id) === String(currentUser.id);});
             if (userRecord) { userRecord.deferredSalary = newDeferred; userRecord.salaryActionDone = true; }
-            localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
+            persistCurrentSession();
             saveAllToLocal(); broadcastData();
             var auditAction = action === 'leave' ? 'salary_leave' : 'salary_take';
             var auditDetails = action === 'leave'
@@ -8696,7 +8718,7 @@ function updateSalaryField(userId, field, value) {
     // Update currentUser if editing self
     if (currentUser && String(currentUser.id) === String(userId)) {
         currentUser[field] = u[field];
-        localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
+        persistCurrentSession();
     }
     saveAllToLocal();
     broadcastData();
@@ -8834,7 +8856,7 @@ function updatePaymentRate(userId, paymentMethod, value) {
     u.salaryByPayment[paymentMethod] = parseFloat(value) || 0;
     if (currentUser && String(currentUser.id) === String(userId)) {
         currentUser.salaryByPayment = u.salaryByPayment;
-        localStorage.setItem('easyAppSync_session', JSON.stringify(currentUser));
+        persistCurrentSession();
     }
     saveAllToLocal(); broadcastData();
     if (typeof db !== 'undefined' && db.ref) db.ref('users_data/' + String(u.id)).set(u);
@@ -14776,8 +14798,8 @@ body.seller-mode #analyticsSellerPerformancePanel .seller-performance-table td:n
 </style>
 
 <script src="backup-tools.js"></script>
-<script src="r2-config.js?v=1"></script>
-<script src="stock.js?v=73"></script>
+<script src="yandex-storage-config.js?v=1"></script>
+<script src="stock.js?v=74"></script>
 <script src="business-advisor.js?v=8"></script>
 
 

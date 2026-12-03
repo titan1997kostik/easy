@@ -3,9 +3,9 @@
  * Firebase API/database responses are deliberately NOT cached; only the app shell and static assets are.
  */
 'use strict';
-var APP_CACHE = 'easy-app-sync-shell-v70';
-var RUNTIME_CACHE = 'easy-app-sync-static-v70';
-var IMAGE_CACHE = 'easy-app-sync-product-images-v2';
+var APP_CACHE = 'easy-app-sync-shell-v71';
+var RUNTIME_CACHE = 'easy-app-sync-static-v71';
+var IMAGE_CACHE = 'easy-app-sync-product-images-v3';
 
 self.addEventListener('install', function(event) {
   event.waitUntil(
@@ -69,7 +69,7 @@ function cacheStaticResponse(request, response) {
 }
 
 function isProductImage(request, url) {
-  // Product images are served only by the Cloudflare Worker backed by R2.
+  // Product images are served only by the Yandex Object Storage.
   return request.method === 'GET' && request.destination === 'image' &&
     url.hostname !== self.location.hostname &&
     url.pathname.indexOf('/stock-products/') === 0;
@@ -86,11 +86,11 @@ function trimProductImageCache(cache) {
 function handleProductImage(request) {
   return caches.open(IMAGE_CACHE).then(function(cache) {
     return cache.match(request).then(function(cached) {
-      // R2 image URLs are immutable and cached by their complete URL. Reuse a cached image instead of
+      // Yandex Object Storage image URLs are immutable and cached by their complete URL. Reuse a cached image instead of
       // downloading it again on every card re-render or screen revisit.
       if (cached) return cached;
       return fetch(request).then(function(response) {
-        if (response && response.ok && response.type !== 'opaque') {
+        if (response && (response.ok || response.type === 'opaque')) {
           return cache.put(request, response.clone()).then(function() {
             return trimProductImageCache(cache);
           }).then(function() { return response; });
@@ -139,7 +139,7 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // Product thumbnails served by Cloudflare R2 use a dedicated bounded cache; Firebase data is untouched.
+  // Product thumbnails served by Yandex Object Storage use a dedicated bounded cache; Firebase data is untouched.
   if (isProductImage(request, url)) {
     event.respondWith(handleProductImage(request));
     return;

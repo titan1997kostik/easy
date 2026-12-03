@@ -1,0 +1,20 @@
+{
+  "name": "easy-yandex-object-storage-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Signed upload URL API for EASY product photos on Yandex Object Storage",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "esbuild index.js --bundle --platform=node --target=node22 --format=cjs --minify --outfile=dist/index.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.800.0",
+    "@aws-sdk/s3-request-presigner": "^3.800.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
