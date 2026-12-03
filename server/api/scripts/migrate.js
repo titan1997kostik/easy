@@ -1,5 +1,7 @@
 'use strict';
 
+require('dotenv').config();
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadConfig } = require('../src/config');
