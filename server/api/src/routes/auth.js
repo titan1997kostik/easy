@@ -309,6 +309,9 @@ async function registerAuthRoutes(app, { pool, config }) {
     if (!['admin', 'seller'].includes(role)) {
       return sendAuthError(reply, 400, 'INVALID_ROLE', 'Допустимые роли: admin или seller.');
     }
+    if (!request.auth.isSuperAdmin && role !== 'seller') {
+      return sendAuthError(reply, 403, 'ROLE_FORBIDDEN', 'Обычный администратор может создавать только продавцов.');
+    }
     if (!organizationId || organizationId.length > 100) {
       return sendAuthError(reply, 400, 'INVALID_ORGANIZATION', 'Не удалось определить организацию сотрудника.');
     }
