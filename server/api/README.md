@@ -51,21 +51,21 @@ npm start
 
 Importer по умолчанию делает dry-run: выводит только названия корней и количество верхнеуровневых записей, не выводит значения данных.
 
-\`\`\`bash
+```bash
 npm run import:firebase -- /secure/path/firebase-export.json
-\`\`\`
+```
 
 Для записи staging-снимка используйте явный флаг:
 
-\`\`\`bash
+```bash
 npm run import:firebase -- /secure/path/firebase-export.json --write
-\`\`\`
+```
 
 Отсутствие обязательных корней блокирует запись. Разрешать неполный экспорт можно только после проверки:
 
-\`\`\`bash
+```bash
 npm run import:firebase -- /secure/path/firebase-export.json --write --allow-missing-roots
-\`\`\`
+```
 
 Перед staging importer удаляет users_data.password и устанавливает passwordResetRequired=true. Открытые пароли в PostgreSQL не записываются. Каждый Firebase root сохраняется отдельной staging-строкой; преобразование staging в рабочие таблицы — следующий этап.
 
