@@ -35,15 +35,14 @@ Managed PostgreSQL — платный постоянно работающий р
 1. Установите Yandex Cloud CLI и выполните `yc init`.
 2. Убедитесь, что CLI вошёл в нужный аккаунт.
 3. Установите Terraform.
-4. Скачайте репозиторий на отдельную рабочую папку и перейдите в неё:
-   ```powershell
+4. Скачайте репозиторий на отдельную рабочую папку и перейдите в папку `infra/yandex-cloud`:
+   ```bash
    git clone --branch easy-v2/yandex-cloud https://github.com/titan1997kostik/easy.git
    cd easy/infra/yandex-cloud
    ```
-5. Запустите:
-   ```powershell
-   .\deploy.ps1
-   ```
+5. Запустите подходящий скрипт:
+   - Windows PowerShell: ` .\\deploy.ps1`
+   - macOS/Linux: `bash ./deploy.sh`
 
 Скрипт получает временный IAM-токен через локальный `yc`, запрашивает пароль PostgreSQL через защищённый ввод, запускает `terraform init`, `fmt`, `validate`, `plan` и показывает план. Ничего не создаётся до явного ввода `CREATE`.
 
