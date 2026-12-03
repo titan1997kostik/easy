@@ -89,7 +89,24 @@ async function authenticateUpload(form, env) {
     String(matched.store || "") === "all" ||
     matchedKey.indexOf("super_") === 0;
 
-  const accountOrg = String(matched.org || "mine");
+  let accountOrg = String(matched.org || "mine");
+  if (matched.role === "seller") {
+    const storeId = String(matched.store || "");
+    if (!storeId) {
+      return { ok: false, status: 403, error: "У продавца не назначен магазин." };
+    }
+    try {
+      const storeResponse = await fetch(
+        databaseUrl + "/store_orgs_data/" + encodeURIComponent(storeId) + ".json",
+        { headers: { "Accept": "application/json", "Cache-Control": "no-cache" } }
+      );
+      if (!storeResponse.ok) throw new Error("Firebase HTTP " + storeResponse.status);
+      accountOrg = String(await storeResponse.json() || "mine");
+    } catch (error) {
+      return { ok: false, status: 503, error: "Не удалось проверить организацию магазина в Firebase." };
+    }
+  }
+
   const targetOrg = requestedOrg || accountOrg;
   if (!isSuperAdmin && targetOrg !== accountOrg) {
     return { ok: false, status: 403, error: "Нет доступа к этой организации." };
