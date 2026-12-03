@@ -246,6 +246,61 @@ async function registerAuthRoutes(app, { pool, config }) {
     return issueSession(pool, reply, config, user);
   });
 
+  app.post('/v1/admin/users/:userId/invite', {
+    preHandler: requireAuth,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } }
+  }, async (request, reply) => {
+    if (request.auth.role !== 'admin') {
+      return sendAuthError(reply, 403, 'FORBIDDEN', 'Недостаточно прав для приглашения пользователя.');
+    }
+
+    const targetResult = await pool.query(
+      'SELECT id, organization_id, is_active FROM users WHERE id = $1 LIMIT 1',
+      [String(request.params.userId || '')]
+    );
+    if (!targetResult.rowCount || targetResult.rows[0].is_active !== true) {
+      return sendAuthError(reply, 404, 'USER_NOT_FOUND', 'Пользователь не найден или отключён.');
+    }
+
+    const target = targetResult.rows[0];
+    if (!request.auth.isSuperAdmin &&
+        String(target.organization_id || '') !== String(request.auth.organizationId || '')) {
+      return sendAuthError(reply, 403, 'FORBIDDEN', 'Нет доступа к этой организации.');
+    }
+
+    const inviteToken = createOpaqueToken(48);
+    const inviteHash = hashOpaqueToken(inviteToken);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const client = await pool.connect();
+
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'UPDATE user_invites SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+        [target.id]
+      );
+      await client.query(
+        'INSERT INTO user_invites(id, user_id, token_hash, expires_at, created_by_user_id) ' +
+        'VALUES ($1, $2, $3, $4, $5)',
+        [randomUUID(), target.id, inviteHash, expiresAt, request.auth.userId]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    reply.header('Cache-Control', 'no-store');
+    return {
+      userId: target.id,
+      inviteToken,
+      expiresAt: expiresAt.toISOString(),
+      expiresInHours: 24
+    };
+  });
+
   app.post('/v1/auth/refresh', {
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } }
   }, async (request, reply) => {
