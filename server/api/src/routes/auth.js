@@ -155,7 +155,7 @@ async function registerAuthRoutes(app, { pool, config }) {
     const usernameHash = hashIdentifier(username, config.authHashSecret);
     const attempts = await pool.query(
       'SELECT COUNT(*)::int AS total FROM auth_login_attempts ' +
-      'WHERE username_hash = $1 AND attempted_at > NOW() - ($2::int * INTERVAL \\'1 minute\\')',
+      "WHERE username_hash = $1 AND attempted_at > NOW() - ($2::int * INTERVAL '1 minute')",
       [usernameHash, config.loginAttemptWindowMinutes]
     );
     if (Number(attempts.rows[0].total) >= config.loginAttemptLimit) {
