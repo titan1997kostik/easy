@@ -1,5 +1,7 @@
 'use strict';
 
+require('dotenv').config();
+
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { Pool } = require('pg');
