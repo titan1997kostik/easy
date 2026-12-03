@@ -178,3 +178,16 @@ Android WebView также жёстко указывает текущий GitHub
 ## Версионированный API-контракт
 
 Черновой REST-контракт доменных модулей, ролей и offline-sync зафиксирован в `docs/API_CONTRACT.md`. Он разделяет реализованные auth/health endpoints и планируемые бизнес-маршруты, чтобы клиентскую миграцию вести по модулям без общего Firebase REST-прокси.
+
+## Топология PostgreSQL и доступность
+
+- **Dev/test:** допустим один хост, но его следует считать временным и не использовать для критичных production-данных.
+- **Production:** как минимум два хоста в разных зонах доступности. В документации Yandex Cloud такая топология считается high-availability и входит в SLA; для более строгих требований можно рассмотреть три хоста в трёх зонах.
+- База размещается в приватной VPC; PostgreSQL не выставляется в интернет. Serverless Container подключается к БД через пользовательскую сеть/VPC. В приложении обязательны TLS-проверка сертификата, ограниченный пул соединений и повторное подключение после переключения master.
+- Автоматические и ручные резервные копии плюс PITR нужно включить и регулярно проверять восстановлением в отдельный тестовый кластер. Само наличие backup не заменяет репетицию восстановления.
+
+Официальные руководства: Yandex Cloud [PostgreSQL high availability](https://yandex.cloud/ru/docs/managed-postgresql/concepts/high-availability), [backups и PITR](https://yandex.cloud/ru/docs/managed-postgresql/concepts/backup), [подключение Serverless Containers к Managed PostgreSQL через VPC](https://yandex.cloud/ru/docs/serverless-containers/tutorials/database-connection-via-vpc).
+
+## Поддерживаемые runtime
+
+Для временной функции выдачи подписанных ссылок Object Storage используется Node.js 22 — этот runtime поддерживается Yandex Cloud Functions согласно актуальной таблице сред выполнения: [Node.js runtime](https://yandex.cloud/ru/docs/functions/lang/nodejs/). Основной REST API собирается в Docker-контейнер для Yandex Serverless Containers и версионируется независимо.
