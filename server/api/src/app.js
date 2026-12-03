@@ -3,6 +3,9 @@
 const Fastify = require('fastify');
 const cors = require('@fastify/cors');
 const helmet = require('@fastify/helmet');
+const cookie = require('@fastify/cookie');
+const rateLimit = require('@fastify/rate-limit');
+const { registerAuthRoutes } = require('./routes/auth');
 
 async function buildApp({ pool, config }) {
   const app = Fastify({
@@ -18,7 +21,9 @@ async function buildApp({ pool, config }) {
     bodyLimit: 1024 * 1024
   });
 
+  await app.register(cookie);
   await app.register(helmet, { global: true });
+  await app.register(rateLimit, { global: false });
   await app.register(cors, {
     origin(origin, callback) {
       if (!origin || config.appOrigins.includes(origin)) return callback(null, true);
@@ -28,6 +33,8 @@ async function buildApp({ pool, config }) {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Device-Id']
   });
+
+  await registerAuthRoutes(app, { pool, config });
 
   app.get('/health/live', async () => ({ ok: true, service: 'easy-yandex-api' }));
 
