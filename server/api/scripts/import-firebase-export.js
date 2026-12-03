@@ -8,7 +8,8 @@ const { Pool } = require('pg');
 const {
   sanitizeFirebaseExport,
   findMissingRoots,
-  summarizeFirebaseExport
+  summarizeFirebaseExport,
+  toStagingEntries
 } = require('./lib/firebase-export');
 
 function parseArgs(args) {
@@ -99,9 +100,7 @@ async function main() {
 
     let stagedRows = 0;
     for (const [root, value] of Object.entries(sanitized)) {
-      const entries = value && typeof value === 'object'
-        ? Object.entries(value)
-        : [['__root__', value]];
+      const entries = toStagingEntries(value);
 
       for (const [sourceKey, record] of entries) {
         const payload = JSON.stringify(record);
