@@ -11,8 +11,10 @@ const TEST_ORIGIN = 'http://localhost:5173';
 
 function createMockPool(user, sessions) {
   const failedAttempts = [];
+  const createdUsers = [];
   return {
     failedAttempts,
+    createdUsers,
     sessions,
     async query(sql, params = []) {
       const text = String(sql).replace(/\s+/g, ' ').trim();
@@ -26,6 +28,36 @@ function createMockPool(user, sessions) {
           rows: user && params[0] === user.username ? [{ ...user }] : [],
           rowCount: user && params[0] === user.username ? 1 : 0
         };
+      }
+
+      if (text.startsWith('SELECT id FROM organizations WHERE id = $1')) {
+        return { rows: params[0] === user.organization_id ? [{ id: params[0] }] : [], rowCount: params[0] === user.organization_id ? 1 : 0 };
+      }
+
+      if (text.startsWith('SELECT id FROM stores WHERE id = $1 AND organization_id = $2')) {
+        const valid = params[0] === 'store_main' && params[1] === user.organization_id;
+        return { rows: valid ? [{ id: params[0] }] : [], rowCount: valid ? 1 : 0 };
+      }
+
+      if (text.startsWith('INSERT INTO users(')) {
+        createdUsers.push({
+          id: params[0],
+          username: params[1],
+          display_name: params[2],
+          role: params[3],
+          organization_id: params[4],
+          store_id: params[5],
+          is_super_admin: false,
+          is_active: true,
+          password_hash: null,
+          password_reset_required: true
+        });
+        return { rows: [], rowCount: 1 };
+      }
+
+      if (text.startsWith('SELECT id, username, display_name, role, organization_id, store_id, is_super_admin, is_active, password_reset_required, created_at_ms, updated_at_ms FROM users WHERE')) {
+        const rows = [user, ...createdUsers].filter((item) => !params[0] || item.organization_id === params[0]);
+        return { rows: rows.map((item) => ({ ...item })), rowCount: rows.length };
       }
 
       if (text.startsWith('INSERT INTO auth_login_attempts')) {
@@ -269,3 +301,64 @@ test('browser requests from an unapproved origin are rejected', async () => {
   assert.equal(response.statusCode, 403);
 });
 
+
+
+test('admin creates a reset-required employee and reads only scoped users', async () => {
+  const login = await app.inject({
+    method: 'POST',
+    url: '/v1/auth/login',
+    headers: { origin: TEST_ORIGIN },
+    payload: { username: 'owner', password: TEST_PASSWORD }
+  });
+  assert.equal(login.statusCode, 200);
+  const accessToken = login.json().accessToken;
+
+  const create = await app.inject({
+    method: 'POST',
+    url: '/v1/admin/users',
+    headers: {
+      origin: TEST_ORIGIN,
+      authorization: 'Bearer ' + accessToken
+    },
+    payload: {
+      username: 'seller-one',
+      name: 'Seller One',
+      role: 'seller',
+      organizationId: 'org_main',
+      storeId: 'store_main'
+    }
+  });
+  assert.equal(create.statusCode, 201);
+  assert.equal(create.json().user.passwordResetRequired, true);
+  assert.equal(create.json().user.isSuperAdmin, false);
+  assert.equal(Object.hasOwn(create.json().user, 'password'), false);
+
+  const list = await app.inject({
+    method: 'GET',
+    url: '/v1/admin/users',
+    headers: {
+      origin: TEST_ORIGIN,
+      authorization: 'Bearer ' + accessToken
+    }
+  });
+  assert.equal(list.statusCode, 200);
+  assert.equal(list.json().users.some((item) => item.username === 'seller-one'), true);
+
+  const foreignStore = await app.inject({
+    method: 'POST',
+    url: '/v1/admin/users',
+    headers: {
+      origin: TEST_ORIGIN,
+      authorization: 'Bearer ' + accessToken
+    },
+    payload: {
+      username: 'seller-two',
+      name: 'Seller Two',
+      role: 'seller',
+      organizationId: 'org_main',
+      storeId: 'store_outside'
+    }
+  });
+  assert.equal(foreignStore.statusCode, 400);
+  assert.equal(foreignStore.json().error, 'INVALID_STORE');
+});
