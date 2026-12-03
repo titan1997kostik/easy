@@ -604,6 +604,49 @@
   function canEditCard(p){ return isAdmin() && !!p; }
   function addAuditSafe(action,details){ try { if(typeof addAudit === 'function') addAudit(action,details); } catch(e) { console.warn(e); } }
   function setStatus(msg,isError){ var el=document.getElementById('stockStatus'); if(el){el.textContent=msg || '';el.style.color=isError?'#b42318':'var(--text-light)';} }
+
+  function stockR2BaseUrl(){
+    return String(window.EASY_R2_PHOTO_API_URL||'').trim().replace(/\/+$/,'');
+  }
+  function uploadStockPhotoToR2(file,record,onProgress){
+    var baseUrl=stockR2BaseUrl(),activeUser=user();
+    if(!baseUrl)return Promise.reject(new Error('Cloudflare R2 ещё не подключён: сначала укажите адрес Worker в r2-config.js.'));
+    if(!activeUser||!activeUser.username||!activeUser.password)return Promise.reject(new Error('Не удалось подтвердить пользователя для загрузки фото. Выйдите и войдите в приложение заново.'));
+    if(!file)return Promise.reject(new Error('Файл фотографии не выбран.'));
+    return prepareStockPhoto(file).then(function(preparedFile){
+      return new Promise(function(resolve,reject){
+        var data=new FormData(),xhr=new XMLHttpRequest();
+        data.append('file',preparedFile,preparedFile.name||file.name||'product-photo.jpg');
+        data.append('username',String(activeUser.username));
+        data.append('password',String(activeUser.password));
+        data.append('org',String(record&&record.org||org()||'mine'));
+        data.append('productId',String(record&&record.id||'product'));
+        xhr.open('POST',baseUrl+'/api/upload',true);
+        xhr.timeout=60000;
+        xhr.upload.onprogress=function(event){
+          if(event.lengthComputable&&typeof onProgress==='function')onProgress(Math.round(event.loaded/event.total*100));
+        };
+        xhr.onload=function(){
+          var result={};
+          try{result=JSON.parse(xhr.responseText||'{}');}catch(e){}
+          if(xhr.status>=200&&xhr.status<300&&result.url&&result.key){
+            record.photoUrl=result.url;
+            record.photoKey=result.key;
+            record.photoStorage='r2';
+            delete record.photoPublicId;
+            delete record.photoPath;
+            resolve(result);
+          }else{
+            reject(new Error(result.error||'Cloudflare R2 вернул ошибку загрузки (HTTP '+xhr.status+').'));
+          }
+        };
+        xhr.onerror=function(){reject(new Error('Не удалось связаться с Cloudflare Worker. Проверьте адрес R2 и интернет.'));};
+        xhr.ontimeout=function(){reject(new Error('Загрузка фото в R2 не завершилась за 60 секунд.'));};
+        xhr.onabort=function(){reject(new Error('Загрузка фотографии отменена.'));};
+        try{xhr.send(data);}catch(error){reject(error);}
+      });
+    });
+  }
   function cardPhotoUrl(url){
     url=String(url||'');
     // Deliver a 160px thumbnail for 56–76px cards; keep the original URL in Firebase.
@@ -1090,7 +1133,7 @@
     var sourceLink=!photoData&&/^https?:\/\//i.test(String(product.photoUrl||''))
       ?'<a class="source-link" href="'+esc(product.photoUrl)+'" target="_blank" rel="noopener noreferrer">Открыть исходную ссылку на фото</a>'
       :'';
-    return '<article class="product"><div class="photo">'+image+'</div><div class="info"><h2>'+esc(product.name||'Без названия')+'</h2>'
+    return '<article class="product" data-product-id="'+esc(product.id||'')+'" data-article="'+esc(product.article||'')+'"><div class="photo">'+image+'</div><div class="info"><h2>'+esc(product.name||'Без названия')+'</h2>'
       +(details?'<p class="details">'+details+'</p>':'')
       +(product.description?'<p>'+esc(product.description)+'</p>':'')
       +'<p class="state">'+esc(direction)+' · '+esc(state)+'</p>'+sourceLink+'</div></article>';
@@ -1593,7 +1636,7 @@
       var d=document.getElementById('stockDirection');if(d&&d.value)record.direction=d.value;
     }
     if(isAdmin()&&old&&old.status==='pending'&&record.direction)record.status='active';
-    var removePhoto=document.getElementById('stockRemovePhoto');if(removePhoto&&removePhoto.checked){delete record.photoUrl;delete record.photoPath;delete record.photoPublicId;}
+    var removePhoto=document.getElementById('stockRemovePhoto');if(removePhoto&&removePhoto.checked){delete record.photoUrl;delete record.photoPath;delete record.photoPublicId;delete record.photoKey;delete record.photoStorage;}
     var camera=document.getElementById('stockPhotoCamera'),gallery=document.getElementById('stockPhotoGallery');
     var file=!skipPhoto&&((camera&&camera.files&&camera.files[0])||(gallery&&gallery.files&&gallery.files[0]));
     var offlinePhotoSkipped=!!(file&&!canWriteOnline());if(offlinePhotoSkipped)file=null;
@@ -1607,42 +1650,10 @@
     if(saveButton){saveButton.disabled=true;saveButton.textContent=file?'Загружаем фото…':'Сохраняем…';}
     var upload=Promise.resolve();
     if(file){
-      var cloudinaryUrl='https://api.cloudinary.com/v1_1/gnesaxoh/image/upload';
-      var uploadPreset='easy_stock_photos';
-      var safeOrg=String(record.org||'org').replace(/[^a-zA-Z0-9_-]/g,'_');
-      upload=new Promise(function(resolve,reject){
-        var xhr=new XMLHttpRequest(), formData=new FormData();
-        formData.append('upload_preset',uploadPreset);
-        formData.append('folder','stock-products/'+safeOrg);
-        xhr.open('POST',cloudinaryUrl,true);
-        xhr.timeout=45000;
-        xhr.upload.onprogress=function(event){
-          if(event.lengthComputable&&saveButton){
-            var percent=Math.round(event.loaded/event.total*100);
-            saveButton.textContent='Загружаем фото… '+percent+'%';
-          }
-        };
-        xhr.onload=function(){
-          var response={};
-          try{response=JSON.parse(xhr.responseText||'{}');}catch(e){}
-          if(xhr.status>=200&&xhr.status<300&&response.secure_url){
-            record.photoUrl=response.secure_url;
-            record.photoPublicId=response.public_id||'';
-            delete record.photoPath;
-            resolve();
-          }else{
-            reject(new Error(response.error&&response.error.message?response.error.message:'Cloudinary вернул ошибку загрузки (HTTP '+xhr.status+').'));
-          }
-        };
-        xhr.onerror=function(){reject(new Error('Не удалось связаться с Cloudinary. Проверьте интернет.'));};
-        xhr.ontimeout=function(){reject(new Error('Загрузка фото не завершилась за 45 секунд. Проверьте интернет.'));};
-        xhr.onabort=function(){reject(new Error('Загрузка фотографии отменена.'));};
-        if(saveButton)saveButton.textContent='Подготавливаем фото…';
-        prepareStockPhoto(file).then(function(preparedFile){
-          formData.append('file',preparedFile,preparedFile.name||file.name||'product-photo.jpg');
-          try{xhr.send(formData);}catch(e){reject(e);}
-        }).catch(reject);
+      upload=uploadStockPhotoToR2(file,record,function(percent){
+        if(saveButton)saveButton.textContent='Загружаем фото в R2… '+percent+'%';
       });
+      if(saveButton)saveButton.textContent='Подготавливаем фото для R2…';
     }
     var initialStore='';if(!old&&isAdmin()&&formSizes.length){var initialStoreEl=document.getElementById('stockInitialStore');initialStore=initialStoreEl?String(initialStoreEl.value||''):'';if(!initialStore||stockLocationIds().indexOf(initialStore)<0){showError('Выберите магазин для начального остатка.');return;}}
     upload.then(function(){var patch={};patch[PRODUCTS_PATH+'/'+id]=record;if(isSeller()&&old){var sid=String(storeId()),before=qty(id,sid),after=formSizes.length,now=Date.now();patch[BALANCES_PATH+'/'+sid+'/'+id]={quantity:after,sizes:formSizes.slice(),updatedAt:now};if(after!==before){var mid=uid('sm');patch[MOVEMENTS_PATH+'/'+mid]={id:mid,org:org(),productId:id,productName:record.name,storeId:sid,type:after>before?'receipt':'adjustment',quantityDelta:after-before,before:before,after:after,note:'Изменение размеров при редактировании карточки',createdAt:now,createdById:String(user().id),createdByName:user().name||''};}}if(isAdmin()&&old){var editStoreEl=document.getElementById('stockEditStore'),adminSid=String(editStoreEl?editStoreEl.value:(selectedStoreId||'')),adminBefore=qty(id,adminSid),adminAfter=formSizes.length,adminNow=Date.now();if(!adminSid||stockLocationIds().indexOf(adminSid)<0)throw new Error('Выберите магазин для обновления остатков.');selectedStoreId=adminSid;patch[BALANCES_PATH+'/'+adminSid+'/'+id]={quantity:adminAfter,sizes:formSizes.slice(),updatedAt:adminNow};if(adminAfter!==adminBefore){var adminMid=uid('sm');patch[MOVEMENTS_PATH+'/'+adminMid]={id:adminMid,org:org(),productId:id,productName:record.name,storeId:adminSid,type:adminAfter>adminBefore?'receipt':'adjustment',quantityDelta:adminAfter-adminBefore,before:adminBefore,after:adminAfter,note:'Изменение размеров при редактировании карточки администратором',createdAt:adminNow,createdById:String(user().id),createdByName:user().name||''};}}if(!old&&formSizes.length&&(isSeller()||isAdmin())){var initialQty=formSizes.length,initialNow=Date.now(),initialMid=uid('sm'),sid=isSeller()?String(storeId()):initialStore;patch[BALANCES_PATH+'/'+sid+'/'+id]={quantity:initialQty,sizes:formSizes.slice(),updatedAt:initialNow};patch[MOVEMENTS_PATH+'/'+initialMid]={id:initialMid,org:org(),productId:id,productName:record.name,storeId:sid,type:'receipt',quantityDelta:initialQty,before:0,after:initialQty,note:isSeller()?'Новая карточка и начальные размеры от продавца':'Начальный остаток по выбранным размерам',createdAt:initialNow,createdById:String(user().id),createdByName:user().name||''};}if(canWriteOnline())return db.ref().update(patch);
@@ -2255,26 +2266,23 @@
     document.body.appendChild(input);
     input.addEventListener('change',function(){
       var file=input.files&&input.files[0];input.remove();if(!file)return;
-      if(!/^image\//i.test(file.type)){alert('Выберите файл изображения.');return;}
+      if(!/^image\\//i.test(file.type)){alert('Выберите файл изображения.');return;}
       if(file.size>8*1024*1024){alert('Фото должно быть не больше 8 МБ.');return;}
-      setStatus('Подготавливаем фотографию…');
-      prepareStockPhoto(file).then(function(preparedFile){
-        var data=new FormData();
-        data.append('file',preparedFile,preparedFile.name||file.name||'product-photo.jpg');
-        data.append('upload_preset','easy_stock_photos');
-        data.append('folder','stock-products/'+String(p.org||'org').replace(/[^a-zA-Z0-9_-]/g,'_'));
-        var xhr=new XMLHttpRequest();xhr.open('POST','https://api.cloudinary.com/v1_1/gnesaxoh/image/upload',true);xhr.timeout=45000;
-        xhr.onload=function(){
-          var response={};try{response=JSON.parse(xhr.responseText||'{}');}catch(e){}
-          if(xhr.status<200||xhr.status>=300||!response.secure_url){setStatus('');alert(response.error&&response.error.message||'Не удалось загрузить фотографию.');return;}
-          var patch={};patch[PRODUCTS_PATH+'/'+id+'/photoUrl']=response.secure_url;patch[PRODUCTS_PATH+'/'+id+'/photoPublicId']=response.public_id||'';patch[PRODUCTS_PATH+'/'+id+'/updatedAt']=Date.now();patch[PRODUCTS_PATH+'/'+id+'/updatedById']=String(user().id);
-          db.ref().update(patch).then(function(){p.photoUrl=response.secure_url;p.photoPublicId=response.public_id||'';p.updatedAt=Date.now();addAuditSafe('stock_product_photo','Продавец обновил фото товара: '+(p.name||id));setStatus('Фотография обновлена.');render();}).catch(function(e){setStatus('');alert('Фото загружено, но не удалось сохранить карточку: '+(e&&e.message||e));});
-        };
-        xhr.onerror=function(){setStatus('');alert('Не удалось связаться с Cloudinary. Проверьте интернет.');};
-        xhr.ontimeout=function(){setStatus('');alert('Загрузка фото не завершилась за 45 секунд.');};
-        setStatus('Загружаем сжатую фотографию…');
-        xhr.send(data);
-      }).catch(function(error){setStatus('');console.error('Stock photo preparation failed:',error);alert('Не удалось подготовить фотографию. Попробуйте другое изображение.');});
+      setStatus('Подготавливаем фотографию для Cloudflare R2…');
+      uploadStockPhotoToR2(file,p,function(percent){setStatus('Загружаем фото в R2… '+percent+'%');}).then(function(result){
+        var patch={};
+        patch[PRODUCTS_PATH+'/'+id+'/photoUrl']=result.url;
+        patch[PRODUCTS_PATH+'/'+id+'/photoKey']=result.key;
+        patch[PRODUCTS_PATH+'/'+id+'/photoStorage']='r2';
+        patch[PRODUCTS_PATH+'/'+id+'/photoPublicId']=null;
+        patch[PRODUCTS_PATH+'/'+id+'/updatedAt']=Date.now();
+        patch[PRODUCTS_PATH+'/'+id+'/updatedById']=String(user().id);
+        db.ref().update(patch).then(function(){
+          p.photoUrl=result.url;p.photoKey=result.key;p.photoStorage='r2';delete p.photoPublicId;p.updatedAt=Date.now();
+          addAuditSafe('stock_product_photo','Продавец обновил фото товара: '+(p.name||id));
+          setStatus('Фотография сохранена в Cloudflare R2.');render();
+        }).catch(function(e){setStatus('');alert('Фото уже загружено в R2, но не удалось сохранить карточку: '+(e&&e.message||e));});
+      }).catch(function(error){setStatus('');console.error('R2 photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в R2.');});
     },{once:true});
     input.click();
   }
