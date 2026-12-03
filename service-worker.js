@@ -139,7 +139,7 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // Product thumbnails served by Cloudflare R2 use a dedicated bounded cache; Firebase data is untouched.
+  // Product thumbnails served by Yandex Object Storage use a dedicated bounded cache; Firebase data is untouched.
   if (isProductImage(request, url)) {
     event.respondWith(handleProductImage(request));
     return;
