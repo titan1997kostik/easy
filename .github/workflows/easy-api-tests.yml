@@ -6,6 +6,9 @@ on:
       - migration/yandex-cloud-backend
     paths:
       - "server/api/**"
+      - "stock.js"
+      - "service-worker.js"
+      - "backup-tools.js"
       - ".github/workflows/easy-api-tests.yml"
   pull_request:
     paths:
@@ -27,4 +30,7 @@ jobs:
           cache-dependency-path: server/api/package.json
       - run: npm install
       - run: npm run check
+      - run: node --check ../../stock.js
+      - run: node --check ../../service-worker.js
+      - run: node --check ../../backup-tools.js
       - run: npm test
