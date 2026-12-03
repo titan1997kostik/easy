@@ -3,8 +3,8 @@
  * Firebase API/database responses are deliberately NOT cached; only the app shell and static assets are.
  */
 'use strict';
-var APP_CACHE = 'easy-app-sync-shell-v69';
-var RUNTIME_CACHE = 'easy-app-sync-static-v69';
+var APP_CACHE = 'easy-app-sync-shell-v70';
+var RUNTIME_CACHE = 'easy-app-sync-static-v70';
 var IMAGE_CACHE = 'easy-app-sync-product-images-v2';
 
 self.addEventListener('install', function(event) {
@@ -69,9 +69,12 @@ function cacheStaticResponse(request, response) {
 }
 
 function isProductImage(request, url) {
-  return request.method === 'GET' && request.destination === 'image' &&
-    url.hostname === 'res.cloudinary.com' &&
+  if (request.method !== 'GET' || request.destination !== 'image') return false;
+  var cloudinary = url.hostname === 'res.cloudinary.com' &&
     url.pathname.indexOf('/image/upload/') !== -1;
+  var r2WorkerImage = url.hostname !== self.location.hostname &&
+    url.pathname.indexOf('/stock-products/') === 0;
+  return cloudinary || r2WorkerImage;
 }
 
 function trimProductImageCache(cache) {
@@ -85,7 +88,7 @@ function trimProductImageCache(cache) {
 function handleProductImage(request) {
   return caches.open(IMAGE_CACHE).then(function(cache) {
     return cache.match(request).then(function(cached) {
-      // Cloudinary upload URLs include a version. Reuse a cached thumbnail instead of
+      // Product image URLs are cached by their complete URL. Reuse a cached image instead of
       // downloading it again on every card re-render or screen revisit.
       if (cached) return cached;
       return fetch(request).then(function(response) {
@@ -138,7 +141,7 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // Product thumbnails from Cloudinary use a dedicated bounded cache; Firebase data is untouched.
+  // Product thumbnails from Cloudinary and Cloudflare R2 use a dedicated bounded cache; Firebase data is untouched.
   if (isProductImage(request, url)) {
     event.respondWith(handleProductImage(request));
     return;
