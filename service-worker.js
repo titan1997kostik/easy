@@ -69,12 +69,10 @@ function cacheStaticResponse(request, response) {
 }
 
 function isProductImage(request, url) {
-  if (request.method !== 'GET' || request.destination !== 'image') return false;
-  var cloudinary = url.hostname === 'res.cloudinary.com' &&
-    url.pathname.indexOf('/image/upload/') !== -1;
-  var r2WorkerImage = url.hostname !== self.location.hostname &&
+  // Product images are served only by the Cloudflare Worker backed by R2.
+  return request.method === 'GET' && request.destination === 'image' &&
+    url.hostname !== self.location.hostname &&
     url.pathname.indexOf('/stock-products/') === 0;
-  return cloudinary || r2WorkerImage;
 }
 
 function trimProductImageCache(cache) {
@@ -88,7 +86,7 @@ function trimProductImageCache(cache) {
 function handleProductImage(request) {
   return caches.open(IMAGE_CACHE).then(function(cache) {
     return cache.match(request).then(function(cached) {
-      // Product image URLs are cached by their complete URL. Reuse a cached image instead of
+      // R2 image URLs are immutable and cached by their complete URL. Reuse a cached image instead of
       // downloading it again on every card re-render or screen revisit.
       if (cached) return cached;
       return fetch(request).then(function(response) {
@@ -141,7 +139,7 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // Product thumbnails from Cloudinary and Cloudflare R2 use a dedicated bounded cache; Firebase data is untouched.
+  // Product thumbnails served by Cloudflare R2 use a dedicated bounded cache; Firebase data is untouched.
   if (isProductImage(request, url)) {
     event.respondWith(handleProductImage(request));
     return;
