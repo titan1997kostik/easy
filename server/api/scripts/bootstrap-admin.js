@@ -13,10 +13,16 @@ function required(name) {
   return value;
 }
 
+function requiredSecret(name) {
+  const value = String(process.env[name] || '');
+  if (!value) throw new Error('Missing required one-time bootstrap variable: ' + name);
+  return value;
+}
+
 async function main() {
   const username = required('BOOTSTRAP_ADMIN_USERNAME');
   const displayName = required('BOOTSTRAP_ADMIN_NAME');
-  const password = required('BOOTSTRAP_ADMIN_PASSWORD');
+  const password = requiredSecret('BOOTSTRAP_ADMIN_PASSWORD');
   const organizationId = String(process.env.BOOTSTRAP_ADMIN_ORG_ID || 'mine').trim();
   const adminId = String(process.env.BOOTSTRAP_ADMIN_ID || ('super_' + crypto.randomUUID())).trim();
 
