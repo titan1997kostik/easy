@@ -247,6 +247,127 @@ async function registerAuthRoutes(app, { pool, config }) {
     return issueSession(pool, reply, config, user);
   });
 
+  app.get('/v1/admin/users', {
+    preHandler: requireAuth,
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } }
+  }, async (request, reply) => {
+    if (request.auth.role !== 'admin') {
+      return sendAuthError(reply, 403, 'FORBIDDEN', 'Недостаточно прав для просмотра сотрудников.');
+    }
+
+    const requestedOrganization = request.query && request.query.organizationId
+      ? String(request.query.organizationId)
+      : null;
+    const organizationId = request.auth.isSuperAdmin
+      ? requestedOrganization
+      : request.auth.organizationId;
+
+    if (!request.auth.isSuperAdmin && !organizationId) {
+      return sendAuthError(reply, 403, 'ORGANIZATION_REQUIRED', 'У учётной записи не назначена организация.');
+    }
+
+    const result = await pool.query(
+      'SELECT id, username, display_name, role, organization_id, store_id, ' +
+        'is_super_admin, is_active, password_reset_required, created_at_ms, updated_at_ms ' +
+      'FROM users WHERE ($1::text IS NULL OR organization_id = $1) ' +
+      'ORDER BY display_name, username LIMIT 500',
+      [organizationId]
+    );
+
+    return {
+      users: result.rows.map((row) => ({
+        ...publicUser(row),
+        isActive: row.is_active === true,
+        passwordResetRequired: row.password_reset_required === true,
+        createdAt: row.created_at_ms == null ? null : new Date(Number(row.created_at_ms)).toISOString(),
+        updatedAt: row.updated_at_ms == null ? null : new Date(Number(row.updated_at_ms)).toISOString()
+      }))
+    };
+  });
+
+  app.post('/v1/admin/users', {
+    preHandler: requireAuth,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } }
+  }, async (request, reply) => {
+    if (request.auth.role !== 'admin') {
+      return sendAuthError(reply, 403, 'FORBIDDEN', 'Недостаточно прав для создания сотрудников.');
+    }
+
+    const body = request.body && typeof request.body === 'object' ? request.body : {};
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const displayName = typeof body.name === 'string' ? body.name.trim() : '';
+    const role = typeof body.role === 'string' ? body.role.trim() : '';
+    const storeId = body.storeId == null || body.storeId === '' ? null : String(body.storeId);
+    const requestedOrganization = body.organizationId == null ? null : String(body.organizationId);
+    const organizationId = request.auth.isSuperAdmin
+      ? (requestedOrganization || String(request.auth.organizationId || ''))
+      : String(request.auth.organizationId || '');
+
+    if (!username || username.length > 100 || !displayName || displayName.length > 120) {
+      return sendAuthError(reply, 400, 'INVALID_USER', 'Укажите логин и имя сотрудника.');
+    }
+    if (!['admin', 'seller'].includes(role)) {
+      return sendAuthError(reply, 400, 'INVALID_ROLE', 'Допустимые роли: admin или seller.');
+    }
+    if (!organizationId || organizationId.length > 100) {
+      return sendAuthError(reply, 400, 'INVALID_ORGANIZATION', 'Не удалось определить организацию сотрудника.');
+    }
+    if (role === 'seller' && !storeId) {
+      return sendAuthError(reply, 400, 'STORE_REQUIRED', 'Для продавца необходимо назначить магазин.');
+    }
+
+    const organization = await pool.query(
+      'SELECT id FROM organizations WHERE id = $1 LIMIT 1',
+      [organizationId]
+    );
+    if (!organization.rowCount) {
+      return sendAuthError(reply, 400, 'ORGANIZATION_NOT_FOUND', 'Организация не найдена.');
+    }
+
+    if (storeId) {
+      const store = await pool.query(
+        'SELECT id FROM stores WHERE id = $1 AND organization_id = $2 AND is_active = TRUE LIMIT 1',
+        [storeId, organizationId]
+      );
+      if (!store.rowCount) {
+        return sendAuthError(reply, 400, 'INVALID_STORE', 'Магазин не найден в выбранной организации.');
+      }
+    }
+
+    const id = randomUUID();
+    const now = Date.now();
+    try {
+      await pool.query(
+        'INSERT INTO users(' +
+          'id, username, display_name, role, organization_id, store_id, is_super_admin, ' +
+          'is_active, password_hash, password_reset_required, source_data, created_at_ms, updated_at_ms' +
+        ') VALUES ($1, $2, $3, $4, $5, $6, FALSE, TRUE, NULL, TRUE, $7::jsonb, $8, $8)',
+        [id, username, displayName, role, organizationId, storeId, '{}', now]
+      );
+    } catch (error) {
+      if (error && error.code === '23505') {
+        return sendAuthError(reply, 409, 'USERNAME_EXISTS', 'Пользователь с таким логином уже существует.');
+      }
+      throw error;
+    }
+
+    reply.code(201).header('Cache-Control', 'no-store');
+    return {
+      user: {
+        id,
+        username,
+        name: displayName,
+        role,
+        org: organizationId,
+        store: storeId,
+        isSuperAdmin: false,
+        isActive: true,
+        passwordResetRequired: true
+      },
+      nextStep: 'issue_invitation'
+    };
+  });
+
   app.post('/v1/admin/users/:userId/invite', {
     preHandler: requireAuth,
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } }
