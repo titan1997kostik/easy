@@ -51,7 +51,7 @@ function createMockPool(user, sessions) {
         return { rows: [], rowCount: 1 };
       }
 
-      if (text.startsWith('SELECT s.id AS session_id, u.id, u.username, u.display_name, u.role, u.organization_id, u.store_id, u.is_super_admin FROM user_sessions s')) {
+      if (text.startsWith('SELECT s.id AS session_id, u.id, u.username, u.display_name, u.role, u.organization_id, u.store_id, u.is_super_admin FROM user_sessions s') && !text.includes('s.access_token_hash')) {
         const session = sessions.find((item) =>
           item.refresh_token_hash === params[0] &&
           item.expires_at > new Date() &&
@@ -188,6 +188,8 @@ test('login issues an opaque access token and an HttpOnly refresh cookie', async
   assert.equal(body.user.id, user.id);
   assert.equal(Object.hasOwn(body.user, 'password'), false);
   assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].access_token_hash, hashOpaqueToken(body.accessToken));
+  assert.notEqual(sessions[0].access_token_hash, body.accessToken);
 
   const cookie = response.headers['set-cookie'];
   assert.match(cookie, /HttpOnly/i);
