@@ -174,3 +174,7 @@ Serverless Containers выбран для единого HTTP API и фонов�
 
 Android WebView также жёстко указывает текущий GitHub Pages URL и проверяет этот host в back-navigation. При смене домена нужно одновременно обновить \`APP_URL\`, allowlist навигации и проверить file bridge, камеру, загрузку файлов и offline storage. См. \`docs/EXTERNAL_DEPENDENCIES.md\`.
 
+
+## Версионированный API-контракт
+
+Черновой REST-контракт доменных модулей, ролей и offline-sync зафиксирован в `docs/API_CONTRACT.md`. Он разделяет реализованные auth/health endpoints и планируемые бизнес-маршруты, чтобы клиентскую миграцию вести по модулям без общего Firebase REST-прокси.
