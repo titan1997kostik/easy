@@ -5,7 +5,7 @@
 'use strict';
 var APP_CACHE = 'easy-app-sync-shell-v69';
 var RUNTIME_CACHE = 'easy-app-sync-static-v69';
-var IMAGE_CACHE = 'easy-app-sync-product-images-v3';
+var IMAGE_CACHE = 'easy-app-sync-product-images-v2';
 
 self.addEventListener('install', function(event) {
   event.waitUntil(
