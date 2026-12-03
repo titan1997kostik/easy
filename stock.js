@@ -671,7 +671,7 @@
     });
   }
   function cardPhotoUrl(url){
-    // The Worker serves the already-prepared image file stored in R2.
+    // Image files are served directly from the configured object storage.
     return String(url||'');
   }
   function initPage(){
@@ -2304,7 +2304,7 @@
           addAuditSafe('stock_product_photo','Продавец обновил фото товара: '+(p.name||id));
           setStatus('Фотография сохранена в Yandex Object Storage.');render();
         }).catch(function(e){setStatus('');alert('Фото уже загружено в Yandex Object Storage, но не удалось сохранить карточку: '+(e&&e.message||e));});
-      }).catch(function(error){setStatus('');console.error('Yandex Object Storage photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в R2.');});
+      }).catch(function(error){setStatus('');console.error('Yandex Object Storage photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в Yandex Object Storage.');});
     },{once:true});
     input.click();
   }
