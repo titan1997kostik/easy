@@ -648,7 +648,7 @@
     });
   }
   function cardPhotoUrl(url){
-    // R2 Worker serves the already-prepared image file; there are no Cloudinary URL transforms.
+    // The Worker serves the already-prepared image file stored in R2.
     return String(url||'');
   }
   function initPage(){
