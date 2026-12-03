@@ -1,5 +1,7 @@
 'use strict';
 
+require('dotenv').config();
+
 const { loadConfig } = require('./config');
 const { createPool } = require('./db/pool');
 const { buildApp } = require('./app');
