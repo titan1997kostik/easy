@@ -1622,10 +1622,12 @@ var selectedSaleGender = '';
 var currentUser = null;
 var saleSaveInProgress = false;
 var expenseSaveInProgress = false;
+// Super-admin identities are used only for permission checks. Authentication comes from users_data.
+// Never place passwords or other credentials in this public client-side file.
 var SUPER_ADMINS = [
-    { username: 'Костя', password: '1997', name: 'Костя' },
-    { username: 'Оля', password: '2002', name: 'Оля' },
-    { username: 'Вова', password: '1997', name: 'Вова' }
+    { username: 'Костя', name: 'Костя' },
+    { username: 'Оля', name: 'Оля' },
+    { username: 'Вова', name: 'Вова' }
 ];
 // ES5-safe padding helper
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
