@@ -11,6 +11,22 @@ const REQUIRED_FIREBASE_ROOTS = Object.freeze([
   'deleted_super_admins_data','sales_plans_data','system_settings','admin_personal_tasks_data'
 ]);
 
+const OPTIONAL_FIREBASE_ROOTS = Object.freeze([
+  'community_game_data',
+  'community_messages_data',
+  'purchase_suppliers_data',
+  'store_category_stock_thresholds',
+  'stock_move_queue_data'
+]);
+
+// These records are short-lived concurrency locks. Never copy them into the
+// new system: every lock must be recreated empty at the cutover boundary.
+const TRANSIENT_FIREBASE_ROOTS = Object.freeze([
+  'return_operation_locks',
+  'salary_operation_locks',
+  'stock_sale_locks'
+]);
+
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -32,7 +48,15 @@ function sanitizeFirebaseExport(source) {
     }
   }
 
-  return { sanitized, removedPasswordFields };
+  const removedTransientRoots = [];
+  for (const root of TRANSIENT_FIREBASE_ROOTS) {
+    if (Object.prototype.hasOwnProperty.call(sanitized, root)) {
+      delete sanitized[root];
+      removedTransientRoots.push(root);
+    }
+  }
+
+  return { sanitized, removedPasswordFields, removedTransientRoots };
 }
 
 function findMissingRoots(source, requiredRoots = REQUIRED_FIREBASE_ROOTS) {
@@ -48,6 +72,14 @@ function toStagingEntries(value) {
   return [['__root__', value]];
 }
 
+function findMissingOptionalRoots(source, optionalRoots = OPTIONAL_FIREBASE_ROOTS) {
+  return optionalRoots.filter((root) =>
+    !Object.prototype.hasOwnProperty.call(source, root) ||
+    source[root] === null ||
+    source[root] === undefined
+  );
+}
+
 function summarizeFirebaseExport(source) {
   const summary = {};
   for (const [root, value] of Object.entries(source)) {
@@ -59,4 +91,4 @@ function summarizeFirebaseExport(source) {
   return summary;
 }
 
-module.exports = { REQUIRED_FIREBASE_ROOTS, sanitizeFirebaseExport, findMissingRoots, summarizeFirebaseExport, toStagingEntries };
+module.exports = { REQUIRED_FIREBASE_ROOTS, OPTIONAL_FIREBASE_ROOTS, TRANSIENT_FIREBASE_ROOTS, sanitizeFirebaseExport, findMissingRoots, findMissingOptionalRoots, summarizeFirebaseExport, toStagingEntries };
