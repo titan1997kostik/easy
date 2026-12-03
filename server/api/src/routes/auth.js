@@ -153,6 +153,7 @@ async function registerAuthRoutes(app, { pool, config }) {
     }
 
     const usernameHash = hashIdentifier(username, config.authHashSecret);
+    await pool.query("DELETE FROM auth_login_attempts WHERE attempted_at < NOW() - INTERVAL '1 day'");
     const attempts = await pool.query(
       'SELECT COUNT(*)::int AS total FROM auth_login_attempts ' +
       "WHERE username_hash = $1 AND attempted_at > NOW() - ($2::int * INTERVAL '1 minute')",
