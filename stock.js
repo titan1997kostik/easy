@@ -1021,6 +1021,116 @@
     return html;
   }
 
+  function stockBlobToDataUrl(blob){
+    return new Promise(function(resolve,reject){
+      var reader=new FileReader();
+      reader.onload=function(){resolve(String(reader.result||''));};
+      reader.onerror=function(){reject(reader.error||new Error('Не удалось прочитать изображение.'));};
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function stockGetExportPhoto(product,cache){
+    var original=String(product&&product.photoUrl||'');
+    if(!original)return null;
+    var urls=[];
+    var thumbnail=cardPhotoUrl(original);
+    if(thumbnail)urls.push(thumbnail);
+    if(original&&urls.indexOf(original)===-1)urls.push(original);
+    // Prefer bytes already saved by the app's service worker. This can recover photos
+    // even while Cloudinary is unavailable, provided they were cached on this device.
+    if(cache){
+      for(var i=0;i<urls.length;i++){
+        try{
+          var cached=await cache.match(urls[i]);
+          if(cached&&cached.ok!==false&&cached.type!=='opaque')return await cached.blob();
+        }catch(cacheError){}
+      }
+    }
+    // Try the normal thumbnail URL and then the original URL. A disabled Cloudinary
+    // account may reject both; the product card itself is still included in the export.
+    for(var j=0;j<urls.length;j++){
+      try{
+        var response=await fetch(urls[j],{mode:'cors',credentials:'omit'});
+        if(response&&response.ok&&response.type!=='opaque')return await response.blob();
+      }catch(fetchError){}
+    }
+    return null;
+  }
+  function stockExportSafeJson(value){
+    return JSON.stringify(value).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
+  }
+  async function downloadCardsWithPhotos(){
+    if(!user())return;
+    var button=document.querySelector('[data-stock-export-cards]');
+    var cards=allProducts().filter(function(product){
+      return product&&!product.mergedInto&&(isAdmin()||sellerCanSee(product));
+    }).sort(function(a,b){
+      return String(a.name||'').localeCompare(String(b.name||''),'ru');
+    });
+    if(!cards.length){setStatus('В каталоге нет карточек для экспорта.',true);return;}
+    if(button){button.disabled=true;button.textContent='Готовим каталог…';}
+    var exported=[],withPhotos=0,withoutPhotos=0,cache=null;
+    try{
+      if(window.caches&&typeof window.caches.open==='function'){
+        try{cache=await window.caches.open('easy-app-sync-product-images-v2');}catch(cacheOpenError){}
+      }
+      for(var i=0;i<cards.length;i++){
+        var product=cards[i],photoData='';
+        if(product.photoUrl){
+          try{
+            var blob=await stockGetExportPhoto(product,cache);
+            if(blob)photoData=await stockBlobToDataUrl(blob);
+          }catch(photoError){console.warn('Не удалось добавить фото карточки '+String(product.id||''),photoError);}
+        }
+        if(photoData)withPhotos++;else if(product.photoUrl)withoutPhotos++;
+        var state=product.status==='pending'?'Ожидает проверки':product.status==='active'?'Опубликован':'Архив';
+        exported.push({
+          id:String(product.id||''),
+          name:String(product.name||'Без названия'),
+          article:String(product.article||''),
+          category:String(product.category||''),
+          color:String(product.color||''),
+          brand:String(product.brand||''),
+          model:String(product.model||''),
+          description:String(product.description||''),
+          direction:product.direction==='krossy'?'Кроссы':product.direction==='easy'?'Изи':String(product.direction||''),
+          status:state,
+          photoUrl:String(product.photoUrl||''),
+          photoData:photoData
+        });
+        setStatus('Собираем фотографии: '+(i+1)+' из '+cards.length+' карточек…',false);
+      }
+      var htmlCards=exported.map(function(card){
+        var details=[card.article,card.category,card.color,card.brand,card.model].filter(Boolean).map(esc).join(' · ');
+        var image=card.photoData
+          ?'<img src="'+esc(card.photoData)+'" alt="'+esc(card.name)+'">'
+          :'<div class="no-photo">Фотография недоступна на этом устройстве</div>';
+        var sourceLink=!card.photoData&&/^https?:\/\//i.test(card.photoUrl)
+          ?'<a class="source-link" href="'+esc(card.photoUrl)+'" target="_blank" rel="noopener noreferrer">Открыть исходную ссылку на фото</a>'
+          :'';
+        return '<article class="product"><div class="photo">'+image+'</div><div class="info"><h2>'+esc(card.name)+'</h2>'
+          +(details?'<p class="details">'+details+'</p>':'')
+          +(card.description?'<p>'+esc(card.description)+'</p>':'')
+          +'<p class="state">'+esc(card.direction)+' · '+esc(card.status)+'</p>'+sourceLink+'</div></article>';
+      }).join('');
+      var payload=stockExportSafeJson({format:'easy-stock-cards-with-photos',version:1,createdAt:new Date().toISOString(),organization:org(),total:exported.length,photosEmbedded:withPhotos,photosUnavailable:withoutPhotos,cards:exported});
+      var documentHtml='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Каталог EASY</title><style>'
+        +'*{box-sizing:border-box}body{margin:0;padding:24px;background:#f5f5f7;color:#202124;font:15px/1.45 Arial,sans-serif}.wrap{max-width:1000px;margin:0 auto}.top{background:#fff;border-radius:14px;padding:18px;margin-bottom:16px}.top h1{margin:0 0 6px;font-size:24px}.muted{color:#62666d;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.product{display:flex;gap:14px;align-items:flex-start;background:#fff;border-radius:14px;padding:14px;break-inside:avoid;box-shadow:0 1px 3px #0000000d}.photo{width:120px;height:120px;flex:0 0 120px;border-radius:10px;overflow:hidden;background:#f1f2f4;display:flex;align-items:center;justify-content:center}.photo img{width:100%;height:100%;object-fit:cover}.no-photo{text-align:center;color:#8a8f98;font-size:12px;padding:8px}.info{min-width:0}.info h2{font-size:17px;margin:0 0 6px}.info p{margin:5px 0}.details,.state{font-size:12px;color:#62666d}.source-link{font-size:12px;display:inline-block;margin-top:6px;color:#2458a6}footer{margin:18px 0;color:#777;font-size:12px}@media(max-width:520px){body{padding:12px}.product{gap:10px;padding:10px}.photo{width:92px;height:92px;flex-basis:92px}.top h1{font-size:20px}}@media print{body{padding:0;background:#fff}.product,.top{box-shadow:none;border:1px solid #ddd}.grid{display:block}.product{margin-bottom:10px}}'
+        +'</style></head><body><main class="wrap"><header class="top"><h1>Каталог товаров EASY</h1><div class="muted">Карточек: '+exported.length+' · Фотографий встроено: '+withPhotos+' · Фото недоступно: '+withoutPhotos+' · Создано: '+esc(new Date().toLocaleString('ru-RU'))+'</div><p class="muted">Фотографии встроены в этот файл, если они были доступны в кэше устройства или по исходной ссылке на момент экспорта. Этот каталог можно открыть без интернета.</p></header><section class="grid">'+htmlCards+'</section><footer>Экспорт из EASY. Резервная копия карточек в формате JSON встроена в этот HTML-файл.</footer></main><script type="application/json" id="easy-catalog-data">'+payload+'</script></body></html>';
+      var blob=new Blob([documentHtml],{type:'text/html;charset=utf-8'});
+      var url=URL.createObjectURL(blob),anchor=document.createElement('a');
+      anchor.href=url;
+      anchor.download='EASY-карточки-'+new Date().toISOString().slice(0,10)+'.html';
+      document.body.appendChild(anchor);anchor.click();anchor.remove();
+      setTimeout(function(){URL.revokeObjectURL(url);},10000);
+      setStatus('Каталог скачан: '+exported.length+' карточек, фотографий встроено '+withPhotos+(withoutPhotos?'. Не удалось получить фото: '+withoutPhotos+'.':' .'),withoutPhotos>0);
+    }catch(error){
+      console.error('Не удалось экспортировать карточки EASY:',error);
+      setStatus('Не удалось создать каталог: '+String(error&&error.message||error),true);
+    }finally{
+      if(button){button.disabled=false;button.textContent='↓ Скачать карточки с фото';}
+    }
+  }
   function renderLoadState(root,message,canRetry){
     root.innerHTML='<div class="card" style="white-space:pre-line;">'+esc(message)+
       (canRetry?'<div style="margin-top:12px;"><button type="button" class="btn btn-secondary" data-stock-retry>Повторить загрузку</button></div>':'')+
@@ -1074,7 +1184,7 @@
       if(adminTab==='review') html+=renderSizeReviewRequestsHtml();
     }
     if(!isAdmin() || adminTab==='shops'){
-    html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;"><div><h3 style="margin:0 0 4px;">'+(isAdmin()?(selectedStoreId==='all'?'Все товары':'Товары: «'+esc(stockLocationName(selectedStoreId))+'»'):'Товары')+'</h3><div style="font-size:12px;color:var(--text-light);">'+(isAdmin()?'Общий каталог организации':'Каталог вашего магазина')+'</div></div>'+(isAdmin()&&selectedStoreId!=='all'?'<button class="btn btn-secondary" type="button" id="stockOpenCatalog">＋ Из общего каталога</button>':'')+'<button class="btn btn-primary" type="button" onclick="stockOpenForm()">＋ Новая карточка</button>'+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><input id="stockSearch" type="search" placeholder="Поиск по названию, артикулу, цвету…" value="'+esc(searchText)+'" oninput="stockSetSearch(this.value)" style="flex:1;min-width:180px;">';
+    html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;"><div><h3 style="margin:0 0 4px;">'+(isAdmin()?(selectedStoreId==='all'?'Все товары':'Товары: «'+esc(stockLocationName(selectedStoreId))+'»'):'Товары')+'</h3><div style="font-size:12px;color:var(--text-light);">'+(isAdmin()?'Общий каталог организации':'Каталог вашего магазина')+'</div></div>'+(isAdmin()&&selectedStoreId!=='all'?'<button class="btn btn-secondary" type="button" id="stockOpenCatalog">＋ Из общего каталога</button>':'')+'<button class="btn btn-secondary" type="button" data-stock-export-cards onclick="stockDownloadCardsWithPhotos()">↓ Скачать карточки с фото</button><button class="btn btn-primary" type="button" onclick="stockOpenForm()">＋ Новая карточка</button>'+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><input id="stockSearch" type="search" placeholder="Поиск по названию, артикулу, цвету…" value="'+esc(searchText)+'" oninput="stockSetSearch(this.value)" style="flex:1;min-width:180px;">';
     if(isAdmin()) html+='<select id="stockFilter" onchange="stockSetFilter(this.value)" style="min-width:150px;"><option value="all" '+(activeFilter==='all'?'selected':'')+'>Все карточки</option><option value="pending" '+(activeFilter==='pending'?'selected':'')+'>Ожидают проверки</option><option value="active" '+(activeFilter==='active'?'selected':'')+'>Опубликованные</option><option value="krossy" '+(activeFilter==='krossy'?'selected':'')+'>Кроссы</option><option value="easy" '+(activeFilter==='easy'?'selected':'')+'>Изи</option><option value="error" '+(activeFilter==='error'?'selected':'')+'>С ошибкой</option></select>';
     html+='</div><div id="stockStatus" style="font-size:12px;margin-top:8px;color:var(--text-light);"></div></div>';
     if(isAdmin()&&mergeSelectingId){
@@ -2620,7 +2730,7 @@
     return result;
   }
   function expose(){
-    window.stockOpenForm=openForm;window.stockCloseForm=closeForm;window.stockSave=save;window.stockReview=review;
+    window.stockOpenForm=openForm;window.stockCloseForm=closeForm;window.stockSave=save;window.stockReview=review;window.stockDownloadCardsWithPhotos=downloadCardsWithPhotos;
     window.stockAdjust=adjust;window.stockEditSizes=editSizes;window.stockAddSizes=editSizes;window.stockDelete=deleteProduct;window.stockMove=moveProduct;window.stockSetSearch=setSearch;window.stockSetFilter=setFilter;window.stockGetSaleOptions=getSaleOptions;window.stockGetPendingSaleReservationCount=getPendingStockSaleReservationCount;window.stockGetPendingSaleSyncConflictCount=getPendingStockSaleSyncConflictCount;window.stockQueueSale=queueStockSaleFromStock;window.stockGetStoreDirection=getStoreDirectionSetting;window.stockSaveStoreDirection=saveStoreDirectionSetting;window.stockCompleteSale=completeSaleFromStock;window.stockPrepareSaleReturn=prepareSaleReturn;window.stockPrepareSaleDelete=prepareSaleDelete;window.stockRefresh=render;window.stockGetFinancialSummary=getFinancialSummary;window.stockGetReplenishmentRecommendations=getReplenishmentRecommendations;window.stockGetStoreCategoryStockSummary=getStoreCategoryStockSummary;window.stockGetCardSalesRanking=getCardSalesRanking;window.stockGetCardSalesAntiRanking=getCardSalesAntiRanking;window.stockGetStockConsolidationRecommendations=getStockConsolidationRecommendations;window.stockInvalidateReplenishmentCache=invalidateReplenishmentCache;window.stockSyncSubscriptions=syncStockSubscriptions;window.stockRetryFailedLoads=retryFailedLoads;
   }
   function start(){
