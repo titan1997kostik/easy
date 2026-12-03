@@ -648,9 +648,8 @@
     });
   }
   function cardPhotoUrl(url){
-    url=String(url||'');
-    // Deliver a 160px thumbnail for 56–76px cards; keep the original URL in Firebase.
-    return url.replace('/image/upload/','/image/upload/c_fill,w_160,h_160,q_auto:low,f_auto/');
+    // R2 Worker serves the already-prepared image file; there are no Cloudinary URL transforms.
+    return String(url||'');
   }
   function initPage(){
     var shell=document.getElementById('workspaceShell');
