@@ -45,3 +45,28 @@ npm start
 Файлы миграций располагаются в migrations/. Runner применяет их по алфавиту и записывает версию в schema_migrations. Каждая миграция выполняется транзакционно.
 
 Перед production-применением миграция проверяется на пустой тестовой БД и на копии свежего импорта.
+
+
+## Безопасный импорт Firebase export в staging
+
+Importer по умолчанию делает dry-run: выводит только названия корней и количество верхнеуровневых записей, не выводит значения данных.
+
+\`\`\`bash
+npm run import:firebase -- /secure/path/firebase-export.json
+\`\`\`
+
+Для записи staging-снимка используйте явный флаг:
+
+\`\`\`bash
+npm run import:firebase -- /secure/path/firebase-export.json --write
+\`\`\`
+
+Отсутствие обязательных корней блокирует запись. Разрешать неполный экспорт можно только после проверки:
+
+\`\`\`bash
+npm run import:firebase -- /secure/path/firebase-export.json --write --allow-missing-roots
+\`\`\`
+
+Перед staging importer удаляет users_data.password и устанавливает passwordResetRequired=true. Открытые пароли в PostgreSQL не записываются. Каждый Firebase root сохраняется отдельной staging-строкой; преобразование staging в рабочие таблицы — следующий этап.
+
+Свежий экспорт храните вне публичного Git-репозитория. Для реальной миграции не используйте старый экспорт, который был закоммичен в репозитории.
