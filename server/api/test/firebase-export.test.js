@@ -39,3 +39,13 @@ test('summary includes only root metadata and counts', () => {
   assert.deepEqual(report.sales_data, { topLevelEntries: 2, valueType: 'object' });
   assert.equal(JSON.stringify(report).includes('do-not-print'), false);
 });
+
+test('staging entries preserve Firebase source keys', () => {
+  const { toStagingEntries } = require('../scripts/lib/firebase-export');
+  assert.deepEqual(
+    toStagingEntries({ store_a: { name: 'A' }, store_b: { name: 'B' } }),
+    [['store_a', { name: 'A' }], ['store_b', { name: 'B' }]]
+  );
+  assert.deepEqual(toStagingEntries([]), []);
+  assert.deepEqual(toStagingEntries(null), [['__root__', null]]);
+});
