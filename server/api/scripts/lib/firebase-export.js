@@ -43,6 +43,11 @@ function findMissingRoots(source, requiredRoots = REQUIRED_FIREBASE_ROOTS) {
   );
 }
 
+function toStagingEntries(value) {
+  if (isObject(value) || Array.isArray(value)) return Object.entries(value);
+  return [['__root__', value]];
+}
+
 function summarizeFirebaseExport(source) {
   const summary = {};
   for (const [root, value] of Object.entries(source)) {
@@ -54,4 +59,4 @@ function summarizeFirebaseExport(source) {
   return summary;
 }
 
-module.exports = { REQUIRED_FIREBASE_ROOTS, sanitizeFirebaseExport, findMissingRoots, summarizeFirebaseExport };
+module.exports = { REQUIRED_FIREBASE_ROOTS, sanitizeFirebaseExport, findMissingRoots, summarizeFirebaseExport, toStagingEntries };
