@@ -607,7 +607,7 @@
   function cardPhotoUrl(url){
     url=String(url||'');
     // Match the 240px thumbnail used by the sale picker; keep the original URL in Firebase.
-    return url.replace('/image/upload/','/image/upload/c_fill,w_240,h_240,q_auto:low,f_auto/');
+    return url.replace('/image/upload/','/image/upload/c_fill,w_240,h_240/q_auto:low/f_auto/');
   }
   function bindStockPhotoFallbacks(root){
     if(!root||!root.querySelectorAll)return;
