@@ -4,6 +4,48 @@ Last updated: 2026-12-04
 
 This file is a project handoff note for continuing work in a separate conversation. Read it before making changes. The source of truth is the GitHub branch listed below plus fresh inspection of the current repository state.
 
+## CURRENT DELIVERY STATUS — 2026-12-04 (supersedes older backend status below)
+
+### Backend foundation added in the latest implementation pass
+
+Working branch `easy-v2/yandex-cloud` currently contains a YDB-focused Node.js 22 backend foundation:
+
+- `backend/src/db/ydb.js`: YDB JS SDK driver with access-token authentication.
+- `backend/src/db/schema.js`: schema version 006 with entity storage, per-scope/root change feeds, auth users/sessions, idempotency, import and migration bookkeeping.
+- `backend/src/db/rtdb-store.js`: initial Firebase-root/entity persistence with get/set/update/remove/push and cursors; root multi-path update uses one YDB transaction.
+- `backend/src/auth/tokens.js` and `backend/src/auth/service.js`: signed short-lived access JWTs, rotating hashed refresh tokens, scrypt password verification, login/logout, account/session revocation, sanitized user profile and server-side super-admin flag.
+- `backend/src/handler.js`: Yandex Function entry point's handler exposes health endpoints and gated login/session endpoints (`/v1/auth/login`, `/refresh`, `/logout`, `/me`). Auth is off by default unless explicitly enabled by environment settings. All non-auth application data routes currently return 404.
+- `backend/src/storage/object-storage.js`: private Yandex Object Storage transfer helper with service-account IAM token, organization/store prefixes, traversal checks, MIME allowlist and 10 MiB limit. It is not yet wired to client-facing file routes.
+- `backend/src/db/import-firebase-export.js`: dry-run-first importer for a fresh live Firebase JSON export. It removes plaintext password fields from imported user profiles and migrates eligible legacy user passwords into scrypt hashes. It requires a separate confirmation flag to apply, refuses to overwrite a non-empty target, and fingerprints source export with SHA-256. No import has been run.
+- `backend/src/db/provision-super-admin.js`: explicit bootstrap utility for a new super-admin account; requires a newly chosen credential and explicit local confirmation. No account has been provisioned.
+- Old PostgreSQL pool and migration files remain only as historical prototype files; they are no longer the production dependency or documented target.
+
+### Latest validation
+
+- Backend CI run [47304996230](https://github.com/titan1997kostik/easy/actions/runs/47304996230) passed on commit `cfcfa67feec5315e5b269284a731a354c03ac468`.
+- It completed JavaScript syntax checking and **38 unit tests, 38 passed, 0 failed**.
+- Terraform CI runs [47300957732](https://github.com/titan1997kostik/easy/actions/runs/47300957732) and [47300950263](https://github.com/titan1997kostik/easy/actions/runs/47300950263) previously passed format/init/validate for the YDB + private Object Storage baseline.
+- CI has not connected to a live YDB database or run the DDL against the user's cloud. There is no live integration test.
+- `main` remains unchanged at `0eb7932064cd8f105d5f43969d303ae050b04d01`.
+
+### IMPORTANT — Easy 2.0 is not yet running in Yandex Cloud
+
+Do not tell the user that cut-over is complete. No Yandex Cloud resources have been created and no authenticated Terraform plan/apply has run. No YDB schema has been applied to a live database, no user or file migration has been run, and the frontend still uses its existing direct Firebase Realtime Database integration and legacy R2 file code.
+
+The backend foundation is not a full Firebase replacement. Outstanding items before the app can run end-to-end:
+1. Complete Firebase-compatible data API or replace all client call sites with a tested API client, including `transaction`, query ordering/limits, listener/snapshot semantics and reconnect/offline outbox behavior.
+2. Implement strict server-side role/org/store policy for every root and object key; currently no application data route is exposed.
+3. Implement server-side atomic commands for sales, returns, expenses, cash, stock, payroll and shifts with idempotent offline replay.
+4. Wire Object Storage upload/download/delete through authenticated endpoints; migrate frontend photo/file usage from R2.
+5. Add real YDB integration tests for DDL, transactional read/write, migrations and load/RU measurement.
+6. Add request-abuse controls and metering before public auth/API access. The auth route flag must remain off until ingress protection and cost controls exist.
+7. Build and deploy the Node.js 22 Function, Gateway, and required IAM only after the code above is ready. Current Terraform intentionally defines only YDB, the private bucket, runtime identity and IAM; deploy scripts are plan-only.
+8. Obtain a fresh private live Firebase export, run dry-run review, import into YDB, reconcile counts/financial totals and migrate R2 objects with count/SHA-256 verification.
+9. Complete web/Android UI, multi-user, multi-store, and offline acceptance tests before switching clients.
+10. Before any `terraform apply`, obtain a fresh authenticated plan and itemized cost estimate, check shared billing-account free-tier headroom, and get the user's separate explicit approval. The 500 RUB/month target is not a guaranteed hard cap.
+
+No authenticated Yandex Cloud browser profile was available in the current session. Do not request credentials in chat; use a saved secure browser profile or the user's local Yandex CLI session. Do not commit real IAM tokens, service-account keys, passwords, or export data.
+
 ## CHAT CLOSEOUT — 2026-12-04 (READ FIRST IN THE NEXT CHAT)
 
 This closeout was prepared after checking the branch. The branch head immediately before these documentation commits was `fc989d03642aec66f77738e094f6cb19996c0d49`; `main` was still `0eb7932064cd8f105d5f43969d303ae050b04d01`. All work remains on `easy-v2/yandex-cloud`.
