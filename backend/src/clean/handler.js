@@ -15,6 +15,10 @@ import {
   CleanFinanceError,
   createCleanFinanceService
 } from "./finance.js";
+import {
+  CleanFilesError,
+  createCleanFilesService
+} from "./files.js";
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_CLEAN_ALLOWED_ORIGINS ||
@@ -167,7 +171,10 @@ export async function handleCleanRequest(event = {}, context = {}) {
     "GET /api/v1/finance",
     "POST /api/v1/expenses",
     "GET /api/v1/users",
-    "POST /api/v1/users"
+    "POST /api/v1/users",
+    "POST /api/v1/files/upload-policy",
+    "POST /api/v1/files/download-urls",
+    "POST /api/v1/products/photo"
   ]);
   const route = `${method} ${path}`;
   if (!authRoutes.has(route) && !workspaceRoutes.has(route)) {
@@ -267,6 +274,20 @@ export async function handleCleanRequest(event = {}, context = {}) {
       const finance = createCleanFinanceService(client.sql);
       return response(201, await finance.createExpense(principal, body), cors.headers);
     }
+    const files = createCleanFilesService(client.sql, {
+      iamToken: contextIamToken(context),
+      signerServiceAccountId: process.env.OBJECT_STORAGE_SIGNER_SERVICE_ACCOUNT_ID || "",
+      bucket: process.env.ASSETS_BUCKET_NAME || ""
+    });
+    if (method === "POST" && path === "/api/v1/files/upload-policy") {
+      return response(200, await files.createUploadPolicy(principal, body), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/files/download-urls") {
+      return response(200, await files.createDownloadUrls(principal, body), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/products/photo") {
+      return response(200, await files.linkProductPhoto(principal, body), cors.headers);
+    }
     if (method === "GET" && path === "/api/v1/users") {
       return response(200, { users: await workspace.listUsers(principal) }, cors.headers);
     }
@@ -278,7 +299,8 @@ export async function handleCleanRequest(event = {}, context = {}) {
   } catch (error) {
     if (error instanceof CleanWorkspaceError ||
         error instanceof CleanSalesError ||
-        error instanceof CleanFinanceError) {
+        error instanceof CleanFinanceError ||
+        error instanceof CleanFilesError) {
       return response(error.statusCode, { error: error.code }, cors.headers);
     }
     if (error instanceof CleanAuthenticationError) {
