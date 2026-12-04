@@ -609,3 +609,49 @@ The repository is public and contains a legacy Firebase RTDB export with employe
 2. Verify backend checks and the newest GitHub Actions run is green.
 3. Refresh this handoff and chat log with the new SHA and CI result.
 4. After green CI, continue on the missing Easy workflows starting from a documented feature inventory of the original app. Keep old `main` and production unchanged.
+
+
+---
+
+# Latest progress — 2026-12-04 (HEAD before this handoff update: 863664e21efc300a6197ebcc805191fb33f32b78)
+
+## Completed in the latest work session
+1. Fixed clean photo API scope errors:
+   - `backend/src/clean/files.js` imports `FileScopeError` and translates failures from `validateStockPhotoKey` into the clean API's `CleanFilesError` contract, retaining the 403 status and forbidden code.
+   - This preserves cross-organization/product file access checks; it does not weaken authorization.
+2. Fixed the clean photo test fixture:
+   - The transaction fixture's state binding is mutable so commit can replace the state snapshot.
+   - The audit-event mock now maps only actual SQL interpolation parameters. Literal SQL values `"product"` and `"photo_linked"` are not interpolation parameters.
+3. Expanded clean sales UI in `easy2/app.js`:
+   - Cart accepts multiple distinct products.
+   - User can set quantity per product and remove a product from the cart.
+   - Quantity is checked against selected-store stock in the UI; backend still independently validates and commits the sale.
+   - A whole-check discount in RUB is converted to integer kopecks and sent as `discountKopecks`.
+   - Checkout sends all cart lines, discount and payment in one request to the existing atomic YDB sales transaction.
+4. Added responsive cart styles to `easy2/styles.css`.
+5. Added a backend unit test to `backend/test/clean-sales.test.js`: two products, one overall discount, one card payment, two stock deductions and two sale item rows.
+6. Updated `.github/workflows/backend-checks.yml`: changes under `easy2/**` now trigger validation for both push and pull_request, because `npm run check` already syntax-checks the frontend.
+
+## CI verification
+- Photo/error/test fixture fixes: [run 47320376932](https://github.com/titan1997kostik/easy/actions/runs/47320376932) — success.
+- Frontend syntax checks and CI path-filter update: [run 47320594945](https://github.com/titan1997kostik/easy/actions/runs/47320594945) — success.
+- Latest complete backend + frontend checks: [run 47320664443](https://github.com/titan1997kostik/easy/actions/runs/47320664443) — success, **106 tests passed, 0 failed**. Node syntax check and test job both passed.
+- Note: the previous failed runs correspond to intermediate commits before the fixes. The latest run above is green.
+
+## Current branch / files
+- Branch: `easy-v2/yandex-cloud`.
+- Application changes: `backend/src/clean/files.js`, `backend/test/clean-files.test.js`, `easy2/app.js`, `easy2/styles.css`, `backend/test/clean-sales.test.js`.
+- CI change: `.github/workflows/backend-checks.yml`.
+- No changes to `main`, legacy root `index.html`, production Firebase, Android URL, or Yandex Cloud resources.
+
+## Next recommended implementation steps
+1. Build a verified screen/feature parity matrix by comparing old Easy screens and workflows with current Easy 2.0 routes/UI. Use the existing Firebase root inventory as a source map, but inspect original UI and business logic before assuming each root corresponds to a feature.
+2. Continue POS parity after the multi-line cart: verify whether the old app supports split payment and, if confirmed, expose the backend's existing multi-payment support in the new checkout.
+3. Implement returns/refunds with stock restoration and payment/cash ledger reversal as one idempotent YDB transaction.
+4. Implement store shifts: open/close, opening cash, actual cash count, variance and shift report.
+5. Implement purchases/suppliers and stock transfers.
+6. Add recurring expenses, payroll, tasks and analytics.
+7. Add offline outbox/replay and realtime multi-device updates.
+8. Keep API disabled and app local-preview-only until live deployment and acceptance testing are separately approved.
+
+The application is still not a complete functional clone. Multi-line checkout is now implemented in the clean frontend, but visual/business parity with the full legacy Easy remains a multi-stage task. The backend tests use fake YDB executors; live YDB integration is still outstanding.
