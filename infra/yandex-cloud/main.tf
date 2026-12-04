@@ -58,7 +58,7 @@ resource "yandex_storage_bucket" "assets" {
 
   cors_rule {
     allowed_headers = ["*"]
-    allowed_methods = ["DELETE", "GET", "HEAD", "POST", "PUT"]
+    allowed_methods = ["GET", "HEAD", "POST", "PUT"]
     allowed_origins = [
       "https://titan1997kostik.github.io",
       "http://localhost:8000",
