@@ -33,6 +33,10 @@ test("applies shallow and slash-delimited multipath updates", () => {
 test("rejects reserved or malformed update paths", () => {
   assert.throws(() => rtdbJson.applyUpdate({}, { "__proto__/polluted": true }));
   assert.throws(() => rtdbJson.applyUpdate({}, { "bad//path": true }));
+  assert.throws(() => rtdbJson.applyUpdate(
+    { a: { b: 1 } },
+    { a: 2, "a/b": 3 }
+  ), /overlap/u);
 });
 
 test("creates lexically sortable event cursors", () => {
@@ -40,4 +44,18 @@ test("creates lexically sortable event cursors", () => {
   const second = rtdbJson.makeEventId();
   assert.match(first, /^\d{13}[a-f0-9]{16}$/u);
   assert.match(second, /^\d{13}[a-f0-9]{16}$/u);
+});
+
+test("prunes empty nested nodes after deleting their final child", () => {
+  const result = rtdbJson.writeAt(
+    { products: { p1: { meta: { category: "tea" } } } },
+    ["products", "p1", "meta", "category"],
+    null
+  );
+  assert.equal(result, null);
+});
+
+test("normalizes empty objects and arrays to Firebase null nodes", () => {
+  assert.equal(rtdbJson.writeAt({ child: 1 }, ["child"], {}), null);
+  assert.equal(rtdbJson.writeAt({ child: 1 }, ["child"], []), null);
 });
