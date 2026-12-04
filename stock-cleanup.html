@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EASY — очистка остатков архива</title>
+<style>
+:root{color-scheme:light;--bg:#f5f5f7;--fg:#202124;--muted:#62666d;--line:#e1e3e7;--primary:#5b4ce2;--green:#16834a;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;padding:22px;background:var(--bg);color:var(--fg);font:15px/1.5 Arial,sans-serif}
+main{max-width:850px;margin:auto}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 14px}
+h1{font-size:23px;margin:0 0 6px}h2{font-size:17px;margin:0 0 10px}.muted{color:var(--muted);font-size:13px}
+button{border:0;border-radius:9px;padding:12px 16px;background:var(--primary);color:#fff;font-weight:700;cursor:pointer;margin:12px 8px 0 0}button.secondary{background:#eef0f4;color:#25272a}button.danger{background:#b42318}button:disabled{opacity:.5;cursor:not-allowed}
+#status{white-space:pre-wrap;margin-top:12px;padding:12px;border-radius:9px;background:#f4f5f7;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.metric{background:#f7f7fa;border-radius:10px;padding:12px}.metric b{font-size:22px;display:block}.metric span{font-size:12px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted)}.ok{color:var(--green)}.err{color:var(--red)}.warning{border-left:4px solid #d69b24;padding-left:12px}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+</head>
+<body>
+<main>
+<section class="card">
+<h1>Очистка остатков старых карточек EASY</h1>
+<div class="muted">Одноразовая операция после переноса фотографий от 3 декабря 2026 года.</div>
+<p class="note">Открой страницу в том же браузере, где ты вошёл в EASY как администратор. Пароль не отображается.</p>
+<p id="session" class="note">Проверяем сессию…</p>
+<p class="note warning">Будут удалены только остатки карточек, которые перенос фотографий уже поместил в архив. Сами архивные карточки останутся для сопоставления истории.</p>
+<button id="preview" disabled>Проверить остатки</button>
+<div id="status" role="status">Пока проверка не выполнена, база не меняется.</div>
+</section>
+<section id="report" class="card" hidden>
+<h2>Результат проверки</h2>
+<div id="metrics" class="grid"></div>
+<p id="details" class="note"></p>
+<h2 style="margin-top:18px">Что останется нетронутым</h2>
+<p class="note">История продаж (sales_data), история складских движений (stock_movements_data), архив старых карточек (stock_products_photo_archive_data), все действующие карточки и их остатки. Страница не записывает и не удаляет данные в этих разделах.</p>
+<p class="note">Перед очисткой будет скачана резервная копия остатков и архивных карточек. Удаляются только записи остатков, привязанные к 926 карточкам фото-архива.</p>
+<button id="run" class="danger" disabled>Скачать копию и очистить старые остатки</button>
+<button id="reset" class="secondary">Проверить заново</button>
+</section>
+</main>
+<script>
+(function(){
+'use strict';
+var DB_URL='https://easy-f555c-default-rtdb.europe-west1.firebasedatabase.app';
+var CONFIG={apiKey:'AIzaSyDjoFHy9N7wRuNu6Hc6FoYGdaKoSkuGnP0',authDomain:'easy-f555c.firebaseapp.com',databaseURL:DB_URL,projectId:'easy-f555c',storageBucket:'easy-f555c.appspot.com',messagingSenderId:'366399249985',appId:'1:366399249985:web:376e70dabbb0ad49b3bc0'};
+var $=function(id){return document.getElementById(id);};
+var session=null,db=null,previewData=null,previewSignature='';
+var migrationPath='stock_photo_migrations/archive_2026_12_03';
+function status(message,isError){$('status').textContent=message;$('status').className=isError?'err':'';}
+function orgKey(org){return String(org||'mine').split('/').join('_').split('.').join('_').split('#').join('_').split('$').join('_').split('[').join('_').split(']').join('_');}
+function getSession(){try{var v=JSON.parse(localStorage.getItem('easyAppSync_session')||'null');return v&&v.username&&v.password&&v.id!=null?v:null;}catch(e){return null;}}
+function verifyAdmin(){
+ if(!session||session.role!=='admin')return Promise.reject(new Error('Нужен активный вход в EASY под учётной записью администратора.'));
+ return db.ref('users_data').once('value').then(function(snap){
+  var users=snap.val()||{},entry=Object.keys(users).map(function(k){return {key:k,user:users[k]};}).find(function(x){return x.user&&String(x.user.username||'')===String(session.username);});
+  if(!entry||String(entry.user.password||'')!==String(session.password)||entry.user.disabled===true||entry.user.active===false||entry.user.status==='disabled')throw new Error('Сессия не прошла проверку в Firebase. Войди в EASY заново.');
+  if(entry.user.role!=='admin')throw new Error('Для этой операции нужны права администратора.');
+  return {account:entry.user};
+ });
+}
+function metric(label,value){return '<div class="metric"><b>'+String(value)+'</b><span>'+label+'</span></div>';}
+function build(auth,products,archive,balances,migration,done){
+ if(!migration||!migration.completedAt)throw new Error('Не найдена отметка об успешном переносе фотографий.');
+ var org=String(auth.account.org||'mine'),ids=Object.keys(archive||{}).filter(function(id){
+  var p=archive[id];return p&&String(p.org||'mine')===org&&p.photoCleanup&&p.photoCleanup.archivedAt&&String(p.photoCleanup.reason||'').indexOf('Нет доступной фотографии')!==-1;
+ });
+ if(!ids.length)throw new Error('Для организации '+org+' не найдены карточки, архивированные переносом фотографий.');
+ if(Number(migration.archivedCards)!==ids.length)throw new Error('Количество архивных карточек не совпало с записью миграции: найдено '+ids.length+', ожидалось '+migration.archivedCards+'.');
+ if(done&&done.completedAt)throw new Error('Очистка для этой организации уже отмечена как выполненная. Повторный запуск заблокирован.');
+ var conflicts=ids.filter(function(id){return !!(products&&products[id]);});
+ if(conflicts.length)throw new Error('В действующем каталоге снова найдены '+conflicts.length+' карточек из архива. Очистка остановлена для защиты данных.');
+ var set=Object.create(null);ids.forEach(function(id){set[id]=true;});
+ var rows=[],units=0,positive=0,activeUnits=0,activeCount=0,active=Object.create(null),byStore={};
+ Object.keys(products||{}).forEach(function(id){var p=products[id];if(p&&String(p.org||'mine')===org&&p.status==='active'&&!p.mergedInto){active[id]=true;activeCount++;}});
+ Object.keys(balances||{}).forEach(function(store){Object.keys(balances[store]||{}).forEach(function(pid){
+  var b=balances[store][pid]||{},q=Number(b.quantity||0);
+  if(set[pid]){rows.push({store:String(store),pid:String(pid),q:q,b:b});units+=q;if(q>0)positive++;byStore[store]=(byStore[store]||0)+q;}
+  else if(active[pid])activeUnits+=q;
+ });});
+ rows.sort(function(a,b){return a.store.localeCompare(b.store)||a.pid.localeCompare(b.pid);});
+ return {org:org,ids:ids.sort(),records:ids.map(function(id){return archive[id];}),rows:rows,units:units,positive:positive,activeUnits:activeUnits,activeCount:activeCount,byStore:byStore,balances:balances||{}};
+}
+function signature(data){return JSON.stringify(data.rows.map(function(x){return [x.store,x.pid,x.q,x.b];}));}
+function show(data){
+ $('report').hidden=false;
+ $('metrics').innerHTML=[metric('Карточек в архиве',data.ids.length),metric('Записей остатков',data.rows.length),metric('Записей с ненулевым остатком',data.positive),metric('Старых единиц к исключению',data.units),metric('Остаток действующих товаров',data.activeUnits),metric('Действующих карточек',data.activeCount)].join('');
+ var rows=Object.keys(data.byStore).sort().map(function(k){return k+': '+data.byStore[k]+' ед.';});
+ $('details').textContent='Организация: '+data.org+'. Остатки к удалению по местам хранения: '+(rows.join('; ')||'нет')+'. Архив карточек сохраняется. База пока не менялась.';
+}
+function scan(){
+ $('preview').disabled=true;$('run').disabled=true;previewData=null;previewSignature='';
+ status('Проверяем администратора и загружаем данные Firebase…');
+ verifyAdmin().then(function(auth){
+  var org=String(auth.account.org||'mine'),donePath='stock_cleanup_migrations/photo_archive_2026_12_03_'+orgKey(org);
+  return Promise.all([db.ref('stock_products_data').once('value'),db.ref('stock_products_photo_archive_data').once('value'),db.ref('stock_balances_data').once('value'),db.ref(migrationPath).once('value'),db.ref(donePath).once('value')]).then(function(r){
+   var data=build(auth,r[0].val()||{},r[1].val()||{},r[2].val()||{},r[3].val()||{},r[4].val()||null);
+   previewData=data;previewSignature=signature(data);show(data);
+   status('Проверка завершена. Найдено '+data.rows.length+' записей остатков на '+data.units+' единиц. Резервная копия будет скачана перед очисткой. База пока не менялась.');
+   $('run').disabled=!data.rows.length;
+  });
+ }).catch(function(e){status('Проверка остановлена: '+String(e&&e.message||e),true);}).finally(function(){$('preview').disabled=!(session&&session.role==='admin');});
+}
+function backup(data){
+ var snapshot={createdAt:new Date().toISOString(),organization:data.org,description:'Резервная копия перед очисткой остатков архивных карточек EASY',archivedCardCount:data.ids.length,balanceRecordsToDelete:data.rows.length,quantityToRemove:data.units,archivedProductRecords:data.records,stock_balances_data:data.balances,untouchedPaths:['sales_data','stock_movements_data','stock_products_photo_archive_data']};
+ var blob=new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='EASY-before-stock-cleanup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},60000);
+}
+function run(){
+ if(!previewData||!previewData.rows.length)return;
+ var d=previewData;
+ if(!confirm('Будут очищены остатки '+d.ids.length+' архивных карточек.\nЗаписей остатков: '+d.rows.length+'.\nКоличество: '+d.units+' единиц.\n\nИстория продаж, история движений, архив карточек и действующие остатки останутся. Перед очисткой скачается резервная копия.\n\nПродолжить?'))return;
+ $('run').disabled=true;$('preview').disabled=true;status('Повторно сверяем базу перед изменением…');
+ verifyAdmin().then(function(auth){
+  var org=String(auth.account.org||'mine'),donePath='stock_cleanup_migrations/photo_archive_2026_12_03_'+orgKey(org);
+  return Promise.all([db.ref('stock_products_data').once('value'),db.ref('stock_products_photo_archive_data').once('value'),db.ref('stock_balances_data').once('value'),db.ref(migrationPath).once('value'),db.ref(donePath).once('value')]).then(function(r){
+   var fresh=build(auth,r[0].val()||{},r[1].val()||{},r[2].val()||{},r[3].val()||{},r[4].val()||null);
+   if(signature(fresh)!==previewSignature)throw new Error('Остатки изменились после проверки. Ничего не удалено. Нажми «Проверить заново».');
+   backup(fresh);
+   var patch={},now=Date.now();
+   fresh.rows.forEach(function(x){patch['stock_balances_data/'+x.store+'/'+x.pid]=null;});
+   patch[donePath]={completedAt:now,completedById:String(session.id),completedByUsername:String(session.username),org:org,archivedCards:fresh.ids.length,deletedBalanceRecords:fresh.rows.length,removedQuantity:fresh.units,source:migrationPath};
+   status('Резервная копия скачана. Удаляем старые остатки. Историю продаж и движений не трогаем…');
+   return db.ref().update(patch).then(function(){return Promise.all([db.ref('stock_balances_data').once('value'),db.ref(donePath).once('value')]);}).then(function(checks){
+    var after=checks[0].val()||{},marker=checks[1].val()||{},remaining=0;
+    fresh.ids.forEach(function(pid){Object.keys(after).forEach(function(store){if(after[store]&&after[store][pid])remaining++;});});
+    if(!marker.completedAt||remaining)throw new Error('Firebase принял пакет, но проверка нашла оставшиеся записи: '+remaining+'. Не запускай очистку повторно; резервная копия скачана.');
+    status('Готово. Удалено записей остатков: '+fresh.rows.length+'. Из складских итогов исключено '+fresh.units+' старых единиц. Остатки действующих карточек сохранены. Архив карточек сохранён. История продаж и складских движений не менялась. Резервная копия скачана.');
+   });
+  });
+ }).catch(function(e){status('Очистка не завершена: '+String(e&&e.message||e)+'. Проверь статус перед повторным запуском.',true);$('run').disabled=!previewData||!previewData.rows.length;}).finally(function(){$('preview').disabled=!(session&&session.role==='admin');});
+}
+function init(){
+ session=getSession();
+ $('session').textContent=session&&session.role==='admin'?'Сессия администратора найдена: '+session.username+'. Пароль не отображается.':'Не найдена действующая сессия администратора. Сначала войди в EASY в этом браузере, затем вернись на эту страницу.';
+ $('session').className=session&&session.role==='admin'?'ok':'err';
+ if(!firebase.apps.length)firebase.initializeApp(CONFIG);
+ db=firebase.database();db.goOnline();
+ $('preview').disabled=!(session&&session.role==='admin');
+ $('preview').addEventListener('click',scan);$('run').addEventListener('click',run);$('reset').addEventListener('click',scan);
+}
+init();
+})();
+</script>
+</body>
+</html>
