@@ -39,11 +39,12 @@ test("rejects reserved or malformed update paths", () => {
   ), /overlap/u);
 });
 
-test("creates lexically sortable event cursors", () => {
-  const first = rtdbJson.makeEventId();
-  const second = rtdbJson.makeEventId();
-  assert.match(first, /^\d{13}[a-f0-9]{16}$/u);
-  assert.match(second, /^\d{13}[a-f0-9]{16}$/u);
+test("formats monotonic numeric event cursors that sort lexically", () => {
+  const first = rtdbJson.formatEventId(99);
+  const second = rtdbJson.formatEventId(100);
+  assert.match(first, /^\d{20}$/u);
+  assert.match(second, /^\d{20}$/u);
+  assert.ok(first < second);
 });
 
 test("prunes empty nested nodes after deleting their final child", () => {
