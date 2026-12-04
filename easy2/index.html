@@ -3,112 +3,132 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f7fb">
-  <meta name="description" content="Easy 2.0 — новое приложение управления магазином">
-  <title>Easy 2.0</title>
+  <meta name="theme-color" content="#d75d8a">
+  <meta name="description" content="Easy App Sync">
+  <title>Easy App Sync</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 <body>
   <main id="app" class="app-shell">
     <section id="auth-screen" class="auth-screen">
-      <div class="auth-art">
-        <div class="brand-lockup">
-          <span class="brand-mark">e</span>
-          <span>easy<span class="brand-version">2.0</span></span>
-        </div>
-        <div class="art-copy">
-          <p class="eyebrow">НОВОЕ ПОКОЛЕНИЕ EASY</p>
-          <h1>Управляйте бизнесом.<br><span>Спокойно и просто.</span></h1>
-          <p class="art-description">Продажи, товары, остатки и финансы — в одном понятном рабочем пространстве.</p>
-        </div>
-        <div class="art-orbit orbit-one"></div>
-        <div class="art-orbit orbit-two"></div>
-        <div class="art-card art-card-main">
-          <div class="art-card-head"><span class="tiny-dot"></span><span>Рабочий день</span><span class="art-card-date">Easy 2.0</span></div>
-          <div class="art-line wide"></div><div class="art-line medium"></div>
-          <div class="art-mini-row"><span class="art-mini"></span><span class="art-mini"></span><span class="art-mini"></span></div>
-        </div>
-        <div class="auth-art-footer">Чистый старт. Ваши данные — под вашим контролем.</div>
-      </div>
-      <div class="auth-side">
-        <div class="auth-card">
-          <div class="mobile-brand"><span class="brand-mark">e</span><span>easy<span class="brand-version">2.0</span></span></div>
-          <p class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</p>
-          <h2>С возвращением</h2>
-          <p class="auth-subtitle">Войдите в новое приложение Easy 2.0.</p>
+      <div class="login-container">
+        <h1>Easy App Sync</h1>
+        <div class="login-card">
+          <h2>Вход в систему</h2>
           <form id="login-form" autocomplete="on">
-            <label for="username">Логин</label>
-            <input id="username" name="username" type="text" autocomplete="username" placeholder="Введите логин" required>
-            <label for="password">Пароль</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Введите пароль" required>
-            <button id="login-button" class="primary-button" type="submit">Войти <span aria-hidden="true">→</span></button>
+            <div class="form-group">
+              <label for="username">Логин</label>
+              <input id="username" name="username" type="text" autocomplete="username" placeholder="Введите логин" required>
+            </div>
+            <div class="form-group">
+              <label for="password">Пароль</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Введите пароль" required>
+            </div>
+            <button id="login-button" class="btn" type="submit">Войти</button>
           </form>
           <p id="auth-status" class="status-message" role="status">Подключение к новой базе Yandex Cloud ещё не включено.</p>
-          <div class="auth-footnote"><span class="lock-icon">⌑</span> Доступ только для пользователей, созданных администратором.</div>
         </div>
-        <div class="side-footer"><span>Easy 2.0</span><span>Новая система · Yandex Cloud</span></div>
       </div>
     </section>
 
     <section id="workspace-screen" class="workspace-screen" hidden>
-      <aside class="sidebar">
-        <a class="brand-lockup sidebar-brand" href="#" aria-label="Easy 2.0">
-          <span class="brand-mark">e</span><span>easy<span class="brand-version">2.0</span></span>
-        </a>
-        <div class="workspace-switcher"><span class="workspace-avatar">E</span><span><b>Моё пространство</b><small>Новое приложение</small></span><span class="chevron">⌄</span></div>
-        <p class="nav-caption">РАБОЧИЕ РАЗДЕЛЫ</p>
-        <nav id="main-nav" class="main-nav" aria-label="Основная навигация">
-          <button class="nav-item active" data-page="overview"><span>⌂</span>Обзор</button>
-          <button class="nav-item" data-page="sales"><span>↗</span>Продажи</button>
-          <button class="nav-item" data-page="products"><span>▦</span>Товары</button>
-          <button class="nav-item" data-page="stock"><span>▤</span>Склад</button>
-          <button class="nav-item" data-page="finance"><span>₽</span>Финансы</button>
-          <button class="nav-item" data-page="cash"><span>▣</span>Касса</button>
-          <button class="nav-item" data-page="team"><span>♙</span>Сотрудники</button>
-          <button class="nav-item" data-page="settings"><span>⚙</span>Настройки</button>
-        </nav>
-        <div class="sidebar-bottom">
-          <div class="cloud-status"><span class="status-indicator"></span><span><b>Yandex Cloud</b><small id="cloud-status-text">Ожидает подключения</small></span></div>
-          <button id="logout-button" class="logout-button">Выйти из аккаунта</button>
+      <header id="main-app-header" class="legacy-header">
+        <h1>Easy App Sync</h1>
+        <div class="header-right">
+          <span id="syncIndicator" class="sync-indicator connecting">
+            <span class="sync-dot connecting"></span>
+            <span id="syncText">Интернет: проверка подключения...</span>
+          </span>
+          <span id="cloudSyncIndicator" class="sync-indicator connecting">
+            <span class="sync-dot connecting"></span>
+            <span id="cloud-status-text">Yandex Cloud: ожидает подключения</span>
+          </span>
+          <div id="orgSwitcherContainer" class="org-context">
+            <span class="org-context-label">Организация:</span>
+            <b id="org-name">Организация</b>
+          </div>
+          <label id="storeSwitcherContainer" class="store-switcher-container">
+            <span>Фильтр магазинов:</span>
+            <select id="store-switcher" aria-label="Фильтр магазинов"></select>
+          </label>
+          <div class="user-info">
+            <div class="name">
+              <span id="user-name"></span>
+              <span id="user-role" class="role-badge"></span>
+            </div>
+            <div class="store" id="userStore"></div>
+          </div>
+          <span id="headerAchievementMedals" class="header-achievement-medals" aria-label="Полученные медали" hidden></span>
+          <div class="user-avatar" id="user-avatar">E</div>
+          <button id="logout-button" class="btn btn-secondary" type="button">Выйти</button>
         </div>
-      </aside>
+      </header>
 
-      <div class="main-column">
-        <header class="topbar">
-          <div><span class="breadcrumb">Рабочее пространство</span><span class="breadcrumb-separator">/</span><b id="page-heading">Обзор</b></div>
-          <div class="topbar-user"><span class="user-avatar" id="user-avatar">E</span><span><b id="user-name">Администратор</b><small id="user-role">Администратор</small></span></div>
-        </header>
-        <main class="page-content">
-          <div class="page-welcome">
-            <div><p class="eyebrow">EASY 2.0 · НОВОЕ ПРОСТРАНСТВО</p><h1 id="welcome-heading">Добро пожаловать!</h1><p id="welcome-description">Начните с настройки своей организации и первого магазина.</p></div>
-            <div class="date-pill" id="current-date"></div>
+      <div id="workspaceShell" class="workspace-shell">
+        <aside class="side-nav">
+          <nav id="main-nav" class="main-nav" aria-label="Основная навигация"></nav>
+        </aside>
+        <main class="workspace-content">
+          <div class="page-heading">
+            <div>
+              <h2 id="page-heading">Обзор магазина</h2>
+              <p id="page-subheading">Easy App Sync · EASY outfit</p>
+            </div>
           </div>
 
-          <section id="overview-page" class="page-panel">
+          <section id="overview-page" class="workspace-page">
             <div class="setup-banner">
               <div class="setup-icon">✦</div>
-              <div><b>Начинаем с чистого листа</b><p>Это отдельная новая система. Здесь не будет старых записей и аккаунтов. Сама база YDB ещё не создана.</p></div>
+              <div>
+                <b>Начинаем с чистого листа</b>
+                <p>Это отдельная новая система. Здесь не будет старых записей и аккаунтов. Сама база YDB ещё не создана.</p>
+              </div>
               <span class="setup-step">ПЛАН ЗАПУСКА</span>
             </div>
-            <div class="section-heading"><div><h2>Настройка Easy 2.0</h2><p>Подготовим рабочее пространство к первому рабочему дню.</p></div></div>
-            <div class="setup-grid">
-              <article class="setup-card complete"><span class="setup-number">01</span><div><h3>Новая база данных</h3><p>Подготовлена отдельная схема для организаций, продаж, склада и финансов.</p></div><span class="setup-state muted">Схема готова</span></article>
-              <article class="setup-card"><span class="setup-number">02</span><div><h3>Организация и магазины</h3><p>Создайте организацию и добавьте первое место работы.</p></div><span class="setup-state muted">Следующий шаг</span></article>
-              <article class="setup-card"><span class="setup-number">03</span><div><h3>Товары и остатки</h3><p>Добавьте каталог и начальные остатки по магазинам.</p></div><span class="setup-state muted">Позже</span></article>
-              <article class="setup-card"><span class="setup-number">04</span><div><h3>Сотрудники и доступ</h3><p>Создайте учётные записи и назначьте роли.</p></div><span class="setup-state muted">Позже</span></article>
+            <div class="section-heading">
+              <div>
+                <h2>Настройка Easy 2.0</h2>
+                <p>Подготовим рабочее пространство к первому рабочему дню.</p>
+              </div>
             </div>
-            <div class="empty-info"><span class="empty-info-icon">i</span><span>Данные начнут появляться здесь после настройки магазина и добавления первых операций.</span></div>
+            <div class="setup-grid">
+              <article class="setup-card complete">
+                <span class="setup-number">01</span>
+                <div><h3>Новая база данных</h3><p>Подготовлена отдельная схема для организаций, продаж, склада и финансов.</p></div>
+                <span class="setup-state muted">Схема готова</span>
+              </article>
+              <article class="setup-card">
+                <span class="setup-number">02</span>
+                <div><h3>Организация и магазины</h3><p>Создайте организацию и добавьте первое место работы.</p></div>
+                <span class="setup-state muted">Следующий шаг</span>
+              </article>
+              <article class="setup-card">
+                <span class="setup-number">03</span>
+                <div><h3>Товары и остатки</h3><p>Добавьте каталог и начальные остатки по магазинам.</p></div>
+                <span class="setup-state muted">Позже</span>
+              </article>
+              <article class="setup-card">
+                <span class="setup-number">04</span>
+                <div><h3>Сотрудники и доступ</h3><p>Создайте учётные записи и назначьте роли.</p></div>
+                <span class="setup-state muted">Позже</span>
+              </article>
+            </div>
+            <div class="empty-info">
+              <span class="empty-info-icon">i</span>
+              <span>Данные начнут появляться здесь после настройки магазина и добавления первых операций.</span>
+            </div>
           </section>
 
-          <section id="placeholder-page" class="page-panel placeholder-panel" hidden>
+          <section id="placeholder-page" class="workspace-page placeholder-panel" hidden>
             <div class="placeholder-icon" id="placeholder-icon">▦</div>
             <h2 id="placeholder-title">Раздел готовится</h2>
-            <p id="placeholder-description">Сначала настроим организацию и магазин. Затем подключим этот раздел к новой базе.</p>
-            <span class="coming-soon">ЭТАП НАСТРОЙКИ</span>
+            <p id="placeholder-description">Раздел переносится из действующего Easy. Его рабочие действия будут подключены отдельным блоком.</p>
+            <span class="coming-soon">ЭТАП ПЕРЕНОСА</span>
           </section>
         </main>
       </div>
+      <nav id="mobile-nav" class="mobile-nav" aria-label="Мобильная навигация"></nav>
     </section>
   </main>
   <script src="./config.js"></script>
