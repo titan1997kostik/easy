@@ -337,9 +337,7 @@ function openWorkspace(user, workspace) {
     state.dashboardStoreFilter = user.storeId || "";
   } else {
     if (!validStores.includes(state.selectedStoreId)) state.selectedStoreId = validStores[0] || "";
-    if (validStores.length === 1 && state.dashboardStoreFilter === "all") {
-      state.dashboardStoreFilter = validStores[0];
-    } else if (state.dashboardStoreFilter !== "all" && !validStores.includes(state.dashboardStoreFilter)) {
+    if (state.dashboardStoreFilter !== "all" && !validStores.includes(state.dashboardStoreFilter)) {
       state.dashboardStoreFilter = "all";
     }
   }
@@ -728,7 +726,7 @@ function renderOverview() {
     filter.append(option);
   }
   filter.value = selectedStoreId || (isAdmin ? "all" : state.session?.storeId || "");
-  filter.disabled = !isAdmin || stores.length < 2;
+  filter.disabled = !isAdmin;
   filter.addEventListener("change", async () => {
     state.dashboardStoreFilter = isAdmin ? filter.value : state.session.storeId;
     if (isAdmin && filter.value !== "all") {
@@ -880,16 +878,6 @@ function renderOverview() {
   grid.append(expenseCard, salaryCard, calendarCard);
   overviewPage.append(grid);
 
-  if (isSeller) {
-    const breakButton = createElement("button", "action-button dashboard-break-button", "☕ Перерыв (10:00)");
-    breakButton.type = "button";
-    breakButton.disabled = true;
-    breakButton.title = "Управление перерывами ещё не перенесено в новую базу.";
-    const breakWrap = createElement("div", "dashboard-break-wrap");
-    breakWrap.append(breakButton);
-    overviewPage.append(breakWrap);
-  }
-
   if (isAdmin) {
     const setup = createElement("details", "dashboard-setup-details");
     setup.open = stores.length === 0;
@@ -928,9 +916,7 @@ function renderOverview() {
           body: { name: storeName.value.trim(), address: address.value.trim() }
         });
         state.workspace = await apiRequest("/api/v1/workspace");
-        state.dashboardStoreFilter = state.workspace?.stores?.length === 1
-          ? state.workspace.stores[0].id
-          : "all";
+        state.dashboardStoreFilter = "all";
         state.selectedStoreId = state.workspace?.stores?.[0]?.id || "";
         renderHeaderContext();
         await loadDashboardData();
