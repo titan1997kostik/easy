@@ -17,7 +17,7 @@ EASY stores product photos in Yandex Object Storage. Firebase Realtime Database 
 1. Browser compresses the image to JPEG (target 450 KB).
 2. Browser POSTs JSON to the Cloud Function.
 3. Function verifies the EASY user and organization against Firebase.
-4. Function gets its service-account IAM token from the function context.
+4. Function gets the service-account IAM token from `context.token.access_token` (the Yandex Cloud Functions context exposes the token object in this field).
 5. Function PUTs the image directly to Object Storage using the IAM-token S3 API.
 6. Function returns a stable public object URL; Firebase stores that URL in the product record.
 7. The Service Worker caches images from `*.storage.yandexcloud.net/stock-products/*`.
