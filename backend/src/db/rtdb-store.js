@@ -149,11 +149,43 @@ export class YdbRtdbStore {
     if (!isRecord(patch)) throw new TypeError("Firebase update value must be an object.");
     const { root, segments } = splitFirebasePath(inputPath);
     if (segments.length === 0) {
+      const grouped = new Map();
       for (const [child, value] of Object.entries(patch)) {
         const relativePath = normalizeFirebasePath(child);
         if (!relativePath) throw new TypeError("Update keys must not be empty.");
-        await this.set(`${root}/${relativePath}`, value);
+        const parts = relativePath.split("/");
+        const scopeKey = parts.shift();
+        if (!grouped.has(scopeKey)) grouped.set(scopeKey, []);
+        grouped.get(scopeKey).push({ path: parts, value });
       }
+
+      await this.#sql.begin(async (tx) => {
+        for (const [scopeKey, operations] of grouped) {
+          const row = await selectScope(tx, root, scopeKey);
+          let next = row ? parsePayload(row.payload) : {};
+          for (const operation of operations) {
+            next = writeAt(next, operation.path, operation.value);
+          }
+          const revision = row ? Number(row.revision) + 1 : 1;
+          if (next === null || next === undefined) {
+            await tx`DELETE FROM easy_entities
+              WHERE root = ${root} AND scope_key = ${scopeKey};`;
+          } else {
+            const json = serializePayload(next);
+            await tx`UPSERT INTO easy_entities
+              (root, scope_key, payload, revision, updated_at)
+              VALUES (${root}, ${scopeKey}, ${json}, ${revision},
+                CurrentUtcTimestamp());`;
+          }
+          await appendChange(tx, {
+            root,
+            scopeKey,
+            path: `${root}/${scopeKey}`,
+            type: "update",
+            revision
+          });
+        }
+      });
       return;
     }
     await this.#mutateScope(root, segments[0],
