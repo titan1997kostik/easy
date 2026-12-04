@@ -33,7 +33,7 @@ The new Terraform configuration passed GitHub Actions run **47299507168** (Terra
 
 ### Backend status — important distinction
 
-The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47299658292** passed JavaScript syntax and all 15 unit tests. Reuse generic helpers only after review.
+The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47299874347** passed JavaScript syntax and all 15 unit tests. Reuse generic helpers only after review.
 
 The authoritative YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; Firebase roots and observed method usage are in `docs/EASY2_FIREBASE_INVENTORY.md`. Do not keep the earlier PostgreSQL one-document-per-root design as the production YDB schema. Partition by root/entity key and implement atomic YDB commands for sales, stock, cash, returns, payroll and store shifts. Batch/cursor realtime events to avoid one paid Function invocation per Firebase listener.
 
@@ -174,7 +174,7 @@ This is a serious exposure regardless of the user's stated low priority on secur
 7. Run an authenticated terraform plan, show exact resource changes and itemized estimated costs, and obtain a separate approval before any resource creation.
 8. Only after data reconciliation and full visual/business/offline tests, consider switching web/Android clients.
 
-Latest Terraform CI run 47299507168 passed fmt/init/validate after removing the Yandex Object Storage bucket; the active Terraform now creates only YDB Serverless, runtime service account and YDB/logging IAM. Backend CI run 47299658292 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
+Latest Terraform CI run 47299507168 passed fmt/init/validate after removing the Yandex Object Storage bucket; the active Terraform now creates only YDB Serverless, runtime service account and YDB/logging IAM. Backend CI run 47299874347 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
 
 ## First message in a new chat
 
