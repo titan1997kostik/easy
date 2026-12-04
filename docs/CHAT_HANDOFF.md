@@ -15,6 +15,26 @@
 
 **Read this section first.** It supersedes earlier status notes further down this handoff. All changes remain on `easy-v2/yandex-cloud`; `main` remains unchanged at `0eb7932064cd8f105d5f43969d303ae050b04d01`.
 
+
+## CURRENT UI/UX BASELINE — FIRST INVENTORY PASS COMPLETE (2026-12-04)
+
+The legacy source inventory is documented in [docs/EASY2_LEGACY_UI_INVENTORY.md](EASY2_LEGACY_UI_INVENTORY.md). It covers the 16 menu entries built in main/index.html plus the dynamically injected 17th entry **«Склад»** from main/stock.js, global header/login, desktop and mobile layout, dashboard actions, sales/payment, history/returns, expenses/cash, analytics, tasks, achievements, breaks, audit, employees, stores, payroll/rates, purchase planning, cost attribution, organizations, stock catalog/movements/size approvals/offline queue and primary role gates.
+
+**This is a source-based structural baseline, not yet browser pixel-diff evidence.** Dynamic per-row actions, every validation/error state, full community/achievements subviews and the full operation-level permission matrix must be examined in the matching implementation block. Never infer or invent these details.
+
+Verified differences:
+- Legacy has 17 navigation sections; current clean UI exposes 8.
+- Legacy theme is pink (#d75d8a, #fff7fa) with Easy App Sync shell; clean UI is indigo/purple (#6759d5, #f6f7fb) with a two-column Easy 2.0 login.
+- Legacy uses a desktop side nav and fixed bottom mobile nav; clean UI has a different responsive navigation structure.
+- Clean page labels and groupings merge/rename legacy screens (e.g. «Продажи», «Финансы», «Касса») and introduce «Настройки», which is not a legacy menu entry.
+- Multiple legacy areas are absent or placeholders. API tests do not establish UI parity.
+
+### NEXT IMPLEMENTATION BLOCK — RESTORE THE SHARED LEGACY SHELL
+
+Start by rebuilding the shared interface shell to match legacy: login presentation, exact theme/design tokens, header/status/org controls, 17-item navigation in the original order/groups, desktop sidebar and fixed mobile bottom navigation, active state and legacy role visibility. Keep authentication/data calls on the clean API. Do not start cash collection work before this parity-first shell block. After the shell, implement individual legacy pages one block per request.
+
+Repository working branch remains easy-v2/yandex-cloud. Do not modify main, production Firebase, Android production URL, API feature flags or live Yandex resources. No deployment/cutover.
+
 ## CURRENT PRODUCT DECISION — COMPLETELY CLEAN START (2026-12-04)
 
 The user explicitly chose a **new application with a completely empty database**.
@@ -83,13 +103,11 @@ No cloud resources have been created. No authenticated Terraform plan or apply h
 
 Public clean API flag `EASY_CLEAN_API_ENABLED` remains false. Frontend config remains blank/off. There is no clean Object Storage photo/file API or frontend upload/download flow yet. Do not enable public API routes or change production routing until abuse protection, supported ingress rate limits, metering, live YDB integration tests and end-to-end authorization tests pass.
 
-## Immediate next task — legacy UI/UX inventory before more feature work
+## UI/UX inventory block — first pass complete
 
-Do not proceed directly to the previously suggested cash-collection feature. First build a complete baseline inventory from the current legacy `main/index.html` and related modules (`stock.js`, other loaded scripts and styles): all navigation sections, nested tabs, controls, buttons, forms, dialogs, tables, role visibility, validation/error/empty states, calculations and end-to-end workflows.
+The source-based structural inventory is now in `docs/EASY2_LEGACY_UI_INVENTORY.md`. It identifies 17 legacy navigation sections (16 from `main/index.html` plus the dynamic `Склад` page injected by `main/stock.js`), legacy design tokens/layout, header/login, responsive nav, dashboard actions, principal page workflows, stock/offline capabilities and role restrictions. This is a baseline v1; exact dynamic row actions and every edge/error state are verified within each page implementation block.
 
-Compare that inventory against `easy2/` and record each item as identical, partially migrated, missing or different. Capture the legacy design tokens/layout and responsive behavior for desktop and mobile. Treat the existing legacy app as the source of truth; do not invent replacement UX. After the inventory, implement one parity block per request and add visual/browser regression checks alongside API tests.
-
-The current Easy 2.0 shell is explicitly **not a pixel/behavioral copy yet**: it has a different purple visual language/layout/navigation and still contains placeholders for incomplete areas. Do not claim otherwise. API test success is not a substitute for UI/UX parity evidence.
+**Next implementation task:** rebuild the shared Easy shell and navigation to the legacy design while retaining clean API/Yandex data calls. Restore the original login treatment, colors, header, desktop side nav, mobile fixed bottom nav, 17 menu entries/order/groups, active states and role visibility. The clean shell is currently a different purple design and is not parity. Do this before cash collection or other new functionality.
 
 ## Remaining engineering work
 
