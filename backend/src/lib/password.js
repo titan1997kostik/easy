@@ -30,9 +30,9 @@ export function normalizeUsername(value) {
   return username;
 }
 
-export async function hashPassword(password) {
-  if (typeof password !== "string" || password.length < 8 || password.length > MAX_PASSWORD_LENGTH) {
-    throw new RangeError("Password must contain between 8 and 1024 characters.");
+async function hashPasswordWithMinimum(password, minimumLength) {
+  if (typeof password !== "string" || password.length < minimumLength || password.length > MAX_PASSWORD_LENGTH) {
+    throw new RangeError(`Password must contain between ${minimumLength} and 1024 characters.`);
   }
 
   const salt = randomBytes(32);
@@ -52,6 +52,16 @@ export async function hashPassword(password) {
     salt.toString("base64url"),
     derived.toString("base64url")
   ].join("$");
+}
+
+export async function hashPassword(password) {
+  return hashPasswordWithMinimum(password, 8);
+}
+
+// Migration-only helper for legacy Easy accounts whose historic policy allowed
+// four-character passwords. New account creation must continue to use hashPassword().
+export async function hashLegacyPassword(password) {
+  return hashPasswordWithMinimum(password, 4);
 }
 
 export async function verifyPassword(password, encodedHash) {
