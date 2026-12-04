@@ -516,3 +516,96 @@ The current photo Worker checks raw Easy username/password through Firebase. Bef
 The user corrected the prior R2 suggestion: **do not use R2 at all as the target.** Yandex Cloud is the single provider for all persistent app data/files: YDB Serverless for transactional records and Yandex Object Storage STANDARD for photos/attachments/exports. Legacy R2 code is only a source archive to migrate from, then retire. The active Terraform now includes both YDB and a private Yandex Object Storage bucket with 1 GiB max size and scoped runtime permissions; R2 is not a target service.
 
 Latest bucket-enabled Terraform CI runs **47300957732** and **47300950263** both passed all steps: checkout, Terraform setup, fmt-check, init -backend=false and validate. The backend code remains a provisional PostgreSQL prototype and needs conversion to YDB SDK/YQL. No real plan/apply has run; no resources exist in Yandex Cloud. `main` remains unchanged.
+
+
+---
+
+# Current verified handoff — 2026-12-04 (supersedes older status notes below)
+
+## Repository state
+- Repository: https://github.com/titan1997kostik/easy
+- Active development branch: `easy-v2/yandex-cloud`
+- Branch HEAD at this audit: `6b29e68563bef2d9686468806936134701df4374`
+- Production/main HEAD: `0eb7932064cd8f105d5f43969d303ae050b04d01`
+- Compare result: `easy-v2/yandex-cloud` is 404 commits ahead of `main`, 0 behind.
+- Do all ongoing Easy 2.0 work on `easy-v2/yandex-cloud`. Do not merge to main or change the live Android URL without explicit approval and successful acceptance testing.
+- Chat continuity files are `docs/CHAT_HANDOFF.md` (authoritative current handoff; append new verified state) and `docs/CHAT_LOG.md` (chronological log; append each work session). Keep both updated after meaningful work.
+
+## Active architecture: important correction to older notes
+The active Function entry point is `backend/index.js` → `backend/src/clean/handler.js`. This is the clean Easy 2.0 backend, not the old PostgreSQL prototype/legacy Firebase-compatible handler.
+- Backend package has YDB SDK dependencies (`@ydbjs/auth`, `@ydbjs/core`, `@ydbjs/query`) and AWS S3 signing libraries for Yandex Object Storage's S3-compatible interface.
+- Clean schema is in `backend/src/clean/schema.js`, currently version `001`, and creates domain tables prefixed `app_*`.
+- Use `npm run db:clean-schema` for the clean app schema and `npm run db:bootstrap-clean-admin` for the clean initial administrator. Do not confuse these with the older compatibility/prototype scripts `db:schema` and `db:bootstrap-admin`.
+- Legacy/compatibility files remain in `backend/src/db` and historical documentation. The clean application does not currently use the legacy generic RTDB compatibility adapter as its active Function entry point.
+- Frontend lives separately in `easy2/`; the root `index.html` remains the legacy app.
+
+## Verified implementation at HEAD
+### Frontend (`easy2/`)
+- Separate responsive clean app shell, login, mobile navigation and static-only service worker.
+- Auth/session requests use the clean API. Access/refresh tokens are held in page memory, not localStorage or service-worker cache; refresh is attempted after 401.
+- Organization/store overview and admin store creation.
+- Product catalogue list/create and unique SKU handling.
+- Staff list/create with seller-to-store assignment and guarded admin provisioning.
+- Stock view and admin quantity adjustment.
+- Initial sales screen: single-product checkout and recent sales list.
+- Initial finance screen: cash ledger summary and one-off expense form.
+- Product photo upload UI, private signed download rendering and photo replacement controls are now connected.
+- `easy2/config.js` deliberately keeps `apiBaseUrl: ""` and `apiEnabled: false`; the login/API remain disabled until a real protected HTTPS endpoint is deployed.
+
+### Backend / YDB
+Active route families in `backend/src/clean/handler.js`:
+- Authentication: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
+- Workspace and administration: `GET /api/v1/workspace`, `POST /api/v1/stores`, `GET|POST /api/v1/products`, `GET|POST /api/v1/users`.
+- Inventory: `GET /api/v1/stock`, `POST /api/v1/stock/movements`.
+- Sales: `GET|POST /api/v1/sales`.
+- Finance: `GET /api/v1/finance`, `POST /api/v1/expenses`.
+- Private product photos: `POST /api/v1/files/upload-policy`, `POST /api/v1/files/download-urls`, `POST /api/v1/products/photo`.
+
+Implemented backend rules include DB-backed auth/session state, server-derived org/store permissions, seller store scoping, integer kopecks, SKU uniqueness, audit records, UUID idempotency for stock/sales/expenses, no-negative-stock validation, and transactional checkout/expense writes. Checkout currently handles one product line from the frontend; the database schema contains additional domain tables that do not mean their corresponding business workflows are implemented.
+
+### Private Yandex Object Storage photo flow
+- The Terraform target defines a private Object Storage bucket, not a public bucket.
+- Upload/download signing uses Yandex IAM ephemeral access keys for a dedicated storage-signer service account; signer permissions are constrained to the bucket and exact object/action policy.
+- Photo keys are organization/product scoped; backend verifies uploaded objects and rejects unsupported MIME/oversized objects before linking.
+- Latest code includes the clean photo endpoints and UI. This supersedes earlier notes in this file and in `docs/EASY2_CLEAN_START.md` that said clean photo endpoints/UI were still absent.
+- The latest photo changes have failing unit tests; do not treat photo upload as CI-verified until the blocker below is fixed and CI rerun passes.
+
+## Current CI status at HEAD
+Backend workflow run [47318278550](https://github.com/titan1997kostik/easy/actions/runs/47318278550), commit `6b29e68563bef2d9686468806936134701df4374`:
+- JavaScript syntax checks passed.
+- Unit tests: 105 total, 102 passed, 3 failed.
+- Failure 1, test `download URL creation validates every key against org and existing product`: expected `CleanFilesError`, received `FileScopeError` for a photo key outside the authorized org.
+- Failure 2, test `photo linking verifies the uploaded object and updates only the matching product`: test fake DB throws `Assignment to constant variable` at `backend/test/clean-files.test.js:72`.
+- Failure 3, test `rejects linking a photo key from another org or product`: expected `CleanFilesError`, received `FileScopeError`.
+- Likely repair points: normalize/catch `FileScopeError` from `validateStockPhotoKey` inside `backend/src/clean/files.js` so the clean service has a consistent public error type; fix the fake transaction state handling in `backend/test/clean-files.test.js` (the mock tries to reassign a constant). Re-run `npm run check`, `npm test`, then confirm GitHub Actions passes.
+- Previous backend run [47317181845](https://github.com/titan1997kostik/easy/actions/runs/47317181845) passed 97 tests before the latest photo-flow changes. That result does not override the newer failing run.
+- Terraform validate workflows and configuration exist under `.github/workflows/terraform-validate.yml` and `infra/yandex-cloud/`; earlier CI runs recorded in this log passed fmt/init/validate. A Terraform validation pass is not a live deployment or plan.
+
+## Not yet implemented / not production-ready
+- Full parity with old Easy UI, screens, roles, calculations and business workflows. Current Easy 2.0 is a clean initial subset, not yet indistinguishable from the old app.
+- Multi-line cart, discounts/promotions, full returns/refunds.
+- Stock transfers, purchasing, suppliers and supplier balances.
+- Shift open/close, opening cash, cash count/reconciliation and cashier close reports.
+- Payroll, recurring expense workflows, tasks, analytics and exports.
+- Full edit/disable/delete management flows.
+- Durable offline outbox, conflict/retry replay and realtime listener/event delivery across devices.
+- Live YDB integration tests, concurrency/load tests and measured request/RU/storage consumption.
+- Cloud Function/API Gateway deployment, ingress abuse protection/rate controls, monitoring and cost metering.
+- End-to-end browser/mobile/Android WebView, multi-user/multi-store and offline acceptance tests.
+
+## Cloud state and release gates
+According to the latest checked-in deployment notes, no YDB database/bucket has been provisioned in the target folder; the clean schema has not been applied live; no new clean super-admin has been provisioned; API flags remain disabled; `easy2/config.js` API URL is blank; no authenticated Terraform plan/apply or production cutover has been performed. This is repository/documentation state, not an independent read of the Yandex Cloud billing console.
+- Terraform target: YDB Serverless (on-demand, 1 GiB storage ceiling), private Yandex Object Storage bucket (1 GiB cap), runtime SA, isolated storage-signer SA and narrow IAM bindings.
+- Budget target remains <=500 RUB/month; free quotas are shared at billing-account level and are not a hard spend cap.
+- Do not run `terraform apply`, apply a live schema, create the initial admin, enable public API flags, switch GitHub Pages, or change the Android trusted URL without a fresh plan/cost review and explicit approval.
+- No Firebase users or business data are to be imported: user decision is a new empty system. Old Easy/Firebase/R2 data remains untouched; fresh import/migration is not part of the clean-start decision unless separately requested.
+- Android `app/` remains the old WebView wrapper with its existing trusted origin/app URL. Do not switch it before parity/acceptance tests.
+
+## Security warning carried forward
+The repository is public and contains a legacy Firebase RTDB export with employee/admin-related records; historic source also included hard-coded administrator credentials. Do not repeat, export, or commit secret/credential values. Make the repository private and rotate credentials that may have been exposed. Do not copy old passwords/accounts to the new app.
+
+## Next concrete task for the next chat
+1. Fix the three failures in `backend/test/clean-files.test.js` / `backend/src/clean/files.js` without weakening org/product authorization.
+2. Verify backend checks and the newest GitHub Actions run is green.
+3. Refresh this handoff and chat log with the new SHA and CI result.
+4. After green CI, continue on the missing Easy workflows starting from a documented feature inventory of the original app. Keep old `main` and production unchanged.
