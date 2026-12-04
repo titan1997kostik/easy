@@ -243,3 +243,21 @@ textarea.form-input{resize:vertical}
   .sale-line-controls{justify-content:space-between}
   .sale-line-controls .form-input{width:92px}
 }
+
+
+.sale-split-payments{
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;padding:14px;border:1px solid #e9e5fa;border-radius:11px;background:#faf9ff
+}
+.sale-split-payments[hidden]{display:none}
+.sale-split-payments h3{
+  grid-column:1/-1;margin:0;color:#4d477d;font-size:12px;font-weight:800
+}
+.sale-split-summary{
+  grid-column:1/-1;margin:0;color:#777b90;font-size:10px;line-height:1.5
+}
+.sale-split-summary.error{color:#b24752}
+.sale-split-summary.success{color:#287b54}
+@media(max-width:680px){
+  .sale-split-payments{grid-template-columns:1fr;padding:12px}
+}
