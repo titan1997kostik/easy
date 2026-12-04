@@ -143,6 +143,67 @@ const statements = [
     created_at Timestamp NOT NULL,
     PRIMARY KEY (org_id, store_id, entry_id)
   );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS app_returns (
+    org_id Utf8 NOT NULL,
+    store_id Utf8 NOT NULL,
+    return_id Utf8 NOT NULL,
+    sale_id Utf8 NOT NULL,
+    operator_user_id Utf8 NOT NULL,
+    status Utf8 NOT NULL,
+    amount_kopecks Int64 NOT NULL,
+    reason Utf8 NOT NULL,
+    created_at Timestamp NOT NULL,
+    updated_at Timestamp NOT NULL,
+    PRIMARY KEY (org_id, store_id, return_id)
+  );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS app_return_items (
+    org_id Utf8 NOT NULL,
+    store_id Utf8 NOT NULL,
+    return_id Utf8 NOT NULL,
+    line_id Utf8 NOT NULL,
+    product_id Utf8 NOT NULL,
+    product_name_snapshot Utf8 NOT NULL,
+    quantity Int64 NOT NULL,
+    unit_price_kopecks Int64 NOT NULL,
+    line_total_kopecks Int64 NOT NULL,
+    PRIMARY KEY (org_id, store_id, return_id, line_id)
+  );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS app_shifts (
+    org_id Utf8 NOT NULL,
+    store_id Utf8 NOT NULL,
+    shift_id Utf8 NOT NULL,
+    user_id Utf8 NOT NULL,
+    status Utf8 NOT NULL,
+    opening_cash_kopecks Int64 NOT NULL,
+    closing_cash_kopecks Int64 NOT NULL,
+    opened_at Timestamp NOT NULL,
+    closed_at Timestamp,
+    note Utf8 NOT NULL,
+    PRIMARY KEY (org_id, store_id, shift_id)
+  );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS app_recurring_expenses (
+    org_id Utf8 NOT NULL,
+    store_id Utf8 NOT NULL,
+    recurring_id Utf8 NOT NULL,
+    category Utf8 NOT NULL,
+    amount_kopecks Int64 NOT NULL,
+    currency Utf8 NOT NULL,
+    schedule_day Uint8 NOT NULL,
+    is_active Bool NOT NULL,
+    next_due_at Timestamp,
+    note Utf8 NOT NULL,
+    created_by Utf8 NOT NULL,
+    created_at Timestamp NOT NULL,
+    updated_at Timestamp NOT NULL,
+    PRIMARY KEY (org_id, store_id, recurring_id)
+  );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS app_settings (
+    org_id Utf8 NOT NULL,
+    setting_key Utf8 NOT NULL,
+    setting_json Utf8 NOT NULL,
+    updated_at Timestamp NOT NULL,
+    PRIMARY KEY (org_id, setting_key)
+  );`,
   (sql) => sql`CREATE TABLE IF NOT EXISTS app_idempotency (
     user_id Utf8 NOT NULL,
     idempotency_key Utf8 NOT NULL,
