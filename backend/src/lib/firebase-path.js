@@ -15,7 +15,7 @@ export function normalizeFirebasePath(input) {
 
   const segments = normalized.split("/");
   for (const segment of segments) {
-    if (!segment || FORBIDDEN_KEY_CHARS.test(segment)) {
+    if (!segment || segment === "." || segment === ".." || FORBIDDEN_KEY_CHARS.test(segment)) {
       throw new TypeError("Firebase path contains an invalid key segment.");
     }
     if (segment === "__proto__" || segment === "prototype" || segment === "constructor") {
