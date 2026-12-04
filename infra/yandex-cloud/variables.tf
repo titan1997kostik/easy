@@ -11,20 +11,31 @@ variable "folder_id" {
 }
 
 variable "primary_zone" {
-  description = "Availability zone for the first PostgreSQL host."
+  description = "Availability zone for the first PostgreSQL host; confirmed selectable in the target folder."
   type        = string
   default     = "ru-central1-a"
 
   validation {
-    condition     = contains(["ru-central1-a", "ru-central1-b", "ru-central1-d"], var.primary_zone)
-    error_message = "primary_zone must be one of the supported ru-central1 zones."
+    condition     = contains(["ru-central1-a", "ru-central1-d", "ru-central1-e", "ru-central1-f"], var.primary_zone)
+    error_message = "primary_zone must be a currently selectable ru-central1 zone: a, d, e, or f."
+  }
+}
+
+variable "secondary_zone" {
+  description = "Availability zone for the second PostgreSQL host; must differ from primary_zone."
+  type        = string
+  default     = "ru-central1-d"
+
+  validation {
+    condition     = contains(["ru-central1-a", "ru-central1-d", "ru-central1-e", "ru-central1-f"], var.secondary_zone) && var.secondary_zone != var.primary_zone
+    error_message = "secondary_zone must be a currently selectable ru-central1 zone and differ from primary_zone."
   }
 }
 
 variable "postgres_preset" {
-  description = "Managed PostgreSQL compute preset. s2.micro is a conservative bootstrap size."
+  description = "Smallest Standard PostgreSQL preset observed as selectable in the target folder: 2 vCPU and 8 GB RAM."
   type        = string
-  default     = "s2.micro"
+  default     = "s3-c2-m8"
 }
 
 variable "postgres_disk_size_gb" {
