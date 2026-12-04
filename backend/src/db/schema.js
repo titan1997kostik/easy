@@ -1,5 +1,5 @@
 const statements = [
-  `CREATE TABLE IF NOT EXISTS easy_entities (
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_entities (
     root Utf8 NOT NULL,
     scope_key Utf8 NOT NULL,
     payload Utf8 NOT NULL,
@@ -11,8 +11,7 @@ const statements = [
     AUTO_PARTITIONING_BY_SIZE = ENABLED,
     AUTO_PARTITIONING_PARTITION_SIZE_MB = 256
   );`,
-
-  `CREATE TABLE IF NOT EXISTS easy_change_events (
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_change_events (
     root Utf8 NOT NULL,
     scope_key Utf8 NOT NULL,
     event_id Utf8 NOT NULL,
@@ -22,8 +21,7 @@ const statements = [
     created_at Timestamp NOT NULL,
     PRIMARY KEY (root, scope_key, event_id)
   );`,
-
-  `CREATE TABLE IF NOT EXISTS easy_auth_users (
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_auth_users (
     username Utf8 NOT NULL,
     user_id Utf8 NOT NULL,
     password_hash Utf8 NOT NULL,
@@ -34,8 +32,7 @@ const statements = [
     updated_at Timestamp NOT NULL,
     PRIMARY KEY (username)
   );`,
-
-  `CREATE TABLE IF NOT EXISTS easy_auth_sessions (
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_auth_sessions (
     session_id Utf8 NOT NULL,
     user_id Utf8 NOT NULL,
     refresh_hash Utf8 NOT NULL,
@@ -44,8 +41,7 @@ const statements = [
     created_at Timestamp NOT NULL,
     PRIMARY KEY (session_id)
   );`,
-
-  `CREATE TABLE IF NOT EXISTS easy_idempotency (
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_idempotency (
     user_id Utf8 NOT NULL,
     idempotency_key Utf8 NOT NULL,
     request_hash Utf8 NOT NULL,
@@ -53,8 +49,7 @@ const statements = [
     created_at Timestamp NOT NULL,
     PRIMARY KEY (user_id, idempotency_key)
   );`,
-
-  `CREATE TABLE IF NOT EXISTS easy_schema_migrations (
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_schema_migrations (
     version Utf8 NOT NULL,
     checksum Utf8 NOT NULL,
     applied_at Timestamp NOT NULL,
@@ -63,9 +58,7 @@ const statements = [
 ];
 
 export async function ensureYdbSchema(sql) {
-  for (const statement of statements) {
-    await sql`${statement}`;
-  }
+  for (const execute of statements) await execute(sql);
 }
 
 export const YDB_SCHEMA_VERSION = "001";
