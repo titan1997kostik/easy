@@ -49,6 +49,9 @@ async function readResponse(response) {
 }
 
 function messageForStatus(status, payload) {
+  if (payload?.error === "active_shift_exists") {
+    return "В этом магазине уже открыта смена другого сотрудника. Обратитесь к администратору.";
+  }
   const messages = {
     400: "Проверьте введённые данные.",
     401: "Сессия завершена. Войдите ещё раз.",
