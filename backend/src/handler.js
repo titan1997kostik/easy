@@ -7,6 +7,7 @@ import {
   resolvePhotoOrgScope
 } from "./storage/file-scope.js";
 import {
+  createStockPhotoDeleteUrl,
   createStockPhotoDownloadUrls,
   createStockPhotoUploadPost
 } from "./storage/presigned-urls.js";
@@ -173,7 +174,7 @@ export async function handleRequest(event = {}, context = {}) {
       return response(503, { error: "file_api_not_enabled" }, cors.headers);
     }
     if (method !== "POST" ||
-        !["/v1/files/upload-policy", "/v1/files/download-urls"].includes(path)) {
+        !["/v1/files/upload-policy", "/v1/files/download-urls", "/v1/files/delete-url"].includes(path)) {
       return response(404, { error: "not_found" }, cors.headers);
     }
 
@@ -215,6 +216,21 @@ export async function handleRequest(event = {}, context = {}) {
           expiresIn: post.expiresIn,
           credentialExpiresAt: post.credentialExpiresAt
         }, cors.headers);
+      }
+
+      if (path === "/v1/files/delete-url") {
+        if (typeof body.key !== "string") {
+          return response(400, { error: "photo_key_required" }, cors.headers);
+        }
+        await assertPhotoKeyProductScope(store, body.key, orgId);
+        const deletion = await createStockPhotoDeleteUrl({
+          iamToken,
+          signerServiceAccountId,
+          bucket,
+          orgId,
+          key: body.key
+        });
+        return response(200, deletion, cors.headers);
       }
 
       if (!Array.isArray(body.keys) || body.keys.length < 1 || body.keys.length > 5 ||
