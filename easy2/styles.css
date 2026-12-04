@@ -191,3 +191,21 @@ textarea.form-input{resize:vertical}
   .finance-summary{padding:18px}
   .expense-record{grid-template-columns:minmax(0,1fr) auto}
 }
+
+.product-record{
+  grid-template-columns:64px minmax(0,1fr);
+  align-items:center;
+}
+.product-photo{
+  width:64px;height:64px;object-fit:cover;border-radius:10px;
+  background:#f4f1f5;border:1px solid var(--line);
+}
+.product-copy{min-width:0;display:grid;gap:4px}
+.product-photo-controls{
+  grid-column:1/-1;display:grid;grid-template-columns:1fr;
+  gap:6px;padding-top:10px;border-top:1px solid var(--line)
+}
+.product-photo-input{
+  max-width:100%;color:var(--muted);font-size:10px;
+}
+.product-photo-controls .inline-status{min-height:0}
