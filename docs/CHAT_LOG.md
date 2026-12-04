@@ -166,3 +166,23 @@ Backend подмодуль пока остаётся PostgreSQL prototype (pg po
 После исправления описаний ожидаемых ресурсов в deploy.ps1/deploy.sh оба последних Terraform CI запуска завершились успешно: 47300199288 и 47300194069. На финальном run 47300199288 все шаги setup, checkout, Terraform setup, fmt-check, init -backend=false и validate завершились success. Backend CI 47299874347 также прошёл syntax and tests.
 
 Активная Terraform-конфигурация создаёт только четыре ресурса: YDB Serverless database, runtime service account, YDB database IAM member и folder logging writer. В ней нет PostgreSQL, Yandex Object Storage, VPC, NAT, Container Registry или Cloud Functions/API Gateway (их добавят после готовности YDB backend). Скрипты только plan, не вызывают apply. Реальный plan/apply не выполнялись, в Yandex Cloud ничего не создавалось. main не изменён.
+
+
+## 2026-12-04 — окончательное уточнение пользователя: только Yandex Cloud для хранения
+
+Пользователь явно исправил предыдущее ошибочное предложение сохранить Cloudflare R2: Easy 2.0 должен использовать **Yandex Cloud как единый облачный провайдер хранения**. R2 не нужен и не входит в целевую архитектуру. Предыдущие заметки про сохранение R2 считать устаревшими.
+
+Единая инфраструктура:
+- YDB Serverless — структурированные/транзакционные данные.
+- Yandex Object Storage STANDARD — все фото, вложения, архивы и файлы.
+- Cloud Functions Node.js 22 + API Gateway — backend и API.
+- GitHub Pages — текущий frontend до переключения.
+- Один runtime service account с правами на YDB, конкретный Object Storage bucket и Cloud Logging.
+
+Terraform снова содержит Yandex Object Storage bucket: private, max_size=1 GiB, versioning off, CORS для GitHub Pages/local dev; IAM binding storage.editor для runtime service account. YDB storage_size_limit=1 GiB. Managed PostgreSQL, VPC, NAT, Serverless Containers и Container Registry не создаются. Deploy scripts remain plan-only.
+
+Тарифная проверка 2026-12-04: Object Storage STANDARD — 1 GB-month, 10k PUT/POST/PATCH/LIST, 100k GET/HEAD/OPTIONS и 100 GB egress free monthly; YDB — 1M RU + 1GB storage + two latest complete automatic backups; Cloud Functions — 1M calls + 10 GB-hour; API Gateway — 100k requests; Cloud Logging — 5GB ingestion + 1GB storage. Free tier shared across the billing account and is not a hard spend cap. Budget <=500 RUB remains a target; measure actual traffic and check other clouds' quota usage.
+
+Файлы из старой Cloudflare R2/Worker интеграции — только legacy migration source. Нужно экспортировать, перенести в Yandex Object Storage, сверить object counts/SHA-256, переключить frontend/backend и только после проверки вывести старую интеграцию из эксплуатации. Не проектировать две файловые площадки.
+
+Для S3 API Yandex рекомендует IAM-token auth для сервисного аккаунта. IAM token не передавать браузеру. Pre-signed URLs требуют static access keys; first implementation can proxy transfers via backend IAM-token auth until secure key storage/rotation is designed. CI rerun required after Terraform update; no live plan/apply and no cloud resources created.
