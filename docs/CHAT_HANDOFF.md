@@ -202,3 +202,8 @@ Design contract: `docs/EASY2_BACKEND_CONTRACT.md`. Initial compatibility storage
 The current repo has no Firebase security-rules file. Inspect actual live RTDB rules before migration. The old login logic includes hardcoded super-admin credentials and the existing photo Worker submits an Easy password for checking; do not copy either pattern into the new backend. New imports must hash legacy account passwords and strip plaintext password fields from compatibility payloads; provision hardcoded super-admin identities through a secure reset/invitation, not credential reuse.
 
 The private-network requirement for Serverless Containers remains a deployment blocker until Yandex confirms how to handle the temporarily disabled `ru-central1-b` zone. No infrastructure resources have been created.
+
+
+### Дополнительное предостережение по API rate limits
+
+Не использовать старую API Gateway rate-limit extension как механизм гарантированного лимита — актуальная документация помечает её как deprecated/unsupported. Application-level throttle внутри Cloud Function не предотвращает тарификацию уже принятого Gateway request. Перед public rollout проверить текущую edge-защиту/Smart Web Security; если нельзя установить реальный входящий hard cap, абсолютный потолок 500 RUB не гарантируется и запускать открытый API нельзя.
