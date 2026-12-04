@@ -99,7 +99,7 @@ export function createCleanFinanceService(sql) {
     requireAdmin(principal);
     const orgId = normalizeId(principal.org, "Organization");
     const store = await resolveStore(sql, principal, storeId || principal.store);
-    await resolveOrganization(sql, orgId);
+    const organization = await resolveOrganization(sql, orgId);
 
     const [balanceRows] = await sql`SELECT SUM(amount_kopecks) AS cash_balance_kopecks
       FROM app_cash_entries WHERE org_id = ${orgId} AND store_id = ${store.storeId};`;
@@ -110,7 +110,7 @@ export function createCleanFinanceService(sql) {
     const cashValue = balanceRows?.[0]?.cash_balance_kopecks;
     return {
       storeId: store.storeId,
-      currency: String((await resolveOrganization(sql, orgId)).currency),
+      currency: String(organization.currency),
       cashBalanceKopecks: cashValue == null ? 0 : Number(cashValue),
       expenses: (expenseRows || []).map((row) => ({
         id: String(row.expense_id),
