@@ -4,6 +4,39 @@ Last updated: 2026-12-04
 
 This file is a project handoff note for continuing work in a separate conversation. Read it before making changes. The source of truth is the GitHub branch listed below plus fresh inspection of the current repository state.
 
+## CHAT CLOSEOUT — 2026-12-04 (READ FIRST IN THE NEXT CHAT)
+
+This closeout was prepared after checking the branch. The branch head immediately before these documentation commits was `fc989d03642aec66f77738e094f6cb19996c0d49`; `main` was still `0eb7932064cd8f105d5f43969d303ae050b04d01`. All work remains on `easy-v2/yandex-cloud`.
+
+### Work completed / decisions reaffirmed in this chat
+
+- Reconciled the project notes around the user's final explicit decision: **Easy 2.0 storage must be Yandex Cloud only. Cloudflare R2 is not part of the target architecture.** Any earlier note suggesting keeping R2 as an active/parallel store is superseded. Existing R2/Worker code is legacy migration input only.
+- Confirmed the target stack: GitHub Pages during transition; Yandex API Gateway + Node.js 22 Cloud Functions for the future API/backend; YDB Serverless for application records and transactions; private Yandex Object Storage STANDARD for every photo, attachment, export and file.
+- Confirmed the current Terraform definition includes YDB Serverless (1 GiB storage limit), a private Yandex Object Storage bucket (1 GiB maximum, versioning off), runtime service account, scoped YDB and bucket IAM, and logging permission. No PostgreSQL, VPC, NAT, Serverless Containers or Container Registry are in the target setup.
+- Reconfirmed the total recurring budget target of **<=500 RUB/month**. Free-tier quotas are shared across the billing account and are not a hard spending cap; actual bill cannot be guaranteed until remaining shared quota and real workload are measured.
+- Recorded the safe Object Storage authentication approach: backend uses the runtime service account's IAM token for S3 API calls; never expose IAM tokens in the browser. Do not introduce static keys/pre-signed URLs before secure secret storage and rotation are designed. Initial upload/download can be proxied through the backend.
+- Reconfirmed that the old R2 data must be inventoried/exported, copied to Yandex Object Storage, checked by object count and SHA-256, and only then switched over; retire the legacy Worker/R2 integration after verification. Do not design a dual-store target.
+- Updated/reconciled project guidance in the working branch, including the handoff and chat log, budget plan, migration plan, backend contract, backend README, and Yandex infrastructure README/Windows guide. The deploy scripts remain plan-only.
+
+### CI and repository state — verified
+
+- Terraform validation run [47300957732](https://github.com/titan1997kostik/easy/actions/runs/47300957732): completed / success.
+- Terraform validation run [47300950263](https://github.com/titan1997kostik/easy/actions/runs/47300950263): completed / success.
+- Backend checks run [47300884311](https://github.com/titan1997kostik/easy/actions/runs/47300884311): completed / success (JavaScript syntax and unit tests; 15 tests were reported in the project notes).
+- Terraform CI validates formatting, provider initialization with `-backend=false`, and configuration schema. **It is not an authenticated live Terraform plan.** No live plan or apply has been run; no Yandex Cloud resources have been created.
+- `infra/yandex-cloud/deploy.ps1` and `deploy.sh` execute init/fmt/validate/plan only and contain no `terraform apply`.
+- The backend is still an early PostgreSQL prototype with a health-only HTTP server. It is **not production-ready** and must be converted to YDB SDK/YQL before deployment.
+- `main` was not changed. Do not merge or deploy to production as part of routine continuation.
+
+### Do not repeat; continue from here
+
+1. Do not revisit the R2-retention proposal or re-run the already-passing CI checks without a code change. The final storage decision is Yandex-only.
+2. Do not recreate or re-add Managed PostgreSQL; the smallest standard cluster estimate was 11,882.88 RUB/month and was rejected against the 500 RUB target.
+3. Do not claim the cloud is deployed: no resources exist yet, and there is no authenticated live plan.
+4. Next engineering work: replace PostgreSQL backend persistence with YDB SDK/YQL; implement auth plus role/org/store authorization, transactional domain commands and idempotency; add cursor/batched sync; implement private Object Storage operations via backend IAM token; then add Function/API Gateway after backend tests and usage metering.
+5. Before any resource creation, run and review an authenticated Terraform plan with exact resources and cost estimate, check the billing account's remaining shared free quota, and obtain the user's separate explicit approval. Never run `terraform apply` without it.
+6. Preserve existing UI/business workflows and offline behavior. Keep `main` and the production app untouched. Continue in Russian with Windows-friendly instructions; do not ask again for Cloud ID, Folder ID or Windows preference already recorded below.
+
 ## MOST RECENT AUTHORITATIVE STATUS — 2026-12-04
 
 ## MOST RECENT STORAGE DECISION — user correction, 2026-12-04
