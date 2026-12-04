@@ -3,9 +3,9 @@
  * Firebase API/database responses are deliberately NOT cached; only the app shell and static assets are.
  */
 'use strict';
-var APP_CACHE = 'easy-app-sync-shell-v70';
-var RUNTIME_CACHE = 'easy-app-sync-static-v70';
-var IMAGE_CACHE = 'easy-app-sync-product-images-v2';
+var APP_CACHE = 'easy-app-sync-shell-v71';
+var RUNTIME_CACHE = 'easy-app-sync-static-v71';
+var IMAGE_CACHE = 'easy-app-sync-product-images-v3';
 
 self.addEventListener('install', function(event) {
   event.waitUntil(
@@ -69,10 +69,15 @@ function cacheStaticResponse(request, response) {
 }
 
 function isProductImage(request, url) {
-  // Product images are served only by the Cloudflare Worker backed by R2.
-  return request.method === 'GET' && request.destination === 'image' &&
-    url.hostname !== self.location.hostname &&
+  // Product images may be served by Yandex Object Storage or legacy Cloudflare R2.
+  var isYandexStorage = url.hostname === 'storage.yandexcloud.net' ||
+    /\.storage\.yandexcloud\.net$/i.test(url.hostname);
+  var isYandexProductImage = isYandexStorage &&
+    url.pathname.indexOf('/stock-products/') !== -1;
+  var isLegacyR2ProductImage = url.hostname !== self.location.hostname &&
     url.pathname.indexOf('/stock-products/') === 0;
+  return request.method === 'GET' && request.destination === 'image' &&
+    (isYandexProductImage || isLegacyR2ProductImage);
 }
 
 function trimProductImageCache(cache) {
