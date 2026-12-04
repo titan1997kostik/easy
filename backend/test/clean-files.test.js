@@ -44,10 +44,10 @@ function makeDb() {
           org_id: values[0],
           event_id: values[1],
           actor_user_id: values[2],
-          entity_type: values[3],
-          entity_id: values[4],
-          action: values[5],
-          details_json: values[6]
+          entity_type: "product",
+          entity_id: values[3],
+          action: "photo_linked",
+          details_json: values[4]
         });
         return [[]];
       }
