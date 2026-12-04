@@ -28,9 +28,10 @@ This is a working feature inventory, not a claim that Easy 2.0 is already a full
 
 ## Legacy navigation found in the existing app
 
-The original application creates these 16 main navigation pages:
+The main application builds **16 navigation pages** in main/index.html. The separate main/stock.js module dynamically injects **Склад** into both desktop and mobile navigation. The actual legacy app therefore has **17 main navigation entries**, not 16.
 
-1. Главная / dashboard
+The exact ordered menu is:
+1. Главная
 2. Новая продажа
 3. История продаж
 4. Расходы
@@ -46,12 +47,13 @@ The original application creates these 16 main navigation pages:
 14. План закупки
 15. Себестоимость
 16. Организации
+17. Склад (dynamic entry from stock.js)
 
-The dashboard also contains quick actions for a purchase journal, sale, expense, cash, tasks and missing product costs. The purchase-plan area includes restock recommendations, purchase queue, stock controls, purchase journal/budget, product categories, store allocations and supplier management. The separate `stock.js` module contains catalogue/stock workflows and offline stock-movement queue logic.
+The dashboard also contains six quick actions: Закупка товара, Записать продажу, Записать расход, Проверить кассу, Задания and Без себестоимости, plus sales-plan, cash, salary and calendar widgets. The stock module includes catalog/size/stock workflows, movement and size-review queues, consolidation suggestions, local cache and offline replay. The full source-based screen/control inventory is in [docs/EASY2_LEGACY_UI_INVENTORY.md](EASY2_LEGACY_UI_INVENTORY.md).
 
 ## Current clean navigation
 
-The new `easy2/index.html` currently exposes: Overview, Sales, Products, Stock, Finance, Cash, Team and Settings. This is a different menu from the legacy 16-page navigation and is **not** a one-to-one copy. The new purple theme, login/workspace layout and some placeholder pages also differ from legacy.
+The new `easy2/index.html` currently exposes eight items: Overview, Sales, Products, Stock, Finance, Cash, Team and Settings. This differs from the 17-entry legacy menu and is **not** a one-to-one copy. The new purple theme, login/workspace layout and some placeholder pages also differ from legacy. Settings has no legacy navigation equivalent.
 
 ## Feature mapping
 
@@ -72,6 +74,7 @@ The new `easy2/index.html` currently exposes: Overview, Sales, Products, Stock, 
 | Зарплата и ставки | Schema has payroll table; no payroll workflow | Not implemented | Rates, accruals, salary ledger, payments, adjustments, periods, reconciliation |
 | План закупки | Product/stock primitives only; no clean purchase workflow | Not implemented | Suppliers, purchase orders, store allocation, purchase budget/journal, receive stock, supplier balance and pending queue |
 | Себестоимость | Sale item stores product name and unit price snapshots; no cost page | Partial data only | Purchase-cost attribution per sale, gross profit calculations, incomplete-cost queue and admin controls |
+| Склад | Separate clean stock adjustment UI (different structure from legacy stock.js) | Partial / not equivalent | Full catalog, sizes, photos, store locations, per-size operations, transfers, merge, size approvals, warehouse helper, queues, offline cache/replay and movement history |
 | Организации | Clean app schema has organizations; clean workspace scopes data to principal | Partial | Organization create/edit, member invitations/assignment, org switcher and super-admin management |
 | Настройки | Navigation placeholder only | Not implemented | Organization profile, currency, roles, stores, receipt preferences and system settings |
 
@@ -94,8 +97,9 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 
 ## Recommended implementation order
 
-0. Build a complete legacy UI/UX inventory (all pages, nested tabs, buttons, dialogs, forms, roles, workflows and responsive states) and record a baseline difference map before choosing the next implementation block.
-1. Finish POS parity: multi-line checkout, discount, split payment and partial/full line returns are implemented; add detailed receipt view and confirm receipt/acquiring/tax reporting rules.
+0. **Completed first-pass source inventory:** `docs/EASY2_LEGACY_UI_INVENTORY.md` records the 17-section legacy menu, appearance, responsive behavior, top-level workflows and initial differences. Fine-grained dynamic controls/error states remain to be verified within their respective page blocks.
+1. **Next: restore the shared legacy shell/navigation** (login, pink theme, Easy App Sync header/statuses, desktop sidebar, fixed mobile bottom nav, original menu order/groups and legacy role visibility) while keeping clean Yandex API integration. Do this before adding cash collection or other new features.
+2. Finish POS parity: multi-line checkout, discount, split payment and partial/full line returns are implemented; add detailed receipt view and confirm receipt/acquiring/tax reporting rules.
 2. Finish inventory/purchasing: purchases, suppliers, receive-to-store, transfers, stock thresholds, queue and offline replay.
 3. Finish shift/cash: backend and frontend open/close/current shift/history/report are implemented; add collections/deposits/withdrawals, manual adjustments, offline/reopen parity and live YDB/browser reconciliation.
 4. Finish employee operations: edit/disable, breaks, payroll and salary rates/payments.
