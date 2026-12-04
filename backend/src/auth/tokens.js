@@ -110,8 +110,7 @@ export function verifyAccessToken(token, secret, { nowMs = Date.now() } = {}) {
   return payload;
 }
 
-export function createRefreshToken() {
-  const sessionId = randomUUID();
+export function createRefreshToken(sessionId = randomUUID()) {
   const secret = randomBytes(48).toString("base64url");
   return {
     sessionId,
@@ -139,11 +138,15 @@ export function hashRefreshTokenSecret(secret) {
 }
 
 export function verifyRefreshTokenSecret(secret, expectedHash) {
-  if ((!Buffer.isBuffer(expectedHash) && !(expectedHash instanceof Uint8Array)) ||
-      typeof secret !== "string" || secret.length < 40 || secret.length > 128) {
+  if (typeof secret !== "string" || secret.length < 40 || secret.length > 128) {
     return false;
   }
-  return safeEqual(hashRefreshTokenSecret(secret), expectedHash);
+  let hashBytes = expectedHash;
+  if (typeof expectedHash === "string" && /^[a-f0-9]{64}$/iu.test(expectedHash)) {
+    hashBytes = Buffer.from(expectedHash, "hex");
+  }
+  if (!Buffer.isBuffer(hashBytes) && !(hashBytes instanceof Uint8Array)) return false;
+  return safeEqual(hashRefreshTokenSecret(secret), hashBytes);
 }
 
 export const ACCESS_TOKEN_TTL = ACCESS_TOKEN_TTL_SECONDS;
