@@ -9,7 +9,7 @@ import {
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_ALLOWED_ORIGINS ||
-    "https://titan1997kostik.github.io,http://localhost:8080,http://127.0.0.1:8080")
+    "https://titan1997kostik.github.io,http://localhost:8080,http://127.0.0.1:8080,http://localhost:8000,http://127.0.0.1:8000")
     .split(",").map((origin) => origin.trim()).filter(Boolean)
 );
 
@@ -213,9 +213,9 @@ export async function handleRequest(event = {}, context = {}) {
         }, cors.headers);
       }
 
-      if (!Array.isArray(body.keys) || body.keys.length < 1 || body.keys.length > 50 ||
+      if (!Array.isArray(body.keys) || body.keys.length < 1 || body.keys.length > 5 ||
           body.keys.some((key) => typeof key !== "string")) {
-        return response(400, { error: "one_to_fifty_photo_keys_required" }, cors.headers);
+        return response(400, { error: "one_to_five_photo_keys_required" }, cors.headers);
       }
       const signed = await createStockPhotoDownloadUrls({
         iamToken,
