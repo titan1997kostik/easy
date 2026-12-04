@@ -225,6 +225,136 @@ export function createCleanWorkspaceService(sql) {
     };
   }
 
+  async function listStock(principal, { storeId } = {}) {
+    requireMember(principal);
+    const orgId = normalizeOrgId(principal.org);
+    await getOrganization(sql, orgId);
+    const store = await getStore(sql, principal, storeId || principal.store);
+    const [productRows] = await sql`SELECT product_id, sku, name, category, unit
+      FROM app_products WHERE org_id = ${orgId} LIMIT ${MAX_PAGE_SIZE};`;
+    const [balanceRows] = await sql`SELECT product_id, quantity
+      FROM app_stock_balances WHERE org_id = ${orgId} AND store_id = ${store.store_id};`;
+    const balances = new Map((balanceRows || []).map((row) => [
+      String(row.product_id), Number(row.quantity)
+    ]));
+    return (productRows || []).map((product) => ({
+      productId: String(product.product_id),
+      sku: String(product.sku || ""),
+      name: String(product.name),
+      category: String(product.category || ""),
+      unit: String(product.unit || "шт"),
+      quantity: balances.get(String(product.product_id)) || 0
+    })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  }
+
+  async function createStockMovement(principal, input) {
+    requireAdmin(principal);
+    const orgId = normalizeOrgId(principal.org);
+    await getOrganization(sql, orgId);
+    const store = await getStore(sql, principal, input?.storeId);
+    const productId = normalizeStoreId(input?.productId);
+    const quantityDelta = Number(input?.quantityDelta);
+    if (!Number.isSafeInteger(quantityDelta) || quantityDelta === 0 ||
+        Math.abs(quantityDelta) > 1_000_000) {
+      throw new CleanWorkspaceError("Quantity change must be a non-zero integer between -1,000,000 and 1,000,000.");
+    }
+    const reason = requireText(input?.reason, "Reason", 240);
+    const movementId = requireText(input?.idempotencyKey, "Idempotency key", 64);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(movementId)) {
+      throw new CleanWorkspaceError("Idempotency key must be a UUID.");
+    }
+
+    const [products] = await sql`SELECT product_id, is_active
+      FROM app_products WHERE org_id = ${orgId} AND product_id = ${productId};`;
+    if (!products?.[0] || products[0].is_active !== true) {
+      throw new CleanWorkspaceError("Product is unavailable in this organization.", 404, "product_not_found");
+    }
+
+    const request = {
+      productId,
+      quantityDelta,
+      reason,
+      storeId: String(store.store_id)
+    };
+
+    const existingMovement = async (executor) => {
+      const [rows] = await executor`SELECT product_id, quantity_delta, quantity_after, reason
+        FROM app_stock_movements
+        WHERE org_id = ${orgId} AND store_id = ${store.store_id}
+          AND movement_id = ${movementId};`;
+      return rows?.[0] || null;
+    };
+
+    const verifyReplay = (row) => {
+      if (String(row.product_id) !== request.productId ||
+          Number(row.quantity_delta) !== request.quantityDelta ||
+          String(row.reason) !== request.reason) {
+        throw new CleanWorkspaceError("Idempotency key was already used for a different stock operation.", 409, "idempotency_conflict");
+      }
+      return {
+        movementId,
+        storeId: String(store.store_id),
+        productId,
+        quantityDelta,
+        quantityAfter: Number(row.quantity_after),
+        replayed: true
+      };
+    };
+
+    const previous = await existingMovement(sql);
+    if (previous) return verifyReplay(previous);
+
+    try {
+      return await sql.begin({ idempotent: true }, async (tx) => {
+        const replay = await existingMovement(tx);
+        if (replay) return verifyReplay(replay);
+
+        const [balances] = await tx`SELECT quantity FROM app_stock_balances
+          WHERE org_id = ${orgId} AND store_id = ${store.store_id}
+            AND product_id = ${productId};`;
+        const before = Number(balances?.[0]?.quantity || 0);
+        const after = before + quantityDelta;
+        if (!Number.isSafeInteger(after) || after < 0 || after > 9_000_000_000) {
+          throw new CleanWorkspaceError("The resulting stock balance cannot be negative or exceed the allowed limit.");
+        }
+
+        await tx`INSERT INTO app_stock_movements
+          (org_id, store_id, movement_id, product_id, related_store_id,
+           movement_type, quantity_delta, quantity_after, reason,
+           actor_user_id, created_at)
+          VALUES (${orgId}, ${store.store_id}, ${movementId}, ${productId},
+            "", "adjustment", ${quantityDelta}, ${after}, ${reason},
+            ${principal.sub}, CurrentUtcTimestamp());`;
+        await tx`UPSERT INTO app_stock_balances
+          (org_id, store_id, product_id, quantity, updated_at)
+          VALUES (${orgId}, ${store.store_id}, ${productId}, ${after},
+            CurrentUtcTimestamp());`;
+        await appendAudit(tx, {
+          orgId,
+          actorUserId: principal.sub,
+          entityType: "stock",
+          entityId: movementId,
+          action: "adjustment",
+          details: { ...request, quantityBefore: before, quantityAfter: after }
+        });
+
+        return {
+          movementId,
+          storeId: String(store.store_id),
+          productId,
+          quantityDelta,
+          quantityAfter: after,
+          replayed: false
+        };
+      });
+    } catch (error) {
+      if (error instanceof CleanWorkspaceError) throw error;
+      const replayAfterConflict = await existingMovement(sql);
+      if (replayAfterConflict) return verifyReplay(replayAfterConflict);
+      throw error;
+    }
+  }
+
   async function listUsers(principal) {
     requireAdmin(principal);
     const orgId = normalizeOrgId(principal.org);
@@ -303,6 +433,8 @@ export function createCleanWorkspaceService(sql) {
     createStore,
     listProducts,
     createProduct,
+    listStock,
+    createStockMovement,
     listUsers,
     createUser
   });
