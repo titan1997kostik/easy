@@ -153,3 +153,6 @@ Backend подмодуль пока остаётся PostgreSQL prototype (pg po
 ## Финальная проверка CI после удаления Yandex photo bucket — 2026-12-04
 
 Новая Terraform-конфигурация без Yandex Object Storage прошла run 47299507168: setup, checkout, Terraform setup, fmt-check, init, validate — success. Backend run 47299658292: install, syntax, tests — success. Live terraform plan/apply не запускались. Cloud resources не создавались. `main` не менялся.
+
+
+Актуализация миграционной и backend документации: заменена первоначальная PostgreSQL/JSONB модель на YDB Serverless с партиционированием по root/entity key; R2 Worker сохраняется для фото, Firebase-password flow заменяется signed token от YDB backend. Backend CI run 47299874347 passed; Terraform CI 47299507168 passed после удаления Yandex photo bucket. No live plan/apply.
