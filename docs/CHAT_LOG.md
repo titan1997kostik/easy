@@ -315,3 +315,22 @@ Backend CI [47312043302](https://github.com/titan1997kostik/easy/actions/runs/47
 
 Backend CI [47312370840](https://github.com/titan1997kostik/easy/actions/runs/47312370840) — success, **62 tests passed, 0 failed**. Это пока низкоуровневый CAS-примитив: browser Firebase transaction adapter и data HTTP route не реализованы.
 
+
+
+## 2026-12-04 — user decision: build a completely clean Easy 2.0
+
+Пользователь предложил начать приложение полностью с чистого листа. Зафиксировано: проблема подключения к Yandex Cloud не в объёме уже загруженных данных. Текущий UI напрямую зависит от Firebase RTDB transactions/listeners/offline behavior и старого R2 Worker photo contract, поэтому простой swap URL базы не сработает. Выбран greenfield путь без импорта старых данных.
+
+Созданы:
+- отдельный frontend `easy2/` без старых Firebase/R2 подключений; пока это статический shell без фейковых данных, login disabled до настройки HTTPS API;
+- отдельная доменная YDB схема `backend/src/clean/schema.js` с `app_*` таблицами для организаций/магазинов/пользователей, товаров/остатков/движений, продаж/оплат/возвратов, кассы/расходов/зарплат/смен, поставщиков/закупок, задач/настроек, audit/idempotency/change feed;
+- clean auth/session service только на `app_users` и `app_auth_sessions`;
+- dry-run-first bootstrap нового super-admin, без копирования старых аккаунтов;
+- clean handler и Cloud Function entry point на `backend/src/clean/handler.js`, feature flag выключен;
+- `docs/EASY2_CLEAN_START.md` с правилами clean start, Windows preview и этапами запуска.
+
+Старый root `index.html`, Firebase data, Android wrapper и legacy R2 файлы не изменялись и не удалялись. Никакие старые данные не мигрируются автоматически. GitHub Pages и Android URL не переключались.
+
+CI на момент этой записи: исправлен тест clean schema (название таблицы `app_store_shifts`); последняя проверка для commit `8179371ff08ca63bdc3198a79b9df90774e60b0f` выполнялась. Обновить результат CI после завершения.
+
+Yandex target folder всё ещё без YDB database и Object Storage bucket. Authenticated Terraform plan/apply, database schema apply, bootstrap admin, Function/Gateway deployment and production cutover не запускались. 500 RUB/month остаётся целью, не hard cap. `main` и старая production app остаются нетронутыми.
