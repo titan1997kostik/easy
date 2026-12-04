@@ -1,10 +1,25 @@
 # Easy 2.0 — current Yandex Cloud delivery status (2026-12-04)
 
+## ГЛАВНОЕ ПРАВИЛО ПРОЕКТА — ТОЧНАЯ КОПИЯ EASY
+
+**Easy 2.0 должен быть не новым дизайном и не упрощённым аналогом, а максимально точной копией действующего Easy.** Для пользователя должны остаться привычными внешний вид, навигация, названия разделов и вкладок, расположение элементов, кнопки, формы, таблицы, модальные окна, порядок действий, права доступа, расчёты, проверки, сообщения, отчёты и поведение на телефоне/компьютере.
+
+**Меняем только технологическую основу:** вместо Firebase и прежних механизмов хранения/синхронизации — целевая инфраструктура Yandex Cloud. Нельзя по собственной инициативе менять дизайн, переименовывать или переставлять разделы, удалять кнопки, сокращать сценарии, заменять реальные экраны заглушками либо «улучшать» привычный UX.
+
+Каждый блок разработки начинается со сравнения соответствующего участка действующего приложения и заканчивается проверкой визуального и поведенческого соответствия. Тесты API сами по себе не подтверждают визуальную/функциональную идентичность. Непроверенные отличия фиксируются как незакрытая работа; полное соответствие нельзя объявлять до прохождения сравнения старой и новой версии на desktop/mobile и под ролями администратора/продавца.
+
+Работа ведётся по одному законченному блоку за запрос. Для каждого блока сверяются оригинальные подписи и элементы, состояния, валидация, ошибки, права и весь пользовательский сценарий. Если поведение legacy неясно, сначала исследуется исходный код/реальная реализация, а не придумывается новое.
+
+Это правило относится к интерфейсу и функциональному поведению. **Оно не меняет отдельное решение о чистом старте базы и не разрешает импорт старых пользовательских/бизнес-данных:** изменение решения о переносе данных возможно только по отдельному явному согласованию.
+
+
 **Read this section first.** It supersedes earlier status notes further down this handoff. All changes remain on `easy-v2/yandex-cloud`; `main` remains unchanged at `0eb7932064cd8f105d5f43969d303ae050b04d01`.
 
 ## CURRENT PRODUCT DECISION — COMPLETELY CLEAN START (2026-12-04)
 
 The user explicitly chose a **new application with a completely empty database**.
+
+This clean-start decision is about data import only. It does **not** authorize a redesign, a reduced feature set, renamed navigation or altered workflows. The exact-copy rule above governs the interface and behavior; the no-import decision remains separate unless the user explicitly changes it.
 
 Important clarification: the amount of old user data does not prevent connecting Yandex Cloud. The blocker was the legacy app's direct dependency on Firebase RTDB semantics (transactions, listeners, reconnect/offline behavior) and the old Cloudflare R2 Worker photo contract. A simple database URL replacement would not preserve the existing application behavior.
 
@@ -67,6 +82,14 @@ Last read-only Yandex Console check: no `easy-v2-data` YDB database and no `easy
 No cloud resources have been created. No authenticated Terraform plan or apply has run. The clean schema has not been applied to live YDB, the first admin has not been provisioned, and no API Gateway/Cloud Function has been deployed. No Firebase or R2 export/copy has been performed. Old data and the old production app remain untouched.
 
 Public clean API flag `EASY_CLEAN_API_ENABLED` remains false. Frontend config remains blank/off. There is no clean Object Storage photo/file API or frontend upload/download flow yet. Do not enable public API routes or change production routing until abuse protection, supported ingress rate limits, metering, live YDB integration tests and end-to-end authorization tests pass.
+
+## Immediate next task — legacy UI/UX inventory before more feature work
+
+Do not proceed directly to the previously suggested cash-collection feature. First build a complete baseline inventory from the current legacy `main/index.html` and related modules (`stock.js`, other loaded scripts and styles): all navigation sections, nested tabs, controls, buttons, forms, dialogs, tables, role visibility, validation/error/empty states, calculations and end-to-end workflows.
+
+Compare that inventory against `easy2/` and record each item as identical, partially migrated, missing or different. Capture the legacy design tokens/layout and responsive behavior for desktop and mobile. Treat the existing legacy app as the source of truth; do not invent replacement UX. After the inventory, implement one parity block per request and add visual/browser regression checks alongside API tests.
+
+The current Easy 2.0 shell is explicitly **not a pixel/behavioral copy yet**: it has a different purple visual language/layout/navigation and still contains placeholders for incomplete areas. Do not claim otherwise. API test success is not a substitute for UI/UX parity evidence.
 
 ## Remaining engineering work
 
