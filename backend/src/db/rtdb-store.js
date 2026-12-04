@@ -129,6 +129,20 @@ async function selectScope(executor, root, scopeKey) {
   return rows?.[0] ?? null;
 }
 
+async function selectLastScopeRevision(executor, root, scopeKey) {
+  const [rows] = await executor`SELECT revision
+    FROM easy_change_events
+    WHERE root = ${root} AND scope_key = ${scopeKey}
+    ORDER BY event_id DESC
+    LIMIT 1;`;
+  return Number(rows?.[0]?.revision ?? 0);
+}
+
+async function getScopeRevision(executor, root, scopeKey, row = null) {
+  return row ? Number(row.revision) || 0 :
+    selectLastScopeRevision(executor, root, scopeKey);
+}
+
 async function allocateEventId(executor, root) {
   const [rows] = await executor`SELECT next_event_id
     FROM easy_root_state WHERE root = ${root};`;
@@ -158,6 +172,77 @@ export class YdbRtdbStore {
     if (typeof sql !== "function") throw new TypeError("A YDB query client is required.");
     this.#sql = sql;
     this.#pushIds = pushIdGenerator;
+  }
+
+  async getVersioned(inputPath) {
+    const { root, segments } = splitFirebasePath(inputPath);
+    if (segments.length === 0) {
+      throw new TypeError("Versioned reads require a child entity path.");
+    }
+    const row = await selectScope(this.#sql, root, segments[0]);
+    const revision = await getScopeRevision(this.#sql, root, segments[0], row);
+    const value = row
+      ? readAt(parsePayload(row.payload), segments.slice(1))
+      : undefined;
+    return {
+      value: value === undefined ? null : clone(value),
+      revision
+    };
+  }
+
+  async compareAndSet(inputPath, expectedRevision, value) {
+    const { root, segments } = splitFirebasePath(inputPath);
+    if (segments.length === 0) {
+      throw new TypeError("Compare-and-set requires a child entity path.");
+    }
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+      throw new RangeError("Expected revision must be a non-negative safe integer.");
+    }
+    const normalizedValue = normalizeFirebaseValue(value);
+
+    return this.#sql.begin({ idempotent: true }, async (tx) => {
+      const scopeKey = segments[0];
+      const row = await selectScope(tx, root, scopeKey);
+      const currentRevision = await getScopeRevision(tx, root, scopeKey, row);
+      const currentPayload = row ? parsePayload(row.payload) : {};
+      const currentValue = readAt(currentPayload, segments.slice(1));
+
+      if (currentRevision !== expectedRevision) {
+        return {
+          committed: false,
+          value: currentValue === undefined ? null : clone(currentValue),
+          revision: currentRevision
+        };
+      }
+
+      const nextPayload = writeAt(currentPayload, segments.slice(1), normalizedValue);
+      const revision = currentRevision + 1;
+      if (nextPayload === null || nextPayload === undefined) {
+        await tx`DELETE FROM easy_entities
+          WHERE root = ${root} AND scope_key = ${scopeKey};`;
+      } else {
+        const json = serializePayload(nextPayload);
+        await tx`UPSERT INTO easy_entities
+          (root, scope_key, payload, revision, updated_at)
+          VALUES (${root}, ${scopeKey}, ${json}, ${revision},
+            CurrentUtcTimestamp());`;
+      }
+
+      await appendChange(tx, {
+        root,
+        scopeKey,
+        path: inputPath,
+        type: nextPayload === null || nextPayload === undefined ? "remove" : "set",
+        revision
+      });
+
+      const nextValue = readAt(nextPayload, segments.slice(1));
+      return {
+        committed: true,
+        value: nextValue === undefined ? null : clone(nextValue),
+        revision
+      };
+    });
   }
 
   async get(inputPath) {
@@ -224,7 +309,10 @@ export class YdbRtdbStore {
         if (entries) {
           for (const [scopeKey, payload] of entries) {
             const json = serializePayload(payload);
-            const revision = (existing.get(scopeKey) || 0) + 1;
+            const currentRevision = existing.has(scopeKey)
+              ? existing.get(scopeKey)
+              : await selectLastScopeRevision(tx, root, scopeKey);
+            const revision = currentRevision + 1;
             await tx`UPSERT INTO easy_entities
               (root, scope_key, payload, revision, updated_at)
               VALUES (${root}, ${scopeKey}, ${json}, ${revision}, CurrentUtcTimestamp());`;
@@ -234,7 +322,10 @@ export class YdbRtdbStore {
           }
         } else {
           const json = serializePayload(value);
-          const revision = (existing.get(ROOT_SCOPE) || 0) + 1;
+          const currentRevision = existing.has(ROOT_SCOPE)
+            ? existing.get(ROOT_SCOPE)
+            : await selectLastScopeRevision(tx, root, ROOT_SCOPE);
+          const revision = currentRevision + 1;
           await tx`UPSERT INTO easy_entities
             (root, scope_key, payload, revision, updated_at)
             VALUES (${root}, ${ROOT_SCOPE}, ${json}, ${revision}, CurrentUtcTimestamp());`;
@@ -270,7 +361,7 @@ export class YdbRtdbStore {
           for (const operation of operations) {
             next = writeAt(next, operation.path, operation.value);
           }
-          const revision = row ? Number(row.revision) + 1 : 1;
+          const revision = (await getScopeRevision(tx, root, scopeKey, row)) + 1;
           if (next === null || next === undefined) {
             await tx`DELETE FROM easy_entities
               WHERE root = ${root} AND scope_key = ${scopeKey};`;
@@ -329,7 +420,7 @@ export class YdbRtdbStore {
     if (segments.length === 1) {
       await this.#sql.begin({ idempotent: true }, async (tx) => {
         const row = await selectScope(tx, root, segments[0]);
-        const revision = row ? Number(row.revision) + 1 : 1;
+        const revision = (await getScopeRevision(tx, root, segments[0], row)) + 1;
         await tx`DELETE FROM easy_entities
           WHERE root = ${root} AND scope_key = ${segments[0]};`;
         await appendChange(tx, {
@@ -378,7 +469,7 @@ export class YdbRtdbStore {
       const row = await selectScope(tx, root, scopeKey);
       const current = row ? parsePayload(row.payload) : {};
       const next = mutate(current);
-      const revision = row ? Number(row.revision) + 1 : 1;
+      const revision = (await getScopeRevision(tx, root, scopeKey, row)) + 1;
       if (next === null || next === undefined) {
         await tx`DELETE FROM easy_entities
           WHERE root = ${root} AND scope_key = ${scopeKey};`;
