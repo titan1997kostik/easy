@@ -394,4 +394,9 @@ export class YdbRtdbStore {
   }
 }
 
-export const rtdbJson = Object.freeze({ readAt, writeAt, applyUpdate, makeEventId });
+export const rtdbJson = Object.freeze({
+  readAt,
+  writeAt,
+  applyUpdate,
+  formatEventId
+});
