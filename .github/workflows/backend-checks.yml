@@ -6,6 +6,7 @@ on:
       - easy-v2/yandex-cloud
     paths:
       - "backend/**"
+      - "easy2/**"
       - ".github/workflows/backend-checks.yml"
   pull_request:
     branches:
