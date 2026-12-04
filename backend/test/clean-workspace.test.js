@@ -12,6 +12,7 @@ function makeDb() {
       address: "", is_active: true
     }]]),
     products: new Map(),
+    productSkus: new Map(),
     users: new Map(),
     audits: []
   };
@@ -33,10 +34,9 @@ function makeDb() {
           .filter((row) => row.org_id === String(values[0]))
           .map((row) => ({ ...row }))];
       }
-      if (query.includes("FROM app_products") && query.includes("AND sku =")) {
-        return [[...state.products.values()]
-          .filter((row) => row.org_id === String(values[0]) && row.sku === String(values[1]))
-          .map((row) => ({ product_id: row.product_id }))];
+      if (query.includes("FROM app_product_skus")) {
+        const productId = state.productSkus.get(`${values[0]}|${values[1]}`);
+        return [productId ? [{ product_id: productId }] : []];
       }
       if (query.includes("FROM app_products")) {
         return [[...state.products.values()]
@@ -59,6 +59,13 @@ function makeDb() {
         });
         return [[]];
       }
+      if (query.startsWith("INSERT INTO app_product_skus")) {
+        const [orgId, sku, productId] = values;
+        const key = `${orgId}|${sku}`;
+        if (state.productSkus.has(key)) throw new Error("duplicate SKU");
+        state.productSkus.set(key, productId);
+        return [[]];
+      }
       if (query.startsWith("UPSERT INTO app_products")) {
         const [orgId, productId, sku, name, description, category, unit,
           priceKopecks, createdBy] = values;
@@ -69,7 +76,7 @@ function makeDb() {
         });
         return [[]];
       }
-      if (query.startsWith("UPSERT INTO app_users")) {
+      if (query.startsWith("INSERT INTO app_users")) {
         const [username, userId, passwordHash, displayName, role, isSuperAdmin,
           orgId, storeId, isDisabled] = values;
         state.users.set(username, {
