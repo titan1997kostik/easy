@@ -15,7 +15,7 @@ This file is a project handoff note for continuing work in a separate conversati
 - Yandex Cloud Functions, Node.js 22, runs the backend on demand without prepared/minimum instances.
 - Yandex Managed Service for YDB, Serverless, is the transaction database with on-demand RU and no provisioned RCU.
 - Existing Cloudflare R2 Standard + Worker is retained for product photos; no duplicate Yandex bucket is created. R2 deployment/account plan is not yet verified.
-- One runtime service account gets narrow YDB and logging permissions; the separate R2 Worker receives short-lived signed upload tokens from the backend.
+- One runtime service account gets narrow YDB and logging permissions; the existing R2 Worker will receive short-lived signed upload tokens from the backend after its Firebase password check is replaced.
 
 Do not create Managed PostgreSQL, VM, NAT Gateway, VPC, Serverless Containers or Container Registry. Cloud Function and API Gateway are intentionally not in Terraform until a tested YDB backend bundle is ready.
 
@@ -29,11 +29,11 @@ Do not create Managed PostgreSQL, VM, NAT Gateway, VPC, Serverless Containers or
 - `infra/yandex-cloud/README.md`, `WINDOWS.md`: updated budget architecture and instructions.
 - `docs/EASY2_BUDGET_PLAN.md`: authoritative free-tier data, internal usage ceilings, budget risks and next steps.
 
-The new Terraform configuration passed GitHub Actions run **47298588281** (Terraform fmt, provider init and validate all successful). This is schema/syntax validation only; there is no authenticated terraform plan and nothing has been created in Yandex Cloud.
+The new Terraform configuration passed GitHub Actions run **47299507168** (Terraform fmt, provider init and validate all successful). This is schema/syntax validation only; there is no authenticated terraform plan and nothing has been created in Yandex Cloud.
 
 ### Backend status — important distinction
 
-The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47297260493** passed JavaScript syntax and all 15 unit tests. Reuse generic helpers only after review.
+The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47299658292** passed JavaScript syntax and all 15 unit tests. Reuse generic helpers only after review.
 
 The authoritative YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; Firebase roots and observed method usage are in `docs/EASY2_FIREBASE_INVENTORY.md`. Do not keep the earlier PostgreSQL one-document-per-root design as the production YDB schema. Partition by root/entity key and implement atomic YDB commands for sales, stock, cash, returns, payroll and store shifts. Batch/cursor realtime events to avoid one paid Function invocation per Firebase listener.
 
@@ -43,8 +43,9 @@ The authoritative YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; 
 2. Implement Easy auth, role/org/store authorization, transaction and idempotency rules.
 3. Add low-call-cost, cursor-based/batched sync to preserve offline/realtime behavior.
 4. Build Node.js 22 Cloud Function, then private API Gateway integration with service-account invocation.
-5. Add metering, abuse protection and application-level throttling; prove expected workloads stay under the billing ceilings and the 500 RUB target.
-6. Review a fresh Terraform plan and itemized estimated cost with the user; separately obtain approval before resource creation.
+5. Replace the Cloudflare photo Worker's Firebase password lookup with signed-token validation; confirm the Cloudflare plan is Workers Free, not the $5/month Paid plan.
+6. Add metering, abuse protection and application-level throttling; prove expected workloads stay under the billing ceilings and the 500 RUB target.
+7. Review a fresh Terraform plan and itemized estimated cost with the user; separately obtain approval before resource creation.
 
 Do not repeat previously supplied Cloud ID, Folder ID, billing status or Windows preference. Keep `main` and the production app untouched.
 
@@ -173,7 +174,7 @@ This is a serious exposure regardless of the user's stated low priority on secur
 7. Run an authenticated terraform plan, show exact resource changes and itemized estimated costs, and obtain a separate approval before any resource creation.
 8. Only after data reconciliation and full visual/business/offline tests, consider switching web/Android clients.
 
-Latest Terraform CI run 47299063418 passed fmt/init/validate for the budget architecture. Backend CI run 47298904395 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
+Latest Terraform CI run 47299507168 passed fmt/init/validate after removing the Yandex Object Storage bucket; the active Terraform now creates only YDB Serverless, runtime service account and YDB/logging IAM. Backend CI run 47299658292 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
 
 ## First message in a new chat
 
@@ -207,3 +208,6 @@ The hard budget target is <=500 RUB/month. Free-tier quotas are shared at billin
 The repository contains a Cloudflare R2 Worker photo flow and a wrangler binding for easy-stock-product-photos. Its actual deployment and the user's Cloudflare account plan are not verified. Keep this R2 integration rather than creating a duplicate Yandex Object Storage bucket. R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B and free egress. Workers Free has 100,000 requests/day and 10 ms CPU/invocation; Workers Paid has a $5/month minimum, which may exceed the 500 RUB whole-app budget. Check the actual account plan before rollout and do not upgrade without budget approval.
 
 The current photo Worker checks raw Easy username/password through Firebase. Before Firebase is retired, replace this with a short-lived signed upload token issued by YDB backend. Worker validates signature, expiry, org/store scope and allowed key prefix. Never send raw Easy passwords to Worker.
+
+
+**Latest photo storage decision:** keep the existing Cloudflare R2 Standard + Worker for photos and do not create a duplicate Yandex bucket. The repository binding exists but actual Worker deployment and current Cloudflare plan are unverified. R2 Standard has 10 GB-month, 1 million Class A, 10 million Class B and free egress. Workers Free has 100,000 requests/day and 10 ms CPU; Workers Paid requires a $5/month minimum and may exceed the whole-app budget. Before Firebase is turned off, migrate Worker auth from raw username/password + Firebase lookup to signed short-lived upload tokens from YDB. Check account plan first.
