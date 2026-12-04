@@ -158,6 +158,8 @@ export function createAuthService(sql, {
     const parsed = parseRefreshToken(refreshTokenInput);
     if (!parsed) throw new AuthenticationError("Refresh token is invalid or expired.");
 
+    const nextRefresh = createRefreshToken(parsed.sessionId);
+    const nextExpiry = new Date(now() + REFRESH_TOKEN_TTL_MS);
     const outcome = await sql.begin({ idempotent: true }, async (tx) => {
       const [sessions] = await tx`SELECT user_id, username, refresh_hash,
         expires_at, revoked
@@ -177,8 +179,6 @@ export function createAuthService(sql, {
         return { error: "inactive" };
       }
 
-      const nextRefresh = createRefreshToken(parsed.sessionId);
-      const nextExpiry = new Date(now() + REFRESH_TOKEN_TTL_MS);
       await tx`UPDATE easy_auth_sessions
         SET refresh_hash = ${nextRefresh.secretHash.toString("hex")},
             expires_at = ${nextExpiry}
