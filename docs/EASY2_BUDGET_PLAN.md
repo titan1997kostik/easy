@@ -112,3 +112,6 @@ Realtime-поведение пересобрать экономно: объед�
 ## Дополнение: ограничение запросов API Gateway
 
 Не рассчитывайте на старую встроенную API Gateway rate-limit extension как на защиту бюджета: актуальная документация помечает прежнюю extension как deprecated/unsupported. До публичного запуска нужен проверенный механизм ограничения запросов на внешнем уровне (после проверки доступной защиты Yandex Smart Web Security/edge controls) плюс application-level ограничения по пользователю/IP/сессии в Function. Application-level limit защищает YDB и бизнес-операции, но сам по себе не предотвращает оплату уже принятого API Gateway запроса. Если в выбранном тарифе/конфигурации невозможно установить достоверный hard cap на входящий объём, абсолютную гарантию 500 ₽ дать нельзя; в таком случае публичный API не запускать до согласования безопасного варианта.
+
+
+**Cloudflare account caveat:** R2 usage allowances are monthly and the current account's usage of R2 Class A/B and stored bytes must be checked. The code/config contains a Worker/R2 integration but does not prove it is deployed or that the account is on Workers Free. A Paid Workers subscription has a $5/month minimum and may exceed the entire 500 RUB target before Yandex usage is counted. Do not upgrade; confirm the plan before photo Worker deployment.
