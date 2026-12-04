@@ -12,13 +12,14 @@ The YDB compatibility foundation now includes schema version **007**:
 - Root replacement and root removal now emit removal events for every previous child scope. Root listeners receive all changes through the root cursor.
 - Empty objects/arrays and deleted descendants collapse to Firebase null semantics; empty parent nodes are pruned.
 - Multi-path update validates non-overlapping paths and applies all changed scopes in one YDB transaction.
+- Versioned reads expose the current entity revision; compare-and-set writes update only when the expected revision matches. Revision history is retained by the per-scope change feed across deletion/recreation, avoiding a reset-to-zero ABA case.
 - Writes, auth refresh rotation and import batches use the SDK idempotent transaction option. Refresh credentials are generated outside the retry callback so a retry reuses the same output.
 
 The adapter is still a persistence foundation, **not** a full RTDB API. It does not yet implement conditional transaction(), indexed orderByChild/startAt/limitToLast queries, a complete on/off snapshot/listener transport, reconnect protocol or the browser offline outbox. It also does not implement the application's financial/inventory domain commands.
 
 ## Latest CI
 
-- Backend CI [47310988940](https://github.com/titan1997kostik/easy/actions/runs/47310988940): success at e326ecc2fbce797a4c169ca3885be1218f1db01e; JavaScript syntax checks and **60 unit tests passed, 0 failed**. Includes fake-YDB transaction tests for root replacement/removal, atomic multipath updates, ordered cursors and rollback, plus auth/file signing tests.
+- Backend CI [47312043302](https://github.com/titan1997kostik/easy/actions/runs/47312043302): success at e5c85e7bc5ee4e2e89e0758af7815d49f225fd35; JavaScript syntax checks and **62 unit tests passed, 0 failed**. Includes fake-YDB transaction tests for root replacement/removal, atomic multipath updates, ordered cursors and rollback, plus auth/file signing tests.
 - Terraform validation [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230): success at infra commit e7691033e3ce71c0d07ce06c1673683064cdf493; Terraform fmt, provider init without backend and validate passed for the private bucket and separate runtime/signer service accounts.
 - Backend CI does not run against a live YDB instance. No schema has been applied to a live database. Terraform CI is not an authenticated cloud plan.
 
