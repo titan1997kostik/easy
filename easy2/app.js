@@ -315,6 +315,7 @@ function renderOverview() {
 }
 
 function renderProducts() {
+  placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
   const heading = createElement("div", "section-heading");
   const title = createElement("div");
@@ -402,6 +403,7 @@ function renderProducts() {
 }
 
 function renderTeam() {
+  placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
   const heading = createElement("div", "section-heading");
   const title = createElement("div");
@@ -490,6 +492,7 @@ function renderTeam() {
 }
 
 function renderPlaceholder(page) {
+  placeholderPage.classList.add("placeholder-panel");
   placeholderPage.replaceChildren();
   const [heading, title, description, icon] = pageDetails[page];
   const iconNode = createElement("div", "placeholder-icon", icon);
