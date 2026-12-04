@@ -62,7 +62,9 @@ resource "yandex_storage_bucket" "assets" {
     allowed_origins = [
       "https://titan1997kostik.github.io",
       "http://localhost:8000",
-      "http://127.0.0.1:8000"
+      "http://127.0.0.1:8000",
+      "http://localhost:8080",
+      "http://127.0.0.1:8080"
     ]
     expose_headers  = ["ETag"]
     max_age_seconds = 3600
