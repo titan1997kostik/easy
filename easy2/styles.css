@@ -297,3 +297,64 @@ textarea.form-input{resize:vertical}
   .sale-return-item>.form-input{width:76px}
   .sale-record-actions{display:grid;grid-template-columns:1fr}
 }
+
+
+.cash-store-filter{max-width:360px;margin:0 0 16px}
+.cash-current-panel{
+  display:grid;gap:14px;padding:18px 19px;margin:0 0 24px;
+  border:1px solid var(--line);border-radius:13px;background:#fff
+}
+.cash-panel-heading{display:flex;align-items:center;gap:10px}
+.cash-state-indicator{width:9px;height:9px;border-radius:50%;background:#aaaebd;flex:0 0 auto}
+.cash-state-indicator.is-open{background:#269b70;box-shadow:0 0 0 4px rgba(38,155,112,.12)}
+.cash-current-title{color:#373d55;font-size:14px;font-weight:850}
+.cash-current-meta{display:flex;flex-wrap:wrap;gap:8px 18px;color:#898da1;font-size:10px}
+.cash-current-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cash-current-value{
+  display:grid;gap:6px;padding:11px 12px;border:1px solid #eef0f5;border-radius:9px;background:#fcfcfd
+}
+.cash-current-value span{color:#898da1;font-size:9px;line-height:1.4}
+.cash-current-value strong{color:#444b63;font-size:13px}
+.cash-operation-form{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;
+  padding-top:14px;border-top:1px solid var(--line)
+}
+.cash-operation-form .action-button{grid-column:1/-1}
+.cash-open-button{background:#278365}
+.cash-open-button:hover:not(:disabled){background:#1e6b51}
+.cash-close-button{background:#8e5368}
+.cash-close-button:hover:not(:disabled){background:#794357}
+.cash-history-heading{margin:28px 0 12px}
+.cash-history-card{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.cash-history-info{display:grid;gap:5px;min-width:0}
+.cash-history-actions{display:flex;align-items:center}
+.cash-report-button,.cash-report-close{
+  min-height:34px;padding:0 12px;border:1px solid #e6e4f1;border-radius:8px;
+  background:#faf9ff;color:#5e56a7;font-size:10px;font-weight:800
+}
+.cash-report-button:hover:not(:disabled),.cash-report-close:hover{background:#f0efff}
+.cash-report-button:disabled{opacity:.55;cursor:wait}
+.cash-report-panel{
+  display:grid;gap:13px;padding:16px;margin-top:14px;
+  border:1px solid #e8e6f2;border-radius:12px;background:#fbfbfe
+}
+.cash-report-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.cash-report-heading h3{margin:0 0 5px;color:#41465d;font-size:13px}
+.cash-report-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cash-report-stat{display:grid;gap:6px;padding:10px;border-radius:8px;background:#fff;border:1px solid #eff0f4}
+.cash-report-stat span{color:#898da1;font-size:9px;line-height:1.4}
+.cash-report-stat strong{color:#454b63;font-size:11px}
+.cash-movements-heading{margin:4px 0 -5px;color:#5a5f74;font-size:10px;font-weight:800}
+.cash-movement-list{display:grid;gap:7px}
+.cash-movement-row,.cash-report-total{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#70758a;font-size:10px}
+.cash-movement-row strong,.cash-report-total strong{white-space:nowrap;font-size:10px}
+.cash-movement-positive{color:#287b61}
+.cash-movement-negative{color:#b14d6c}
+.cash-report-total{padding-top:10px;border-top:1px solid #e8e9ef;color:#4c526a;font-weight:800}
+@media(max-width:680px){
+  .cash-current-panel{padding:14px}
+  .cash-current-values,.cash-operation-form,.cash-report-stats{grid-template-columns:1fr}
+  .cash-history-card{grid-template-columns:1fr;gap:10px}
+  .cash-history-actions{justify-content:stretch}
+  .cash-report-button{width:100%}
+}
