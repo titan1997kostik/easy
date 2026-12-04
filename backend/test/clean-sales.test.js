@@ -408,6 +408,119 @@ test("multi-line discounted return items reconcile exactly to the receipt total"
   assert.equal(db.state.cash.size, 0);
 });
 
+test("supports sequential partial returns and proportionally reverses split payments", async () => {
+  const db = makeDb();
+  db.state.products.set("product-b", {
+    org_id: "org-a", product_id: "product-b", name: "Кофе",
+    price_kopecks: 5000, is_active: true
+  });
+  db.state.balances.set("org-a|store-a|product-b", {
+    org_id: "org-a", store_id: "store-a",
+    product_id: "product-b", quantity: 5
+  });
+  const service = createCleanSalesService(db.sql);
+  const saleId = "b23e4567-e89b-42d3-a456-426614174000";
+  await service.createSale(admin, {
+    saleId,
+    storeId: "store-a",
+    items: [
+      { productId: "product-a", quantity: 2 },
+      { productId: "product-b", quantity: 2 }
+    ],
+    discountKopecks: 1000,
+    payments: [
+      { paymentMethod: "cash_check", amountKopecks: 17000 },
+      { paymentMethod: "card", amountKopecks: 17000 }
+    ]
+  });
+
+  const firstReturnId = "c23e4567-e89b-42d3-a456-426614174000";
+  const first = await service.createReturn(admin, {
+    returnId: firstReturnId,
+    saleId,
+    storeId: "store-a",
+    items: [{ productId: "product-a", quantity: 1 }]
+  });
+  assert.equal(first.status, "partially_returned");
+  assert.equal(first.totalKopecks, 12143);
+  assert.equal(db.state.sales.get("org-a|store-a|" + saleId).status, "partially_returned");
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
+  assert.equal(db.state.balances.get("org-a|store-a|product-b").quantity, 3);
+  const firstReturn = db.state.returns.get("org-a|store-a|" + firstReturnId);
+  const firstPayments = JSON.parse(firstReturn.payment_breakdown_json);
+  assert.equal(firstPayments.reduce((sum, payment) => sum + payment.amountKopecks, 0), first.totalKopecks);
+  assert.equal(db.state.cash.size, 2);
+  assert.equal([...db.state.cash.values()].reduce((sum, row) => sum + row.amount_kopecks, 0), 10928);
+
+  const secondReturnId = "d23e4567-e89b-42d3-a456-426614174000";
+  const second = await service.createReturn(admin, {
+    returnId: secondReturnId,
+    saleId,
+    storeId: "store-a"
+  });
+  assert.equal(second.status, "returned");
+  assert.equal(second.totalKopecks, 21857);
+  assert.equal(db.state.sales.get("org-a|store-a|" + saleId).status, "returned");
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
+  assert.equal(db.state.balances.get("org-a|store-a|product-b").quantity, 5);
+  assert.equal([...db.state.cash.values()].reduce((sum, row) => sum + row.amount_kopecks, 0), 0);
+
+  await assert.rejects(
+    service.cancelReturn(admin, { returnId: firstReturnId, storeId: "store-a" }),
+    (error) => error instanceof CleanSalesError &&
+      error.code === "return_cancellation_order" && error.statusCode === 409
+  );
+
+  const cancelSecond = await service.cancelReturn(admin, {
+    returnId: secondReturnId, storeId: "store-a"
+  });
+  assert.equal(cancelSecond.status, "cancelled");
+  assert.equal(db.state.sales.get("org-a|store-a|" + saleId).status, "partially_returned");
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
+  assert.equal(db.state.balances.get("org-a|store-a|product-b").quantity, 3);
+
+  const cancelFirst = await service.cancelReturn(admin, {
+    returnId: firstReturnId, storeId: "store-a"
+  });
+  assert.equal(cancelFirst.status, "cancelled");
+  assert.equal(db.state.sales.get("org-a|store-a|" + saleId).status, "paid");
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 3);
+  assert.equal(db.state.balances.get("org-a|store-a|product-b").quantity, 3);
+  assert.equal([...db.state.cash.values()].reduce((sum, row) => sum + row.amount_kopecks, 0), 17000);
+});
+
+test("partial return rejects quantities beyond the remaining sold quantity", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  const saleId = "e23e4567-e89b-42d3-a456-426614174000";
+  await service.createSale(admin, {
+    ...saleInput,
+    saleId,
+    items: [{ productId: "product-a", quantity: 2 }],
+    discountKopecks: 0,
+    payments: [{ paymentMethod: "card", amountKopecks: 25000 }]
+  });
+  await service.createReturn(admin, {
+    returnId: "f23e4567-e89b-42d3-a456-426614174000",
+    saleId,
+    storeId: "store-a",
+    items: [{ productId: "product-a", quantity: 1 }]
+  });
+
+  await assert.rejects(
+    service.createReturn(admin, {
+      returnId: "023e4567-e89b-42d3-a456-426614174000",
+      saleId,
+      storeId: "store-a",
+      items: [{ productId: "product-a", quantity: 2 }]
+    }),
+    (error) => error instanceof CleanSalesError &&
+      error.statusCode === 409 && error.code === "return_quantity_exceeded"
+  );
+  assert.equal(db.state.returns.size, 1);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
+});
+
 test("repeating the same return ID does not restore stock or reverse cash twice", async () => {
   const db = makeDb();
   const service = createCleanSalesService(db.sql);
