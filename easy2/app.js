@@ -13,7 +13,14 @@ const state = {
   finance: null,
   shifts: [],
   shiftReport: null,
-  selectedStoreId: ""
+  selectedStoreId: "",
+  dashboardStoreFilter: "all",
+  dashboardSales: [],
+  dashboardExpenses: [],
+  dashboardShifts: [],
+  dashboardCalendarMonth: "",
+  dashboardSelectedDate: "",
+  dashboardLoadError: ""
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -327,8 +334,12 @@ function openWorkspace(user, workspace) {
   const validStores = (workspace?.stores || []).map((store) => store.id);
   if (user.role === "seller") {
     state.selectedStoreId = user.storeId || "";
-  } else if (!validStores.includes(state.selectedStoreId)) {
-    state.selectedStoreId = validStores[0] || "";
+    state.dashboardStoreFilter = user.storeId || "";
+  } else {
+    if (!validStores.includes(state.selectedStoreId)) state.selectedStoreId = validStores[0] || "";
+    if (state.dashboardStoreFilter !== "all" && !validStores.includes(state.dashboardStoreFilter)) {
+      state.dashboardStoreFilter = "all";
+    }
   }
   if (!isPageVisibleForUser(state.activePage, user)) state.activePage = "dashboard";
 
@@ -349,6 +360,13 @@ function closeWorkspace() {
   state.shifts = [];
   state.shiftReport = null;
   state.selectedStoreId = "";
+  state.dashboardStoreFilter = "all";
+  state.dashboardSales = [];
+  state.dashboardExpenses = [];
+  state.dashboardShifts = [];
+  state.dashboardCalendarMonth = "";
+  state.dashboardSelectedDate = "";
+  state.dashboardLoadError = "";
   document.body.classList.remove("seller-mode");
   workspaceScreen.hidden = true;
   authScreen.hidden = false;
@@ -381,60 +399,508 @@ function renderStoreCard(store) {
   return card;
 }
 
+function formatDashboardDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.getFullYear() + "-" +
+    String(date.getMonth() + 1).padStart(2, "0") + "-" +
+    String(date.getDate()).padStart(2, "0");
+}
+
+function loadDashboardDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "2-digit", month: "long", year: "numeric"
+  }).format(date);
+}
+
+async function loadDashboardData() {
+  const stores = state.workspace?.stores || [];
+  const isSeller = state.session?.role === "seller";
+  const visibleStores = isSeller
+    ? stores.filter((store) => store.id === state.session.storeId)
+    : (state.dashboardStoreFilter === "all"
+      ? stores
+      : stores.filter((store) => store.id === state.dashboardStoreFilter));
+  state.dashboardSales = [];
+  state.dashboardExpenses = [];
+  state.dashboardShifts = [];
+  state.dashboardLoadError = "";
+
+  if (!visibleStores.length) return;
+
+  const failures = [];
+  if (!isSeller) {
+    try {
+      state.users = (await apiRequest("/api/v1/users")).users || [];
+    } catch {
+      state.users = [];
+      failures.push("список сотрудников");
+    }
+  }
+
+  await Promise.all(visibleStores.map(async (store) => {
+    const queryStoreId = encodeURIComponent(store.id);
+    const [salesResult, financeResult, shiftsResult] = await Promise.allSettled([
+      apiRequest("/api/v1/sales?storeId=" + queryStoreId + "&limit=100"),
+      apiRequest("/api/v1/finance?storeId=" + queryStoreId),
+      apiRequest("/api/v1/shifts?storeId=" + queryStoreId + "&limit=30")
+    ]);
+
+    if (salesResult.status === "fulfilled") {
+      state.dashboardSales.push(...(salesResult.value.sales || []).map((sale) => ({
+        ...sale, storeId: store.id, storeName: store.name
+      })));
+    } else {
+      failures.push("продажи · " + store.name);
+    }
+
+    if (financeResult.status === "fulfilled") {
+      state.dashboardExpenses.push(...(financeResult.value.expenses || []).map((expense) => ({
+        ...expense, storeId: store.id, storeName: store.name
+      })));
+    } else {
+      failures.push("расходы · " + store.name);
+    }
+
+    if (shiftsResult.status === "fulfilled") {
+      state.dashboardShifts.push(...(shiftsResult.value.shifts || []).map((shift) => ({
+        ...shift, storeId: store.id, storeName: store.name
+      })));
+    } else {
+      failures.push("смены · " + store.name);
+    }
+  }));
+
+  if (failures.length) {
+    state.dashboardLoadError = "Не удалось загрузить часть данных: " + failures.join(", ") + ".";
+  }
+}
+
+function renderDashboardCalendar(container) {
+  const today = new Date();
+  if (!state.dashboardCalendarMonth) {
+    state.dashboardCalendarMonth = formatDashboardDateKey(new Date(today.getFullYear(), today.getMonth(), 1));
+  }
+  const monthDate = new Date(state.dashboardCalendarMonth + "T12:00:00");
+  const year = monthDate.getFullYear();
+  const month = monthDate.getMonth();
+  const monthLabel = new Intl.DateTimeFormat("ru-RU", {
+    month: "long", year: "numeric"
+  }).format(monthDate);
+  const firstDay = new Date(year, month, 1).getDay() || 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const salesDays = new Set(state.dashboardSales
+    .filter((sale) => sale.status !== "returned")
+    .map((sale) => formatDashboardDateKey(sale.createdAt))
+    .filter(Boolean));
+
+  const calendarHeader = createElement("div", "dashboard-calendar-header");
+  const previous = createElement("button", "dashboard-calendar-nav", "‹");
+  previous.type = "button";
+  previous.setAttribute("aria-label", "Предыдущий месяц");
+  previous.addEventListener("click", () => {
+    state.dashboardCalendarMonth = formatDashboardDateKey(new Date(year, month - 1, 1));
+    renderOverview();
+  });
+  const monthTitle = createElement("strong", "", monthLabel);
+  const next = createElement("button", "dashboard-calendar-nav", "›");
+  next.type = "button";
+  next.setAttribute("aria-label", "Следующий месяц");
+  next.addEventListener("click", () => {
+    state.dashboardCalendarMonth = formatDashboardDateKey(new Date(year, month + 1, 1));
+    renderOverview();
+  });
+  calendarHeader.append(previous, monthTitle, next);
+  container.append(calendarHeader);
+
+  const grid = createElement("div", "dashboard-calendar-grid");
+  ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].forEach((day) => {
+    grid.append(createElement("span", "dashboard-calendar-weekday", day));
+  });
+  for (let blank = 1; blank < firstDay; blank += 1) {
+    grid.append(createElement("span", "dashboard-calendar-blank"));
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dateKey = formatDashboardDateKey(new Date(year, month, day));
+    const classes = ["dashboard-calendar-day"];
+    if (dateKey === formatDashboardDateKey(today)) classes.push("is-today");
+    if (dateKey === state.dashboardSelectedDate) classes.push("is-selected");
+    if (salesDays.has(dateKey)) classes.push("has-sales");
+    const button = createElement("button", classes.join(" "), String(day));
+    button.type = "button";
+    button.setAttribute("aria-label", loadDashboardDate(dateKey));
+    button.setAttribute("aria-pressed", dateKey === state.dashboardSelectedDate ? "true" : "false");
+    button.addEventListener("click", () => {
+      state.dashboardSelectedDate = dateKey;
+      renderOverview();
+    });
+    grid.append(button);
+  }
+  container.append(grid);
+
+  const footer = createElement("div", "dashboard-calendar-footer");
+  const todayButton = createElement("button", "dashboard-calendar-today", "Сегодня");
+  todayButton.type = "button";
+  todayButton.addEventListener("click", () => {
+    state.dashboardCalendarMonth = formatDashboardDateKey(new Date(today.getFullYear(), today.getMonth(), 1));
+    state.dashboardSelectedDate = formatDashboardDateKey(today);
+    renderOverview();
+  });
+  footer.append(todayButton);
+  container.append(footer);
+
+  container.append(createElement("p", "dashboard-data-note",
+    "Календарь использует последние загруженные записи: до 100 продаж и 100 расходов на магазин."));
+
+  if (!state.dashboardSelectedDate) return;
+  const detail = createElement("section", "dashboard-calendar-detail");
+  detail.append(createElement("h4", "", loadDashboardDate(state.dashboardSelectedDate)));
+  const salesForDate = state.dashboardSales.filter((sale) =>
+    formatDashboardDateKey(sale.createdAt) === state.dashboardSelectedDate
+  );
+  const expensesForDate = state.dashboardExpenses.filter((expense) =>
+    formatDashboardDateKey(expense.createdAt) === state.dashboardSelectedDate
+  );
+
+  if (!salesForDate.length && !expensesForDate.length) {
+    detail.append(createElement("p", "empty-copy", "В этот день продаж и расходов не было"));
+  } else {
+    if (salesForDate.length) {
+      detail.append(createElement("h5", "dashboard-calendar-section-title", "Продажи"));
+      for (const sale of salesForDate) {
+        const productNames = (sale.items || []).map((item) =>
+          String(item.productName || "Товар") + " × " + String(item.quantity || 0)
+        ).join(", ");
+        const row = createElement("article", "dashboard-operation-row");
+        const info = createElement("div");
+        info.append(
+          createElement("strong", "", productNames || "Продажа"),
+          createElement("span", "record-meta", sale.storeName || "")
+        );
+        row.append(info, createElement("strong", "dashboard-operation-amount",
+          formatKopecks(sale.totalKopecks, sale.currency || state.workspace?.organization?.currency || "RUB")));
+        detail.append(row);
+      }
+    }
+    if (expensesForDate.length) {
+      detail.append(createElement("h5", "dashboard-calendar-section-title", "Расходы"));
+      for (const expense of expensesForDate) {
+        const row = createElement("article", "dashboard-operation-row");
+        const info = createElement("div");
+        info.append(
+          createElement("strong", "", expense.category || "Расход из кассы"),
+          createElement("span", "record-meta", [expense.storeName, expense.note].filter(Boolean).join(" · "))
+        );
+        row.append(info, createElement("strong", "dashboard-operation-amount is-expense",
+          "−" + formatKopecks(expense.amountKopecks, expense.currency || state.workspace?.organization?.currency || "RUB")));
+        detail.append(row);
+      }
+    }
+  }
+  container.append(detail);
+}
+
 function renderOverview() {
   overviewPage.replaceChildren();
-  const banner = createElement("div", "setup-banner");
-  banner.append(
-    createElement("div", "setup-icon", "✦"),
-    (() => {
-      const copy = createElement("div");
-      copy.append(
-        createElement("b", "", "Чистое рабочее пространство"),
-        createElement("p", "", "Это новая база без старых записей и аккаунтов. Всё, что вы создадите здесь, будет храниться отдельно в Yandex Cloud.")
-      );
-      return copy;
-    })(),
-    createElement("span", "setup-step", "НОВАЯ БАЗА")
-  );
-  overviewPage.append(banner);
 
-  const organization = state.workspace?.organization;
-  const section = createElement("div", "section-heading");
-  const heading = createElement("div");
-  heading.append(
-    createElement("h2", "", organization?.name || "Моя организация"),
-    createElement("p", "", `Валюта: ${organization?.currency || "RUB"} · ${state.workspace?.stores?.length || 0} магазинов`)
+  const stores = state.workspace?.stores || [];
+  const isAdmin = state.session?.role === "admin";
+  const isSeller = state.session?.role === "seller";
+  const isSuperAdmin = isAdmin && state.session?.isSuperAdmin === true;
+  const selectedStoreId = isSeller ? state.session.storeId : state.dashboardStoreFilter;
+  const selectedShift = state.dashboardShifts.find((shift) =>
+    shift.storeId === selectedStoreId && shift.status === "open"
   );
-  section.append(heading);
-  overviewPage.append(section);
 
-  const storesPanel = createElement("section", "module-data-card");
-  const storesHeader = createElement("div", "module-card-header");
-  storesHeader.append(
-    createElement("h3", "", "Магазины"),
-    createElement("span", "record-count", String(state.workspace?.stores?.length || 0))
-  );
-  storesPanel.append(storesHeader);
-
-  const storeList = createElement("div", "record-list");
-  for (const store of state.workspace?.stores || []) storeList.append(renderStoreCard(store));
-  if (!storeList.children.length) {
-    storeList.append(createElement("p", "empty-copy", "Пока нет магазинов. Добавьте первый магазин, чтобы настроить рабочее пространство."));
+  const quickActions = createElement("div", "quick-actions");
+  const actions = [
+    { target: "purchaseJournal", icon: "📦", label: "Закупка товара", restricted: true },
+    { target: "sale", icon: "＋", label: "Записать продажу" },
+    { target: "expense", icon: "↘", label: "Записать расход" },
+    { target: "cash", icon: "▤", label: "Проверить кассу" },
+    { target: "tasks", icon: "✓", label: "Задания", badge: "task-notice-count" },
+    { target: "costs", icon: "🧾", label: "Без себестоимости", restricted: true, badge: "cost-notice-count" }
+  ];
+  for (const action of actions) {
+    if (action.restricted && !isSuperAdmin) continue;
+    const button = createElement("button", "quick-action");
+    button.type = "button";
+    button.dataset.jump = action.target;
+    button.append(createElement("span", "quick-action-icon", action.icon));
+    button.append(createElement("span", "quick-action-label", action.label));
+    if (action.badge) {
+      const badge = createElement("span", action.badge);
+      badge.hidden = true;
+      badge.setAttribute("aria-hidden", "true");
+      button.append(badge);
+    }
+    button.addEventListener("click", async () => {
+      if (action.target === "expense") {
+        const expenseAmount = $("#dashboard-expense-amount");
+        expenseAmount?.focus();
+        expenseAmount?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (action.target === "sale") {
+        state.activePage = "sale";
+        await renderCurrentPage();
+        const firstSelect = placeholderPage.querySelector("select");
+        firstSelect?.focus();
+        return;
+      }
+      if (action.target === "purchaseJournal") state.activePage = "purchase";
+      else if (action.target === "costs") {
+        if (!isSuperAdmin) return;
+        state.activePage = "costs";
+      } else {
+        state.activePage = action.target;
+      }
+      await renderCurrentPage();
+    });
+    quickActions.append(button);
   }
-  storesPanel.append(storeList);
+  overviewPage.append(quickActions);
 
-  if (state.session?.role === "admin") {
+  if (isSeller) {
+    const monthLabel = new Intl.DateTimeFormat("ru-RU", {
+      month: "long", year: "numeric"
+    }).format(new Date());
+    const storeName = stores.find((store) => store.id === state.session.storeId)?.name || "Ваш магазин";
+    const plan = createElement("section", "card seller-plan-widget");
+    const toggle = createElement("button", "seller-plan-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    const toggleRow = createElement("span", "seller-plan-toggle-row");
+    const titleGroup = createElement("span", "seller-plan-toggle-copy");
+    titleGroup.append(
+      createElement("span", "seller-plan-toggle-title", "План продаж"),
+      createElement("span", "seller-plan-toggle-subtitle", storeName + " · " + monthLabel)
+    );
+    const score = createElement("span", "seller-plan-toggle-score", "—");
+    toggleRow.append(titleGroup, score);
+    const track = createElement("span", "seller-plan-toggle-track");
+    track.append(createElement("span", "seller-plan-toggle-fill"));
+    toggle.append(toggleRow, track);
+    const detail = createElement("div", "seller-plan-details");
+    detail.hidden = true;
+    detail.append(createElement("p", "sales-plan-empty",
+      "Планы продаж ещё не перенесены в новую базу. Процент выполнения не рассчитывается."));
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      detail.hidden = !open;
+    });
+    plan.append(toggle, detail);
+    overviewPage.append(plan);
+  }
+
+  const toolbar = createElement("div", "dashboard-toolbar card");
+  const filterField = createElement("label", "dashboard-store-filter");
+  filterField.append(createElement("span", "", "Фильтр магазинов:"));
+  const filter = createElement("select", "form-input");
+  filter.id = "storeFilter";
+  if (isAdmin) {
+    const allOption = createElement("option", "", "Все магазины");
+    allOption.value = "all";
+    filter.append(allOption);
+  }
+  for (const store of stores) {
+    const option = createElement("option", "", store.name);
+    option.value = store.id;
+    filter.append(option);
+  }
+  filter.value = selectedStoreId || (isAdmin ? "all" : state.session?.storeId || "");
+  filter.disabled = !isAdmin || stores.length < 2;
+  filter.addEventListener("change", async () => {
+    state.dashboardStoreFilter = isAdmin ? filter.value : state.session.storeId;
+    if (isAdmin && filter.value !== "all") {
+      state.selectedStoreId = filter.value;
+      $("#store-switcher").value = filter.value;
+      renderHeaderContext();
+    }
+    await loadDashboardData();
+    renderOverview();
+  });
+  filterField.append(filter);
+
+  const shiftButton = createElement("button", "action-button dashboard-shift-button",
+    selectedShift
+      ? "Закрыть смену (" + (formatShiftUser(selectedShift.openedBy) || "сотрудник") + ")"
+      : "Открыть смену");
+  shiftButton.type = "button";
+  const ownsSelectedShift = !!selectedShift &&
+    String(selectedShift.openedBy) === String(state.session?.id || "");
+  shiftButton.disabled = !!selectedShift && !isAdmin && !ownsSelectedShift;
+  if (shiftButton.disabled) {
+    shiftButton.textContent = "Смена открыта: " + (formatShiftUser(selectedShift.openedBy) || "сотрудник");
+    shiftButton.title = "Закрыть эту смену может только её владелец или администратор.";
+  }
+  const shiftStatus = createElement("p", "dashboard-toolbar-status");
+  shiftButton.addEventListener("click", async () => {
+    if (state.dashboardStoreFilter === "all") {
+      setStatus(shiftStatus, "Выберите конкретный магазин!", "error");
+      return;
+    }
+    state.selectedStoreId = state.dashboardStoreFilter;
+    state.activePage = "cash";
+    await renderCurrentPage();
+  });
+  const reportButton = createElement("button", "action-button dashboard-report-button", "Отчёт по смене");
+  reportButton.type = "button";
+  reportButton.addEventListener("click", async () => {
+    if (state.dashboardStoreFilter !== "all") state.selectedStoreId = state.dashboardStoreFilter;
+    state.activePage = "cash";
+    await renderCurrentPage();
+  });
+  const reopenButton = createElement("button", "action-button dashboard-reopen-button", "🔑 Разрешить повторное открытие");
+  reopenButton.type = "button";
+  reopenButton.hidden = true;
+  reopenButton.disabled = true;
+  reopenButton.title = "Повторное открытие смены пока не поддерживается новой базой.";
+  toolbar.append(filterField, shiftButton, reportButton, reopenButton, shiftStatus);
+  overviewPage.append(toolbar);
+
+  const grid = createElement("div", "dashboard-grid");
+  const expenseCard = createElement("section", "card dashboard-expense-card");
+  expenseCard.append(createElement("h3", "", "Расход из кассы"));
+  const expenseForm = createElement("form", "dashboard-expense-form");
+  const amount = createInput({ name: "amount", type: "number", placeholder: "0", required: true });
+  amount.id = "dashboard-expense-amount";
+  amount.min = "0.01";
+  amount.step = "0.01";
+  const reason = createInput({
+    name: "reason", placeholder: "Аренда, закупка, хозяйственные расходы",
+    required: true, maxLength: 80
+  });
+  reason.id = "dashboard-expense-reason";
+  const expenseStatus = createElement("p", "inline-status");
+  const saveExpense = createActionButton("Записать расход", "warning");
+  saveExpense.id = "saveExpenseButton";
+  expenseForm.append(
+    createField("Сумма (руб.)", amount),
+    createField("Причина", reason),
+    saveExpense,
+    expenseStatus
+  );
+  expenseForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const storeId = isSeller ? state.session.storeId : state.dashboardStoreFilter;
+    if (!storeId || storeId === "all") {
+      setStatus(expenseStatus, "Выберите конкретный доступный магазин для записи расхода!", "error");
+      return;
+    }
+    if (isSeller) {
+      const ownOpenShift = state.dashboardShifts.some((shift) =>
+        shift.storeId === storeId && shift.status === "open" &&
+        String(shift.openedBy) === String(state.session.id || "")
+      );
+      if (!ownOpenShift) {
+        setStatus(expenseStatus, "Откройте свою смену перед записью расхода.", "error");
+        return;
+      }
+    }
+    const amountKopecks = parseKopecks(amount.value);
+    if (!Number.isSafeInteger(amountKopecks) || amountKopecks <= 0) {
+      setStatus(expenseStatus, "Введите положительную сумму расхода.", "error");
+      amount.focus();
+      return;
+    }
+    if (!reason.value.trim()) {
+      setStatus(expenseStatus, "Укажите причину расхода.", "error");
+      reason.focus();
+      return;
+    }
+    if (typeof crypto?.randomUUID !== "function") {
+      setStatus(expenseStatus, "Браузер не поддерживает безопасный ID расхода.", "error");
+      return;
+    }
+    saveExpense.disabled = true;
+    setStatus(expenseStatus, "Сохраняем расход…");
+    try {
+      await apiRequest("/api/v1/expenses", {
+        method: "POST",
+        body: {
+          expenseId: crypto.randomUUID(),
+          storeId,
+          category: reason.value.trim(),
+          amountKopecks,
+          paymentMethod: "cash",
+          note: ""
+        }
+      });
+      amount.value = "";
+      reason.value = "";
+      await loadDashboardData();
+      renderOverview();
+    } catch (error) {
+      setStatus(expenseStatus, error.message || "Не удалось записать расход.", "error");
+    } finally {
+      saveExpense.disabled = false;
+    }
+  });
+  expenseCard.append(expenseForm);
+
+  const salaryCard = createElement("section", "card dashboard-salary-card");
+  salaryCard.id = "salaryCard";
+  salaryCard.append(createElement("h3", "", "Зарплата"));
+  if (isSeller) {
+    const salaryContent = createElement("div", "");
+    salaryContent.id = "salaryBlockContent";
+    salaryContent.append(createElement("p", "dashboard-module-unavailable",
+      "Расчёт зарплаты ещё не перенесён: ставки, начисления, отложенные суммы и выдача зарплаты пока не подключены к новой базе."));
+    salaryCard.append(salaryContent);
+  } else {
+    salaryCard.hidden = true;
+  }
+
+  const calendarCard = createElement("section", "card dashboard-calendar-card");
+  calendarCard.append(createElement("h3", "", "Календарь операций"));
+  const calendar = createElement("div", "dashboard-calendar");
+  calendar.id = "calendarWidget";
+  renderDashboardCalendar(calendar);
+  calendarCard.append(calendar);
+  grid.append(expenseCard, salaryCard, calendarCard);
+  overviewPage.append(grid);
+
+  if (isSeller) {
+    const breakButton = createElement("button", "action-button dashboard-break-button", "☕ Перерыв (10:00)");
+    breakButton.type = "button";
+    breakButton.disabled = true;
+    breakButton.title = "Управление перерывами ещё не перенесено в новую базу.";
+    const breakWrap = createElement("div", "dashboard-break-wrap");
+    breakWrap.append(breakButton);
+    overviewPage.append(breakWrap);
+  }
+
+  if (isAdmin) {
+    const setup = createElement("details", "dashboard-setup-details");
+    setup.append(
+      createElement("summary", "", "Настройка новой базы"),
+      createElement("p", "dashboard-setup-copy",
+        "Новая база пустая: старые записи и пользователи сюда не переносятся.")
+    );
+    const storesPanel = createElement("section", "module-data-card");
+    const storesHeader = createElement("div", "module-card-header");
+    storesHeader.append(
+      createElement("h3", "", state.workspace?.organization?.name || "Магазины"),
+      createElement("span", "record-count", String(stores.length))
+    );
+    storesPanel.append(storesHeader);
+    const storeList = createElement("div", "record-list");
+    for (const store of stores) storeList.append(renderStoreCard(store));
+    if (!storeList.children.length) {
+      storeList.append(createElement("p", "empty-copy", "Пока нет магазинов. Добавьте первый магазин, чтобы настроить рабочее пространство."));
+    }
+    storesPanel.append(storeList);
+
     const form = createElement("form", "inline-create-form");
     const storeName = createInput({ name: "name", placeholder: "Название магазина", required: true, maxLength: 100 });
     const address = createInput({ name: "address", placeholder: "Адрес (необязательно)", maxLength: 200 });
     const status = createElement("p", "inline-status");
     const submit = createActionButton("Добавить магазин");
-    form.append(
-      createField("Новый магазин", storeName),
-      createField("Адрес", address),
-      submit,
-      status
-    );
+    form.append(createField("Новый магазин", storeName), createField("Адрес", address), submit, status);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       submit.disabled = true;
@@ -445,7 +911,11 @@ function renderOverview() {
           body: { name: storeName.value.trim(), address: address.value.trim() }
         });
         state.workspace = await apiRequest("/api/v1/workspace");
-        renderCurrentPage();
+        state.dashboardStoreFilter = "all";
+        state.selectedStoreId = state.workspace?.stores?.[0]?.id || "";
+        renderHeaderContext();
+        await loadDashboardData();
+        renderOverview();
       } catch (error) {
         setStatus(status, error.message || "Не удалось добавить магазин.", "error");
       } finally {
@@ -453,17 +923,18 @@ function renderOverview() {
       }
     });
     storesPanel.append(form);
+    setup.append(storesPanel);
+    overviewPage.append(setup);
   }
-  overviewPage.append(storesPanel);
 
-  const guide = createElement("div", "empty-info");
-  guide.append(
-    createElement("span", "empty-info-icon", "i"),
-    createElement("span", "", "Сначала настройте магазины, затем добавьте товары и сотрудников. Старые данные сюда не переносятся.")
-  );
-  overviewPage.append(guide);
+  if (state.dashboardLoadError) {
+    overviewPage.prepend(createElement("p", "inline-status error dashboard-load-error", state.dashboardLoadError));
+  }
+  if (!stores.length) {
+    overviewPage.prepend(createElement("p", "empty-copy dashboard-no-stores",
+      "Для работы сначала создайте магазин в разделе «Настройка новой базы» ниже."));
+  }
 }
-
 async function loadProductPhotoUrls(products) {
   const keys = (products || []).map((product) => product.photoKey).filter(Boolean);
   const urls = {};
@@ -1874,6 +2345,11 @@ async function renderCurrentPage() {
   placeholderPage.hidden = state.activePage === "dashboard";
 
   if (state.activePage === "dashboard") {
+    try {
+      await loadDashboardData();
+    } catch (error) {
+      state.dashboardLoadError = error.message || "Не удалось загрузить данные главной страницы.";
+    }
     renderOverview();
     return;
   }
@@ -2023,6 +2499,7 @@ $("#mobile-nav").addEventListener("click", handleNavigationClick);
 $("#store-switcher").addEventListener("change", () => {
   if (!state.session || state.session.role !== "admin") return;
   state.selectedStoreId = $("#store-switcher").value;
+  if (state.session.role === "admin") state.dashboardStoreFilter = state.selectedStoreId;
   renderHeaderContext();
   renderCurrentPage();
 });
