@@ -46,8 +46,8 @@ resource "yandex_ydb_database_serverless" "easy" {
   }
 }
 
-# Single file/object store for Easy 2.0: photos, attachments and controlled exports.
-# Private by default, capped at 1 GiB, without versioning to avoid duplicate stored bytes.
+# The single file/object store for Easy 2.0: product photos, attachments, exports.
+# It is private, capped at 1 GiB, and has versioning disabled by default.
 resource "yandex_storage_bucket" "assets" {
   bucket        = var.assets_bucket_name
   folder_id     = var.folder_id
