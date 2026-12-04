@@ -33,7 +33,13 @@ test("rejects a key from another organization and traversal attempts", () => {
 });
 
 test("limits non-super-admin users to their assigned organization", async () => {
-  const dataStore = { get: async () => "Org A" };
+  const dataStore = {
+    get: async (path) => {
+      if (path === "stores_data/store-1") return "Store 1";
+      if (path === "store_orgs_data/store-1") return "org-a";
+      return null;
+    }
+  };
   const seller = { role: "seller", org: "org-a", store: "store-1", isSuperAdmin: false };
   assert.equal(await resolvePhotoOrgScope(seller, dataStore), "org-a");
   await assert.rejects(
@@ -44,7 +50,12 @@ test("limits non-super-admin users to their assigned organization", async () => 
 
 test("allows a super-admin to select only an existing organization", async () => {
   const dataStore = {
-    get: async (path) => path === "orgs_data/org-b" ? "Org B" : null
+    get: async (path) => {
+      if (path === "orgs_data/org-b") return "Org B";
+      if (path === "stores_data/store-1") return "Store 1";
+      if (path === "store_orgs_data/store-1") return "org-a";
+      return null;
+    }
   };
   const admin = { role: "admin", org: "mine", isSuperAdmin: true };
   assert.equal(await resolvePhotoOrgScope(admin, dataStore, "org-b"), "org-b");
@@ -56,7 +67,7 @@ test("allows a super-admin to select only an existing organization", async () =>
 
 test("rejects callers without an app role", async () => {
   await assert.rejects(
-    resolvePhotoOrgScope({ role: "viewer", org: "org-a" }, { get: async () => "Org A" }),
+    resolvePhotoOrgScope({ role: "viewer", org: "org-a" }, { get: async () => "org-a" }),
     FileScopeError
   );
 });
