@@ -173,3 +173,21 @@ textarea.form-input{resize:vertical}
   .sale-total{font-size:16px}
   .sale-record{grid-template-columns:1fr auto}
 }
+
+.finance-store-filter{max-width:360px;margin:0 0 16px}
+.finance-summary{
+  display:grid;gap:8px;padding:22px 24px;margin:0 0 24px;
+  border:1px solid #e5e3fb;border-radius:14px;background:#f5f4ff
+}
+.finance-summary-label{color:#7770b7;font-size:9px;font-weight:850;letter-spacing:.13em}
+.finance-summary-value{color:#433b98;font-size:clamp(25px,4vw,34px);font-weight:850;letter-spacing:-.04em}
+.finance-summary small{color:#88869e;font-size:10px;line-height:1.55}
+.expense-list-heading{margin:24px 0 12px}
+.expenses-list{margin-bottom:20px}
+.expense-record{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.expense-record .record-price{white-space:nowrap;color:#b14d6c}
+.expense-form{margin-top:18px}
+@media(max-width:680px){
+  .finance-summary{padding:18px}
+  .expense-record{grid-template-columns:minmax(0,1fr) auto}
+}
