@@ -22,7 +22,7 @@
 
 Не создавать Managed PostgreSQL, Compute VM, NAT Gateway, VPC, Serverless Containers, Container Registry и постоянные compute-ресурсы. В этой архитектуре Cloud Functions подключается к YDB через сервисную учётную запись и metadata authentication; отдельная пользовательская VPC для этого пути не нужна.
 
-Node.js 22 поддерживается Cloud Functions. API Gateway вызывает приватную функцию с помощью service account, которому назначена роль `functions.functionInvoker`; сама функция получает роль `ydb.editor` на конкретную YDB database и `storage.editor` на bucket.
+Node.js 22 поддерживается Cloud Functions. API Gateway вызывает приватную функцию с помощью service account, которому назначена роль `functions.functionInvoker`; сама функция получает роль `ydb.editor` на конкретную YDB database. Product-photo delivery continues through the existing Cloudflare R2 Worker.
 
 ## Ежемесячные бесплатные объёмы Yandex Cloud
 
@@ -35,7 +35,7 @@ Node.js 22 поддерживается Cloud Functions. API Gateway вызыв�
 | Cloud Logging | 5 ГБ записи + 1 ГБ хранения | по тарифу |
 | Исходящий трафик | первые 100 ГБ для этих serverless-сервисов | по тарифу |
 
-YDB автоматически хранит две полные резервные копии за два последних дня бесплатно. Резервные копии по требованию в Object Storage учитываются отдельно.
+YDB автоматически хранит две полные резервные копии за два последних дня бесплатно. Долгосрочные экспорты/архивы можно хранить в R2 после настройки отдельного закрытого пути; сам текущий Worker публично отдаёт только stock-products prefix.
 
 **Общий характер free tier:** квоты применяются к платежному аккаунту, а не к одному cloud. Все связанные с этим платежным аккаунтом облака/организации расходуют их совместно; потребление других проектов уменьшает остаток для Easy.
 
@@ -58,7 +58,7 @@ YDB автоматически хранит две полные резервны
 1. Оставить Cloud Functions без prepared instances/minimum instances.
 2. В YDB не задавать provisioned RCU и почасовую выделенную пропускную способность; активная Terraform-конфигурация ставит их в 0.
 3. Ограничить YDB storage size limit до 1 ГБ.
-4. Ограничить Object Storage bucket размером 1 GiB; не включать versioning для фотографий.
+4. Оставить фото в существующем R2 bucket; следить за лимитами 10 GB-month, 1 млн Class A и 10 млн Class B. Не создавать дубликат фотоархива в Yandex.
 5. На API включить application-level rate limiting по пользователю/сессии, batch-операции и защиту от повторной отправки. До выпуска API проверить актуальную доступность ограничителей на уровне Gateway.
 6. Убрать частые независимые realtime/listener запросы: свести их к пакетному чтению и cursor-based polling/change feed с обоснованным интервалом.
 7. Считать и логировать количество API вызовов, Function invocation, RU, хранимых гигабайт и object operations.
@@ -74,11 +74,11 @@ Backend остаётся Node.js. Вместо PostgreSQL driver и SQL мигр
 
 Realtime-поведение пересобрать экономно: объединить подписки, передавать курсор изменений и получать изменения пакетами. Не выполнять отдельный Function/API Gateway вызов на каждый старый Firebase listener. Замерить фактическое количество вызовов на одном активном устройстве и на нескольких устройствах до миграции.
 
-Для фотографий использовать приватный Object Storage с выдачей backend-ом короткоживущих upload/download URL. До этого отдельно измерить объём существующего R2/photo-архива; если он существенно больше 1 ГБ, решить, оставить ли текущий R2 на переходный период или расширять Object Storage с учётом бюджета.
+Для фотографий оставить существующий Cloudflare R2 bucket/Worker. До отключения Firebase заменить текущую проверку username/password в Worker на short-lived signed upload token, выпущенный YDB backend. Worker проверяет signature, expiry, org/store scope и object key prefix. Реальное развертывание Worker и текущий Cloudflare plan ещё не подтверждены.
 
 ## Что уже изменено в GitHub
 
-- `infra/yandex-cloud/main.tf` заменён: Serverless YDB + приватный bucket 1 GiB + service account/IAM.
+- `infra/yandex-cloud/main.tf` заменён: Serverless YDB + runtime service account + YDB/logging IAM; Yandex bucket не создаётся.
 - Убраны VPC/subnets/security group, Managed PostgreSQL, PostgreSQL user/database и Container Registry.
 - `variables.tf` и `outputs.tf` обновлены под YDB.
 - `deploy.ps1` и `deploy.sh` работают только в режиме plan; apply они не запускают.
@@ -101,7 +101,8 @@ Realtime-поведение пересобрать экономно: объед�
 - YDB Serverless pricing: https://yandex.cloud/ru/docs/ydb/pricing/serverless
 - Cloud Functions pricing: https://yandex.cloud/ru/docs/functions/pricing
 - API Gateway pricing: https://yandex.cloud/ru/docs/api-gateway/pricing
-- Object Storage pricing: https://yandex.cloud/ru/docs/storage/pricing
+- Cloudflare R2 pricing: https://developers.cloudflare.com/r2/pricing/
+- Cloudflare Workers Free limits: https://developers.cloudflare.com/workers/platform/limits/
 - Node.js runtimes: https://yandex.cloud/ru/docs/functions/lang/nodejs
 - YDB from Node.js Cloud Function: https://yandex.cloud/ru/docs/ydb/tutorials/connect-from-cf-nodejs
 - API Gateway Cloud Functions integration: https://yandex.cloud/ru/docs/api-gateway/concepts/extensions/cloud-functions
