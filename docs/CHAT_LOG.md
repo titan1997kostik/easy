@@ -186,3 +186,10 @@ Terraform снова содержит Yandex Object Storage bucket: private, max
 Файлы из старой Cloudflare R2/Worker интеграции — только legacy migration source. Нужно экспортировать, перенести в Yandex Object Storage, сверить object counts/SHA-256, переключить frontend/backend и только после проверки вывести старую интеграцию из эксплуатации. Не проектировать две файловые площадки.
 
 Для S3 API Yandex рекомендует IAM-token auth для сервисного аккаунта. IAM token не передавать браузеру. Pre-signed URLs требуют static access keys; first implementation can proxy transfers via backend IAM-token auth until secure key storage/rotation is designed. CI rerun required after Terraform update; no live plan/apply and no cloud resources created.
+
+
+## 2026-12-04 — CI confirmed after restoring Yandex Object Storage
+
+Terraform CI runs 47300957732 and 47300950263 both completed successfully: formatting check, provider init without backend, and Terraform validate all passed with `yandex_ydb_database_serverless`, private `yandex_storage_bucket`, runtime service account, YDB database IAM member, bucket IAM binding and logging IAM member.
+
+Final target is Yandex Cloud only: YDB Serverless for structured data + Yandex Object Storage for all files. R2 is not to be used; previous R2-retention recommendation was an error and is superseded. Legacy R2/Worker code is only a source to export/migrate, verify checksums, then retire. Terraform scripts remain plan-only. No authenticated live plan/apply and no cloud resource creation. Production/default `main` unchanged.
