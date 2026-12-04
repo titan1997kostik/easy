@@ -606,7 +606,7 @@
   function setStatus(msg,isError){ var el=document.getElementById('stockStatus'); if(el){el.textContent=msg || '';el.style.color=isError?'#b42318':'var(--text-light)';} }
 
   function stockPhotoApiUrl(){
-    return String(window.EASY_PHOTO_API_URL||'').trim().replace(/\\/+$/,'');
+    var url=String(window.EASY_PHOTO_API_URL||'').trim();while(url.charAt(url.length-1)==='/')url=url.slice(0,-1);return url;
   }
   function uploadStockPhotoToYandex(file,record,onProgress){
     var apiUrl=stockPhotoApiUrl(),activeUser=user();
@@ -1666,7 +1666,7 @@
     var upload=Promise.resolve();
     if(file){
       upload=uploadStockPhotoToYandex(file,record,function(percent){
-        if(saveButton)saveButton.textContent='Загружаем фото в R2… '+percent+'%';
+        if(saveButton)saveButton.textContent='Загружаем фото в Yandex Cloud… '+percent+'%';
       });
       if(saveButton)saveButton.textContent='Подготавливаем фото для R2…';
     }
@@ -2284,7 +2284,7 @@
       if(!/^image\\//i.test(file.type)){alert('Выберите файл изображения.');return;}
       if(file.size>8*1024*1024){alert('Фото должно быть не больше 8 МБ.');return;}
       setStatus('Подготавливаем фотографию для Yandex Object Storage…');
-      uploadStockPhotoToYandex(file,p,function(percent){setStatus('Загружаем фото в R2… '+percent+'%');}).then(function(result){
+      uploadStockPhotoToYandex(file,p,function(percent){setStatus('Загружаем фото в Yandex Cloud… '+percent+'%');}).then(function(result){
         var patch={};
         patch[PRODUCTS_PATH+'/'+id+'/photoUrl']=result.url;
         patch[PRODUCTS_PATH+'/'+id+'/photoKey']=result.key;
@@ -2296,8 +2296,8 @@
           p.photoUrl=result.url;p.photoKey=result.key;p.photoStorage='yandex';delete p.photoPublicId;p.updatedAt=Date.now();
           addAuditSafe('stock_product_photo','Продавец обновил фото товара: '+(p.name||id));
           setStatus('Фотография сохранена в Yandex Object Storage.');render();
-        }).catch(function(e){setStatus('');alert('Фото уже загружено в R2, но не удалось сохранить карточку: '+(e&&e.message||e));});
-      }).catch(function(error){setStatus('');console.error('R2 photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в R2.');});
+        }).catch(function(e){setStatus('');alert('Фото уже загружено в Yandex Object Storage, но не удалось сохранить карточку: '+(e&&e.message||e));});
+      }).catch(function(error){setStatus('');console.error('Yandex photo upload failed:',error);alert(error&&error.message||'Не удалось загрузить фотографию в Yandex Object Storage.');});
     },{once:true});
     input.click();
   }
