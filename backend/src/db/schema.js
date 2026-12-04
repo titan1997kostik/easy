@@ -46,6 +46,7 @@ const statements = [
   (sql) => sql`CREATE TABLE IF NOT EXISTS easy_auth_sessions (
     session_id Utf8 NOT NULL,
     user_id Utf8 NOT NULL,
+    username Utf8 NOT NULL,
     refresh_hash Utf8 NOT NULL,
     expires_at Timestamp NOT NULL,
     revoked Bool NOT NULL,
@@ -82,4 +83,4 @@ export async function ensureYdbSchema(sql) {
   for (const execute of statements) await execute(sql);
 }
 
-export const YDB_SCHEMA_VERSION = "004";
+export const YDB_SCHEMA_VERSION = "005";
