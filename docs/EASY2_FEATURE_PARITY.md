@@ -1,5 +1,25 @@
 # Easy 2.0 — functional parity matrix
 
+# MAIN PROJECT RULE — EXACT LEGACY EASY COPY
+
+**This migration is not a redesign. Easy 2.0 must reproduce the currently working Easy app as closely as possible, so existing users cannot notice a difference in how it looks or works.** Preserve the legacy visual design, navigation structure/order, section and tab names, labels, buttons, forms, tables, dialogs, layout, responsive behavior, role visibility, validations, calculations, business rules, reports, notifications, error/empty states and complete user workflows.
+
+Only the underlying infrastructure/storage/synchronization is to move to Yandex Cloud. Do not invent, rename, reorder, simplify, remove, or replace legacy UI/flows with placeholders unless the user explicitly approves that specific product change. Implement one bounded parity block per request; compare it to the legacy source before coding and verify it afterward.
+
+The existing empty-database decision is separate: this exact-copy requirement does not authorize importing old users or business records. Do not change the data-import decision without explicit approval.
+
+**Current assessment: parity is not achieved.** The current clean frontend has a new purple design and navigation structure, while multiple legacy pages and workflows are missing or represented by placeholders. Passing API/unit tests does not establish visual or workflow equivalence.
+
+## Required acceptance gates for every migrated block
+
+- Legacy source, exact labels and control inventory identified first.
+- Screen structure, order, spacing, colors, typography, tables, dialogs and responsive layouts compared against legacy on desktop and mobile.
+- Every button/control mapped to the same user-visible action and equivalent result.
+- Admin/seller access, store scope, validation, calculations, confirmations, error states and edge cases verified.
+- Browser-level regression evidence added; API tests alone are insufficient.
+- Differences remain explicitly marked partial/missing until resolved. Never mark full parity based only on backend availability.
+
+
 Last reviewed: 2026-12-04  
 Legacy source: `main/index.html` navigation definitions around lines 12465–12570 plus `stock.js` modules.  
 Clean target: `easy-v2/yandex-cloud`, frontend `easy2/`, active API handler `backend/src/clean/handler.js`.
@@ -31,7 +51,7 @@ The dashboard also contains quick actions for a purchase journal, sale, expense,
 
 ## Current clean navigation
 
-The new `easy2/index.html` exposes: Overview, Sales, Products, Stock, Finance, Team and Settings. This is a cleaner starting shell, but it is not yet a one-to-one copy of the old menu.
+The new `easy2/index.html` currently exposes: Overview, Sales, Products, Stock, Finance, Cash, Team and Settings. This is a different menu from the legacy 16-page navigation and is **not** a one-to-one copy. The new purple theme, login/workspace layout and some placeholder pages also differ from legacy.
 
 ## Feature mapping
 
@@ -74,6 +94,7 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 
 ## Recommended implementation order
 
+0. Build a complete legacy UI/UX inventory (all pages, nested tabs, buttons, dialogs, forms, roles, workflows and responsive states) and record a baseline difference map before choosing the next implementation block.
 1. Finish POS parity: multi-line checkout, discount, split payment and partial/full line returns are implemented; add detailed receipt view and confirm receipt/acquiring/tax reporting rules.
 2. Finish inventory/purchasing: purchases, suppliers, receive-to-store, transfers, stock thresholds, queue and offline replay.
 3. Finish shift/cash: backend and frontend open/close/current shift/history/report are implemented; add collections/deposits/withdrawals, manual adjustments, offline/reopen parity and live YDB/browser reconciliation.
