@@ -77,13 +77,13 @@ The production Easy app and `main` branch must remain unchanged until the new ve
 
 The PostgreSQL scaffold described earlier in this README is now a **provisional prototype only**, not the production architecture. The user has set a strict recurring budget target of no more than 500 RUB/month. The previous Managed PostgreSQL proposal (11,882.88 RUB/month for the smallest standard two-host cluster) was rejected and removed from active Terraform.
 
-Production target is Yandex Cloud Functions (Node.js 22) + API Gateway + YDB Serverless + the existing Cloudflare R2 Worker/bucket for product photos. The current PostgreSQL pool, SQL migration runner and SQL schema must be replaced with YDB Node.js SDK/YQL before deployment. Generic Firebase path, push-ID and scrypt helpers may be reused after review. The current HTTP server is health-only and is not a production API.
+Production target is Yandex Cloud Functions (Node.js 22) + API Gateway + YDB Serverless + private Yandex Object Storage for all product photos, attachments and files. The current PostgreSQL pool, SQL migration runner and SQL schema must be replaced with YDB Node.js SDK/YQL before deployment. Generic Firebase path, push-ID and scrypt helpers may be reused after review. The current HTTP server is health-only and is not a production API.
 
 See docs/EASY2_BUDGET_PLAN.md, docs/EASY2_BACKEND_CONTRACT.md and infra/yandex-cloud/README.md for the authoritative architecture, free-tier limits, budget controls and deployment gates. Free tier is shared at billing-account level and is not a hard spending cap. Do not promise an actual bill <=500 RUB until load tests and headroom checks are complete.
 
 
 ## Photo storage cost decision — 2026-12-04
 
-Keep the existing Cloudflare R2 bucket/Worker integration for product photos; do not provision a duplicate Yandex Object Storage bucket. The repository contains a binding to the bucket named easy-stock-product-photos, but actual deployment and the current Cloudflare account plan have not been verified. R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B and free egress. Workers Free currently includes 100,000 requests/day and 10 ms CPU/invocation; the Workers Paid plan has a $5/month minimum and may exceed the whole-app 500 RUB budget.
+Use the Yandex Object Storage bucket defined in Terraform for every Easy 2.0 file. The old Cloudflare R2 Worker is legacy only; export its current objects, upload to Yandex, verify counts and SHA-256 and then switch the app. Do not keep R2 as a second active storage provider.
 
-The current photo Worker checks Easy username/password against Firebase. Before the Firebase cut-over, replace this with a short-lived signed upload token issued by the YDB backend. The Worker must validate signature, expiry, organization/store scope, key prefix, MIME type and size; never send raw Easy passwords to the Worker.
+Object Storage is private. Backend calls the Yandex S3 API using the runtime service-account IAM token; never expose that token to the browser. The Yandex docs recommend IAM-token authentication. Pre-signed URLs require static access keys, so use them only after a secure Lockbox/rotation design is approved; otherwise proxy files through the backend. Validate user/org/store scope, allowed object-key prefix, MIME type and size.
