@@ -7,6 +7,13 @@ const commonHeaders = {
   "Referrer-Policy": "no-referrer"
 };
 
+export function getContextIamToken(context = {}) {
+  const token = context.token;
+  if (typeof token === "string") return token;
+  if (token && typeof token.access_token === "string") return token.access_token;
+  return process.env.YDB_ACCESS_TOKEN_CREDENTIALS || "";
+}
+
 function getRequestPath(event) {
   const rawPath = event?.rawPath || event?.path || event?.url || "/";
   try {
@@ -40,7 +47,7 @@ export async function handleRequest(event = {}, context = {}) {
     try {
       client = await createYdbClient({
         connectionString: process.env.YDB_CONNECTION_STRING,
-        token: context.token || process.env.YDB_ACCESS_TOKEN_CREDENTIALS
+        token: getContextIamToken(context)
       });
       const [rows] = await client.sql`SELECT 1 AS ready;`;
       const ready = Number(rows?.[0]?.ready) === 1;
