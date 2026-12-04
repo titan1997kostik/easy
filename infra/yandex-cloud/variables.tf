@@ -11,7 +11,7 @@ variable "folder_id" {
 }
 
 variable "assets_bucket_name" {
-  description = "Unique private Yandex Object Storage bucket for Easy 2.0 files."
+  description = "Globally unique private Yandex Object Storage bucket for Easy 2.0."
   type        = string
   default     = "easy-v2-assets-b1gqbp89r7p9jt0khnf4"
 
