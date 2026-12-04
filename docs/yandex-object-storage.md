@@ -65,3 +65,13 @@ The browser endpoint is configured in `photo-config.js`. Do not place IAM tokens
 - Old Cloudinary URLs remain in older records; they are not rewritten automatically.
 - The previous Cloudflare R2 worker is no longer used by the browser app.
 - Existing Firebase data and product stock records remain unchanged.
+
+## Backup archive guarantees and limits
+
+- A new `.easybackup` file contains the full Firebase Realtime Database snapshot plus the binary contents of every product photo URL found in photo/image fields. It does not depend on the old image objects remaining available after export.
+- The ZIP entries are encrypted with AES-GCM; the archive key is derived from the separate archive password using PBKDF2-SHA256 (310,000 iterations). Losing that password makes the archive unrecoverable.
+- Restore re-uploads archived image bytes to the currently configured Yandex bucket, updates each saved `photoUrl` and `photoKey`, then replaces the Firebase root. A safety archive is created and the operator must confirm it was downloaded before replacement begins.
+- Restoring a full root replaces all current Firebase records, including users and settings. Do not test restore against live data unless you intend to roll the complete database back to the archive timestamp.
+- The archive includes data already synchronized to Firebase. The browser checks the local stock/move queues on the administrator's device, but it cannot read unsynchronized edits held only on another disconnected device. Bring every user device online and let it synchronize before exporting.
+- The photo bytes remain portable even if the original bucket objects disappear. Automatic restore currently targets the existing Yandex bucket; if the Yandex account or destination bucket itself is unavailable, configure an available destination object store before restoring.
+- Legacy JSON backup versions 1 and 2 can still be imported, but they do not contain photo binaries.
