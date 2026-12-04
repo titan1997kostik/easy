@@ -1,0 +1,272 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createCleanSalesService, CleanSalesError } from "../src/clean/sales.js";
+
+const SALE_ID = "123e4567-e89b-42d3-a456-426614174000";
+
+function copyState(state) {
+  return {
+    organizations: new Map([...state.organizations].map(([key, row]) => [key, { ...row }])),
+    stores: new Map([...state.stores].map(([key, row]) => [key, { ...row }])),
+    products: new Map([...state.products].map(([key, row]) => [key, { ...row }])),
+    balances: new Map([...state.balances].map(([key, row]) => [key, { ...row }])),
+    sales: new Map([...state.sales].map(([key, row]) => [key, { ...row }])),
+    saleItems: new Map([...state.saleItems].map(([key, row]) => [key, { ...row }])),
+    payments: new Map([...state.payments].map(([key, row]) => [key, { ...row }])),
+    movements: new Map([...state.movements].map(([key, row]) => [key, { ...row }])),
+    cash: new Map([...state.cash].map(([key, row]) => [key, { ...row }])),
+    audits: state.audits.map((row) => ({ ...row }))
+  };
+}
+
+function makeDb() {
+  let state = {
+    organizations: new Map([["org-a", {
+      org_id: "org-a", currency: "RUB", is_active: true
+    }]]),
+    stores: new Map([["org-a|store-a", {
+      org_id: "org-a", store_id: "store-a", is_active: true
+    }]]),
+    products: new Map([["product-a", {
+      org_id: "org-a", product_id: "product-a", name: "Чай",
+      price_kopecks: 12500, is_active: true
+    }]]),
+    balances: new Map([["org-a|store-a|product-a", {
+      org_id: "org-a", store_id: "store-a",
+      product_id: "product-a", quantity: 5
+    }]]),
+    sales: new Map(),
+    saleItems: new Map(),
+    payments: new Map(),
+    movements: new Map(),
+    cash: new Map(),
+    audits: []
+  };
+
+  function bind(getState, onCommit = null) {
+    const sql = async (strings, ...values) => {
+      const current = getState();
+      const query = strings.join(" ").replace(/\s+/gu, " ").trim();
+
+      if (query.includes("FROM app_organizations")) {
+        const row = current.organizations.get(String(values[0]));
+        return [row ? [{ ...row }] : []];
+      }
+      if (query.includes("FROM app_stores")) {
+        const row = current.stores.get(`${values[0]}|${values[1]}`);
+        return [row ? [{ ...row }] : []];
+      }
+      if (query.includes("FROM app_products")) {
+        const row = current.products.get(String(values[1]));
+        return [row && row.org_id === String(values[0]) ? [{ ...row }] : []];
+      }
+      if (query.includes("FROM app_sales") && query.includes("AND sale_id =")) {
+        const row = current.sales.get(`${values[0]}|${values[1]}|${values[2]}`);
+        return [row ? [{ ...row }] : []];
+      }
+      if (query.includes("FROM app_sales")) {
+        const rows = [...current.sales.values()]
+          .filter((row) => row.org_id === String(values[0]) && row.store_id === String(values[1]));
+        return [rows.map((row) => ({ ...row }))];
+      }
+      if (query.includes("FROM app_stock_balances")) {
+        const row = current.balances.get(`${values[0]}|${values[1]}|${values[2]}`);
+        return [row ? [{ quantity: row.quantity }] : []];
+      }
+      if (query.startsWith("INSERT INTO app_sales")) {
+        const [orgId, storeId, saleId, cashierUserId, subtotal, discount,
+          total, currency, requestHash] = values;
+        const key = `${orgId}|${storeId}|${saleId}`;
+        if (current.sales.has(key)) throw new Error("duplicate sale primary key");
+        current.sales.set(key, {
+          org_id: orgId, store_id: storeId, sale_id: saleId,
+          cashier_user_id: cashierUserId, status: "paid",
+          subtotal_kopecks: subtotal, discount_kopecks: discount,
+          total_kopecks: total, currency, request_hash: requestHash
+        });
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_sale_items")) {
+        const [orgId, storeId, saleId, lineId, productId,
+          productName, quantity, unitPrice, lineTotal] = values;
+        current.saleItems.set(`${orgId}|${storeId}|${saleId}|${lineId}`, {
+          org_id: orgId, store_id: storeId, sale_id: saleId,
+          line_id: lineId, product_id: productId,
+          product_name_snapshot: productName, quantity,
+          unit_price_kopecks: unitPrice, line_total_kopecks: lineTotal
+        });
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_sale_payments")) {
+        const [orgId, storeId, paymentId, saleId, method, amount, actor] = values;
+        current.payments.set(`${orgId}|${storeId}|${paymentId}`, {
+          org_id: orgId, store_id: storeId, payment_id: paymentId,
+          sale_id: saleId, payment_method: method,
+          amount_kopecks: amount, actor_user_id: actor
+        });
+        return [[]];
+      }
+      if (query.startsWith("UPSERT INTO app_stock_balances")) {
+        const [orgId, storeId, productId, quantity] = values;
+        current.balances.set(`${orgId}|${storeId}|${productId}`, {
+          org_id: orgId, store_id: storeId, product_id: productId, quantity
+        });
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_stock_movements")) {
+        const [orgId, storeId, movementId, productId, delta, after, reason, actor] = values;
+        current.movements.set(`${orgId}|${storeId}|${movementId}`, {
+          org_id: orgId, store_id: storeId, movement_id: movementId,
+          product_id: productId, movement_type: "sale",
+          quantity_delta: delta, quantity_after: after,
+          reason, actor_user_id: actor
+        });
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_cash_entries")) {
+        const [orgId, storeId, entryId, amount, currency, note, actor] = values;
+        current.cash.set(`${orgId}|${storeId}|${entryId}`, {
+          org_id: orgId, store_id: storeId, entry_id: entryId,
+          entry_type: "sale_payment", amount_kopecks: amount,
+          currency, note, actor_user_id: actor
+        });
+        return [[]];
+      }
+      if (query.startsWith("UPSERT INTO app_audit_events")) {
+        current.audits.push({
+          org_id: values[0], event_id: values[1], actor_user_id: values[2],
+          entity_id: values[3], details_json: values[4]
+        });
+        return [[]];
+      }
+      throw new Error("Unexpected fake YDB statement: " + query);
+    };
+
+    sql.begin = async (_options, callback) => {
+      const draft = copyState(getState());
+      const result = await callback(bind(() => draft));
+      onCommit?.(draft);
+      return result;
+    };
+    return sql;
+  }
+
+  return {
+    get state() { return state; },
+    sql: bind(() => state, (draft) => { state = draft; })
+  };
+}
+
+const admin = {
+  sub: "admin-1", role: "admin", org: "org-a",
+  store: "all", isSuperAdmin: true
+};
+
+const saleInput = {
+  saleId: SALE_ID,
+  storeId: "store-a",
+  items: [{ productId: "product-a", quantity: 1 }],
+  discountKopecks: 500,
+  payments: [{ paymentMethod: "cash", amountKopecks: 12000 }]
+};
+
+test("creates a paid sale, deducts stock and records cash/payment atomically", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  const result = await service.createSale(admin, saleInput);
+
+  assert.equal(result.totalKopecks, 12000);
+  assert.equal(result.subtotalKopecks, 12500);
+  assert.equal(result.replayed, false);
+  assert.equal(db.state.sales.size, 1);
+  assert.equal(db.state.saleItems.size, 1);
+  assert.equal(db.state.payments.size, 1);
+  assert.equal(db.state.movements.size, 1);
+  assert.equal(db.state.cash.size, 1);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
+  assert.equal(db.state.audits.length, 1);
+});
+
+test("repeating the same sale ID returns the original sale without a second stock deduction", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  const first = await service.createSale(admin, saleInput);
+  const second = await service.createSale(admin, saleInput);
+
+  assert.equal(first.totalKopecks, second.totalKopecks);
+  assert.equal(second.replayed, true);
+  assert.equal(db.state.sales.size, 1);
+  assert.equal(db.state.payments.size, 1);
+  assert.equal(db.state.cash.size, 1);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
+});
+
+test("rejects reuse of a sale ID for a different request", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, saleInput);
+  await assert.rejects(
+    service.createSale(admin, {
+      ...saleInput,
+      items: [{ productId: "product-a", quantity: 2 }],
+      payments: [{ paymentMethod: "cash", amountKopecks: 24500 }]
+    }),
+    (error) => error instanceof CleanSalesError &&
+      error.statusCode === 409 && error.code === "idempotency_conflict"
+  );
+});
+
+test("rejects payment mismatch without modifying the database", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await assert.rejects(
+    service.createSale(admin, {
+      ...saleInput,
+      payments: [{ paymentMethod: "cash", amountKopecks: 100 }]
+    }),
+    (error) => error instanceof CleanSalesError && error.message.includes("must equal")
+  );
+  assert.equal(db.state.sales.size, 0);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
+});
+
+test("rejects sales that exceed stock and leaves all tables unchanged", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await assert.rejects(
+    service.createSale(admin, {
+      ...saleInput,
+      items: [{ productId: "product-a", quantity: 6 }],
+      discountKopecks: 0,
+      payments: [{ paymentMethod: "cash", amountKopecks: 75000 }]
+    }),
+    (error) => error instanceof CleanSalesError && error.code === "insufficient_stock"
+  );
+  assert.equal(db.state.sales.size, 0);
+  assert.equal(db.state.saleItems.size, 0);
+  assert.equal(db.state.movements.size, 0);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
+});
+
+test("seller can sell in the assigned store but cannot sell in another store", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  const seller = { ...admin, sub: "seller-1", role: "seller", store: "store-a", isSuperAdmin: false };
+  const result = await service.createSale(seller, saleInput);
+  assert.equal(result.totalKopecks, 12000);
+
+  await assert.rejects(
+    service.createSale(seller, { ...saleInput, saleId: "223e4567-e89b-42d3-a456-426614174000", storeId: "other-store" }),
+    (error) => error instanceof CleanSalesError && error.statusCode === 403
+  );
+});
+
+test("lists sales only for the selected authorized store", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, saleInput);
+  const rows = await service.listSales(admin, { storeId: "store-a" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, SALE_ID);
+  assert.equal(rows[0].totalKopecks, 12000);
+});
