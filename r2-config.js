@@ -1,4 +1,3 @@
-// Адрес Cloudflare Worker, который обслуживает R2.
-// После публикации Worker укажите здесь его полный адрес, например:
-// https://easy-r2-photos.<ваш-поддомен>.workers.dev
-window.EASY_R2_PHOTO_API_URL = "";
+// Endpoint of the Yandex Cloud Function that receives product photos and writes them to Yandex Object Storage.
+// Example: https://functions.yandexcloud.net/<function-id>
+window.EASY_PHOTO_API_URL = "";
