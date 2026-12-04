@@ -357,12 +357,51 @@ test("full sale return restores stock and reverses cash in one transaction", asy
   assert.equal(result.totalKopecks, 12000);
   assert.equal(db.state.returns.size, 1);
   assert.equal(db.state.returnItems.size, 1);
+  assert.equal([...db.state.returnItems.values()][0].line_total_kopecks, 12000);
   assert.equal(db.state.sales.get("org-a|store-a|" + SALE_ID).status, "returned");
   assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
   assert.equal(db.state.movements.size, 2);
   assert.equal(db.state.cash.size, 2);
   assert.equal([...db.state.cash.values()].reduce((sum, row) => sum + row.amount_kopecks, 0), 0);
   assert.equal(db.state.audits.length, 2);
+});
+
+test("multi-line discounted return items reconcile exactly to the receipt total", async () => {
+  const db = makeDb();
+  db.state.products.set("product-b", {
+    org_id: "org-a", product_id: "product-b", name: "Кофе",
+    price_kopecks: 5000, is_active: true
+  });
+  db.state.balances.set("org-a|store-a|product-b", {
+    org_id: "org-a", store_id: "store-a",
+    product_id: "product-b", quantity: 4
+  });
+  const service = createCleanSalesService(db.sql);
+  const saleId = "923e4567-e89b-42d3-a456-426614174000";
+  await service.createSale(admin, {
+    saleId,
+    storeId: "store-a",
+    items: [
+      { productId: "product-a", quantity: 2 },
+      { productId: "product-b", quantity: 1 }
+    ],
+    discountKopecks: 1000,
+    payments: [{ paymentMethod: "card", amountKopecks: 29000 }]
+  });
+
+  const result = await service.createReturn(admin, {
+    returnId: "a23e4567-e89b-42d3-a456-426614174000",
+    saleId,
+    storeId: "store-a"
+  });
+  const returnLineTotal = [...db.state.returnItems.values()]
+    .reduce((sum, row) => sum + row.line_total_kopecks, 0);
+
+  assert.equal(result.totalKopecks, 29000);
+  assert.equal(returnLineTotal, 29000);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
+  assert.equal(db.state.balances.get("org-a|store-a|product-b").quantity, 4);
+  assert.equal(db.state.cash.size, 0);
 });
 
 test("repeating the same return ID does not restore stock or reverse cash twice", async () => {
