@@ -72,8 +72,12 @@ Frontend остаётся на GitHub Pages на переходный перио
 
 - Не делать bucket публичным целиком.
 - Backend выдаёт доступ на конкретный объект/загрузку после проверки пользователя, организации и магазина.
-- Yandex Object Storage поддерживает AWS S3 API с IAM-токеном; документация рекомендует IAM-token auth как безопасный вариант и указывает, что он не требует подписи запроса. Не передавать IAM-токен браузеру.
-- Для прямых upload/download URL использовать только проверенный механизм краткоживущих полномочий; pre-signed URL по текущей документации требуют статический ключ. Не создавать/не сохранять статические ключи без безопасного хранения и ротации. На первом этапе допустим proxy через backend с IAM-токеном.
+- Yandex Object Storage поддерживает S3 API с IAM-токеном, а IAM API умеет выпускать краткоживущие ephemeral access keys для service accounts. Для прямой browser upload/download использовать только ephemeral credentials, не static keys.
+- Runtime Function service account получает folder-level `iam.serviceAccounts.ephemeralAccessKeyAdmin` только для выпуска temporary keys. ID signer service account фиксирован в Function env, а не берётся из запроса. Отдельный signer SA имеет `storage.editor` только на Easy bucket.
+- Каждая ephemeral session policy должна включать только точный `arn:aws:s3:::<bucket>/<object-key>` и ровно один action (`s3:PutObject`, `s3:GetObject` или `s3:DeleteObject`). IAM API ограничивает inline policy 2048 символами; для photo reads подписывается максимум пять ключей за вызов.
+- Upload policy возвращается как S3 presigned POST с MIME allowlist JPEG/PNG/WebP, максимум 8 MiB и TTL 5 минут. GET URL живёт 3 минуты; ephemeral key выдаётся на 15 минут. Не передавать runtime IAM token, ephemeral secret/session token или другие ключи браузеру.
+- API Gateway ограничивает входящий запрос/ответ 2,5 МБ, поэтому фото не проксировать через Gateway: браузер загружает файл напрямую в приватный Object Storage по presigned POST. API Gateway передаёт только маленький JSON для выдачи политики и URL.
+- Эфемерные ключи автоматически истекают, досрочный отзыв недоступен. Учитывать это при выборе TTL и не выдавать широкие bucket/prefix policy.
 - Не передавать секреты хранилища во frontend и не включать их в GitHub.
 - Старую Cloudflare R2/Worker интеграцию считать legacy: сохранить её исходный код только до завершения переноса, экспортировать объекты, сверить количество/хеши, переключить Easy на Yandex Object Storage и только после проверки отключить старую интеграцию.
 
@@ -81,7 +85,7 @@ Frontend остаётся на GitHub Pages на переходный перио
 
 - Активный Terraform использует YDB Serverless и Yandex Object Storage STANDARD в одном Yandex Cloud.
 - Bucket закрытый, ограничен 1 GiB, без versioning; добавлены CORS для GitHub Pages и локальной разработки.
-- Runtime service account имеет отдельные права на YDB и конкретный Object Storage bucket, а также запись логов.
+- Runtime service account имеет `ydb.editor` на database, `logging.writer` на folder и ephemeral-key issuance permission на folder. Отдельный storage-signer SA имеет `storage.editor` только на Easy bucket; сами временные ключи ограничены точным объектом/action.
 - Managed PostgreSQL, VPC, NAT, Serverless Containers и Container Registry не создаются.
 - Windows/Linux scripts остаются plan-only: init/fmt/validate/plan, без terraform apply.
 
