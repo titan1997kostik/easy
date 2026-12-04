@@ -138,3 +138,6 @@ Free tier YDB, Functions, API Gateway, Object Storage и Logging общий на
 Backend подмодуль пока остаётся PostgreSQL prototype (pg pool, SQL migrations/schema), health-only HTTP service, generic Firebase path/push-ID/scrypt helpers; он не является целевым production backend. Backend CI run 47297260493 прошёл: syntax checks и все 15 unit tests. Нужно заменить PostgreSQL части на YDB SDK/YQL, реализовать auth/role-org-store checks, transactional domain operations, idempotency, batched realtime cursor sync и Cloud Function/API Gateway.
 
 Старое приложение и main не трогать. Все работы вести в easy-v2/yandex-cloud. Повторно не запрашивать уже известные Cloud ID, Folder ID, billing status, Windows setup. Перед любым terraform apply сначала показать точный plan и текущий itemized estimate, получить отдельное согласие пользователя.
+
+
+Дополнение к budget-plan: старая API Gateway rate-limit extension в актуальной документации помечена как deprecated/unsupported. Application-level throttling внутри Function защищает БД, но не исключает плату за запросы, которые уже принял Gateway. До production проверить текущие edge controls/Smart Web Security и не обещать абсолютный cost cap 500 ₽ без работающего входящего ограничения.
