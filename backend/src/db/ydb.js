@@ -14,8 +14,7 @@ export async function createYdbClient({
   }
 
   const driver = new Driver(connectionString, {
-    credentialsProvider: new AccessTokenCredentialsProvider({ token }),
-    "ydb.sdk.enable_discovery": false
+    credentialsProvider: new AccessTokenCredentialsProvider({ token })
   });
 
   try {
