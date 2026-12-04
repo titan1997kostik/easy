@@ -523,3 +523,42 @@ YDB/bucket/API Gateway/Function в target folder не созданы; schema н�
 
 ### Next step
 Следующая крупная функция — store shifts / cash reconciliation: open shift + opening cash, actual cash count at close, expected cash calculation from signed cash ledger (sales, expenses, returns, collections), variance report and active-shift uniqueness. Сверять правила с legacy before coding. Старые production data, `main`, Android URL и Yandex live resources не менялись.
+
+
+---
+
+## 2026-12-04 — recovery audit after conversation interruption
+
+Проведена повторная проверка текущей ветки GitHub, чтобы восстановить состояние после сбоя диалога.
+
+### Точка состояния
+- Repo: `titan1997kostik/easy`
+- Branch: `easy-v2/yandex-cloud`
+- HEAD на момент аудита: `4e9b4df00f2f4952fc2602e3f4c1b36cd2a644ad`
+- Последний commit: [schema: add store shift cash reconciliation snapshots](https://github.com/titan1997kostik/easy/commit/4e9b4df00f2f4952fc2602e3f4c1b36cd2a644ad)
+- CI именно этого HEAD: [47324167413](https://github.com/titan1997kostik/easy/actions/runs/47324167413) — success, **116/116 tests**, syntax checks frontend/backend успешны.
+
+### Что уже реализовано в Easy 2.0
+1. Чистый frontend shell, auth/session flow; семь главных UI-разделов: overview, sales, products, stock, finance, team, settings. В local preview логин отключён, API URL пустой, `apiEnabled=false`.
+2. Workspace организации/магазинов, чтение магазинов и создание магазина администратором; список/создание сотрудников с проверками role/store scope.
+3. Каталог товаров и private Yandex Object Storage photo flow (upload policy, прямой signed upload, head/verify, link к товару, signed download URL). Проверка file scope и нормализация ошибок.
+4. Store-scoped stock reads и администраторские stock adjustments с лимитами количества, audit и UUID/idempotency.
+5. Продажи: multi-product cart, количество по строкам, скидка на чек, методы `cash_check`, `cash_no_check`, `card`, `sbp`, `transfer`, split payment из двух методов. Сумма оплат должна точно совпадать с итогом в копейках. Только наличные способы меняют физический кассовый остаток.
+6. Возвраты: частичный/полный возврат выбранного количества и нескольких строк, несколько возвратов одного чека, точная аллокация скидки и split-payment по копейкам; stock/cash/sale status/audit меняются транзакционно. UI показывает продано/возвращено/остаток; отмена последнего возврата доступна в LIFO порядке. При нехватке стока отмена блокируется. UUID защищает от дублирования операций.
+7. Finance: admin summary и создание/список расходов; наличные расходы уменьшают кассу, card/transfer — нет.
+8. CI триггерится на изменения `backend/**` и `easy2/**`, проверяет frontend/backend syntax и backend unit tests.
+
+### Смены: текущее фактическое состояние
+- В schema есть `app_store_shifts` и `app_active_shifts`.
+- Коммит `4e9b4df` добавил snapshot/idempotency поля: `opening_expected_cash_kopecks`, `opening_variance_kopecks`, `expected_cash_kopecks`, `variance_kopecks`, `opening_request_hash`, `closing_request_hash`.
+- Это только подготовка schema. В clean backend пока нет `shifts.js`, handler не содержит shift routes, UI не содержит экрана смен, тестов операций смен нет.
+- В legacy при проверке обнаружены правила: одна активная смена на магазин, ownership seller/admin override, сверка наличности при открытии/закрытии, запрет повторного открытия в тот же день без одноразового admin permission, кассовый отчёт по продажам/возвратам/расходам. Есть offline shift-open queue и salary accrual on close — переносить отдельно после анализа.
+
+### Что осталось
+Смены/кассовая сверка; cash collections; purchases/suppliers/orders/receiving; stock transfers и restock planning; employee edit/disable, breaks, payroll; dashboard analytics, plans, tasks, achievements, audit и org/settings; receipt details/search/filter/export/print/tax/acquiring parity; durable offline outbox/conflicts; realtime sync; Android/WebView и acceptance tests.
+
+### Release / infrastructure
+Clean app не deployed: API URL пустой, API feature flags выключены. Live YDB integration/concurrency/load/e2e/browser/Android tests не проводились; 116 тестов — fake YDB. Legacy `main`, production Firebase, root UI, Android production URL и live Yandex ресурсы не менялись. Не выполнять cutover/deployment в рамках обычной разработки.
+
+### Следующий кодовый шаг
+Сначала `backend/src/clean/shifts.js` + fake-YDB tests; затем handler routes и UI. В одной транзакции: идемпотентное open, уникальная active-shift запись по org/store, expected cash snapshot и opening variance; close с owner/admin permission, actual cash count, expected cash, variance, closed record, удаление active row и audit. Протестировать duplicate/concurrent open/close, права, cash sales/expenses/returns, retry hash и variance. Отдельно решить перенос legacy offline-open и salary accrual.
