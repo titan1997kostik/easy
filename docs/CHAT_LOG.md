@@ -263,3 +263,21 @@ CI:
 - `main` по-прежнему не менялся.
 
 Production cutover НЕ сделан: backend data routes/RTDB compatibility, server-side financial/stock transactions, Function/Gateway deployment and ingress abuse controls не готовы; frontend всё ещё использует Firebase RTDB и R2; свежие Firebase/R2 export/import/checksum tests не делались; live YDB schema не применялась; ресурсов Yandex в target folder нет. Публичные flags auth/files остаются false. Перед `terraform apply` обязательны свежий authenticated plan, смета и отдельное согласие пользователя.
+
+
+## 2026-12-04 — YDB store cursors, RTDB empty-node semantics and retryable transactions
+
+В рабочей ветке easy-v2/yandex-cloud обновлён YDB persistence adapter:
+- схема повышена до v007; добавлена easy_root_state с монотонным счётчиком событий на каждый Firebase root;
+- event IDs теперь fixed-width 20-digit numeric cursors, выделяются внутри транзакции, а не строятся из локальных часов/случайных идентификаторов экземпляра Function;
+- при root snapshot replacement и root removal записываются remove events для каждого предыдущего child scope, плюс события root cursor;
+- get(root) для отсутствующего/пустого узла возвращает null; пустые объекты/массивы нормализуются в null; после удаления последнего потомка пустые parent nodes удаляются;
+- multipath update проверяет пересечение путей и атомарно обновляет связанные child scopes в одной транзакции;
+- YDB write batches, refresh-token rotation и import batches используют SDK idempotent transaction option; refresh token создаётся до retry callback для стабильного результата повторов.
+
+Добавлен fake-YDB тестовый слой, который проверяет root/child reads, atomic multipath update, cursor ordering, root replacement/removal notifications, null collapse и rollback oversized entities.
+
+Backend CI [47310988940](https://github.com/titan1997kostik/easy/actions/runs/47310988940) — **60 tests passed, 0 failed** на commit e326ecc2fbce797a4c169ca3885be1218f1db01e. Terraform validation [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230) прошёл fmt/init/validate на commit e7691033e3ce71c0d07ce06c1673683064cdf493.
+
+Это не live deployment: YDB/Bucket отсутствуют в target folder, нет authenticated terraform plan/apply, live YDB schema не применялась, Firebase/R2 export/import/copy не выполнялись. Frontend по-прежнему использует Firebase RTDB и legacy R2. Полная query/listener/transaction/offline совместимость, business domain commands, ingress controls, live YDB tests и client cutover остаются обязательными. Публичные auth/files flags выключены; main неизменён.
+
