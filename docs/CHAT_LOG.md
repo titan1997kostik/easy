@@ -98,3 +98,15 @@ Terraform-черновик обновлён на четыре доступные
 
 
 Уточнение сети: документация provider v0.257.0 указывает, что `config.access.serverless` разрешает доступ к Managed PostgreSQL из Yandex Cloud Functions, а не является механизмом подключения Serverless Containers. Этот блок удалён из Terraform. Для Serverless Containers используется VPC user network и service subnet `198.19.0.0/16`; документация требует подсети во всех availability zones. Так как зона `ru-central1-b` временно заблокирована для создания подсетей, private networking для Container → PostgreSQL остаётся блокером до подтверждения Yandex Cloud. Ничего не развёртывалось.
+
+
+
+## Обновление 2026-12-04 — инфраструктура и backend
+
+TinyFish подтвердил вход и проверил каталог Yandex Cloud только в режиме чтения: ресурсов пока нет. В форме PostgreSQL подтверждены доступные зоны, версия, минимальный стандартный класс и оценка затрат; зона `ru-central1-b` временно недоступна для создания подсетей. Поэтому сеть для Serverless Containers пока остаётся блокером по требованию подсетей во всех зонах. Платные ресурсы не создавались.
+
+Terraform provider закреплён на `0.257.0`, preset PostgreSQL изменён на `s3-c2-m8`, кластер в черновике имеет два хоста в зонах `a,d`, подсети `a,d,e,f`. GitHub Actions успешно прошёл `terraform fmt -check`, `init -backend=false`, `validate` (run 47296538926); реальный `terraform plan` ещё не запускался.
+
+Добавлен initial Node.js backend scaffold: миграция PostgreSQL, auth/session schema с password hash, JSONB RTDB roots, durable events, idempotency receipts, import runs, Firebase-compatible path/push ID helpers, scrypt helpers и health-only HTTP server. Бизнес/API маршруты не включены до реализации серверной авторизации и role/org/store policy. `docs/EASY2_BACKEND_CONTRACT.md` описывает совместимость и критерии запуска.
+
+Backend CI run 47297260493 завершился успешно: JavaScript syntax check и все 15 unit-тестов прошли. Начальный прогон выявил ошибочное ожидание в одном тесте; после исправления повторный прогон успешен.
