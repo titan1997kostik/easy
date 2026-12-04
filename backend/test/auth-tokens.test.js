@@ -38,7 +38,7 @@ test("rejects expired, tampered and malformed access tokens", () => {
   assert.throws(() => verifyAccessToken(token, secret, {
     nowMs: 1_800_001_000_000
   }), /expired/u);
-  const tampered = token.replace("user-1", "user-2");
+  const tampered = token.slice(0, -1) + (token.endsWith("A") ? "B" : "A");
   assert.throws(() => verifyAccessToken(tampered, secret, {
     nowMs: 1_800_000_100_000
   }));
