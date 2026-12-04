@@ -120,7 +120,7 @@ Direct browser upload is necessary because Yandex API Gateway request size is li
 
 ## Data model limits and outstanding compatibility
 
-`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a complete Firebase-compatible HTTP API. It has a low-level compare-and-set primitive, but no browser RTDB transaction callback adapter/retry loop, indexed ordered query, listener snapshot/reconnect transport or browser offline outbox API yet.
+`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a complete Firebase-compatible HTTP API. It has a low-level compare-and-set primitive with durable user-scoped idempotency receipts in easy_idempotency. Repeated identical requests with the same key return the original result; reusing a key for a different payload is rejected. The browser RTDB transaction callback adapter/retry loop, indexed ordered query, listener snapshot/reconnect transport and browser offline outbox API are still outstanding.
 
 The current Firebase app also relies on:
 - realtime `value`, `child_added`, `child_changed` listeners and reconnect semantics;
