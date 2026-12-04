@@ -89,6 +89,7 @@ test("dashboard restores legacy quick actions, operation form and calendar label
   assert.match(appSource, /label: "Закупка товара", restricted: true/u);
   assert.match(appSource, /sale-product-select/u);
   assert.match(appSource, /Журнал закупок по магазинам ещё не подключён/u);
+  assert.ok(!appSource.includes("dashboard-break-button"), "break action belongs inside the sale-entry card in legacy");
 });
 
 test("dashboard loads store-scoped sales, finance and shift data from the clean API", () => {
