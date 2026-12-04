@@ -24,13 +24,13 @@ locals {
   }
 }
 
-# On-demand Serverless YDB: no dedicated compute and no provisioned RCU charge.
-# The 1 GB storage ceiling matches the monthly free-tier storage allowance.
-# This is a storage safety ceiling, not a monthly bill cap for RU consumption.
+# Transactional application data: on-demand Serverless YDB.
+# The 1 GiB storage ceiling matches the monthly free-tier storage allowance.
+# RU usage remains separately billable if the shared monthly allowance is exceeded.
 resource "yandex_ydb_database_serverless" "easy" {
   name                = "easy-v2-data"
   folder_id           = var.folder_id
-  description         = "Serverless transactional data store for Easy 2.0"
+  description         = "Transactional database for Easy 2.0"
   deletion_protection = true
   labels              = local.common_labels
 
@@ -46,6 +46,33 @@ resource "yandex_ydb_database_serverless" "easy" {
   }
 }
 
+# Single file/object store for Easy 2.0: photos, attachments and controlled exports.
+# Private by default, capped at 1 GiB, without versioning to avoid duplicate stored bytes.
+resource "yandex_storage_bucket" "assets" {
+  bucket        = var.assets_bucket_name
+  folder_id     = var.folder_id
+  acl           = "private"
+  force_destroy = false
+  max_size      = 1073741824
+  tags          = local.common_labels
+
+  cors_rule {
+    allowed_headers = ["*"]
+    allowed_methods = ["GET", "HEAD", "PUT"]
+    allowed_origins = [
+      "https://titan1997kostik.github.io",
+      "http://localhost:8000",
+      "http://127.0.0.1:8000"
+    ]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3600
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "yandex_iam_service_account" "runtime" {
   name        = "easy-v2-runtime"
   description = "Runtime identity for Easy 2.0 Cloud Functions"
@@ -53,11 +80,18 @@ resource "yandex_iam_service_account" "runtime" {
   labels      = local.common_labels
 }
 
-# Grant database access only to the backend runtime identity.
+# Database access is scoped to the Easy YDB database.
 resource "yandex_ydb_database_iam_member" "runtime_editor" {
   database_id = yandex_ydb_database_serverless.easy.id
   role        = "ydb.editor"
   member      = "serviceAccount:${yandex_iam_service_account.runtime.id}"
+}
+
+# File access is scoped to the Easy assets bucket.
+resource "yandex_storage_bucket_iam_binding" "runtime_assets_editor" {
+  bucket  = yandex_storage_bucket.assets.bucket
+  role    = "storage.editor"
+  members = ["serviceAccount:${yandex_iam_service_account.runtime.id}"]
 }
 
 resource "yandex_resourcemanager_folder_iam_member" "runtime_logging_writer" {
