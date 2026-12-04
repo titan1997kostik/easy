@@ -240,13 +240,31 @@ function replacePhotoReferences(value,urlMap,keyMap){
 async function clearRestoredDeviceCaches(){
  try{localStorage.clear();}catch(e){}
  try{sessionStorage.clear();}catch(e){}
- function deleteDb(name){return new Promise(function(resolve){try{var req=indexedDB.deleteDatabase(name);req.onsuccess=req.onerror=req.onblocked=function(){resolve();};}catch(e){resolve();}});}
- if(window.indexedDB)await Promise.all([deleteDb('EasyAppSyncOfflineQueue'),deleteDb('EasyStockOfflineOperations')]);
+ function clearDbStore(name,storeName){
+  return new Promise(function(resolve){
+   if(!window.indexedDB){resolve();return;}
+   var request,created=false;
+   try{request=indexedDB.open(name);}catch(e){resolve();return;}
+   request.onupgradeneeded=function(){created=true;};
+   request.onerror=request.onblocked=function(){resolve();};
+   request.onsuccess=function(){
+    var database=request.result;
+    if(created||!database.objectStoreNames.contains(storeName)){
+     database.close();if(created){try{indexedDB.deleteDatabase(name);}catch(e){}}resolve();return;
+    }
+    try{
+     var tx=database.transaction([storeName],'readwrite');tx.objectStore(storeName).clear();
+     tx.oncomplete=function(){database.close();resolve();};
+     tx.onerror=tx.onabort=function(){database.close();resolve();};
+    }catch(e){database.close();resolve();}
+   };
+  });
+ }
+ await Promise.all([clearDbStore('EasyAppSyncOfflineQueue','outbox'),clearDbStore('EasyStockOfflineOperations','operations')]);
  if(window.caches&&typeof caches.keys==='function'){
   try{var keys=await caches.keys();await Promise.all(keys.filter(function(k){return k.indexOf('easy-app-sync-')===0;}).map(function(k){return caches.delete(k);}));}catch(e){}
  }
 }
-
 async function uploadArchivePhoto(photo,bytes,credentials){
  var api=photoApiUrl();if(!api)throw Error('Не настроен EASY Photo API для восстановления фотографий.');
  var response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:credentials.username,password:credentials.password,org:photo.org,productId:photo.productId,contentType:photo.contentType,fileBase64:b64(bytes)})});
