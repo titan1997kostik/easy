@@ -96,9 +96,9 @@ function collectPhotoRefs(data){
   if(!node||typeof node!=='object')return;
   Object.keys(node).forEach(function(k){
    var value=node[k];
-   if(typeof value==='string'&&/^https?:\/\//i.test(value)&&/(photo|image|avatar|logo)/i.test(k)){
+   if(typeof value==='string'&&/^https?:\/\//i.test(value)&&/(photo|image)/i.test(k)){
     var u;try{u=new URL(value);}catch(e){throw Error('Невозможно разобрать адрес изображения в поле '+k+'.');}
-    var key=String(node.photoKey||'')||photoRefKey(value),parts=key.split('/'),org=String(node.org||node.productOrg||node.stockOrg||node.organization||''),productId=String(node.id||node.productId||'');
+    var key=String(node.photoKey||'')||photoRefKey(value),parts=key.split('/'),org=String(node.org||node.productOrg||node.stockOrg||node.organization||''),productId=String(node.id||node.productId||node.stockProductId||'');
     if(u.hostname===bucketHost&&parts[0]==='stock-products'){org=org||parts[1]||'';productId=productId||parts[2]||'';}
     var id=value+'|'+org;
     if(!refs[id])refs[id]={url:value,key:key,org:org,productId:productId,field:k};
