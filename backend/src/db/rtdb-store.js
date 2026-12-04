@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { normalizeFirebasePath, splitFirebasePath } from "../lib/firebase-path.js";
 import { PushIdGenerator } from "../lib/push-id.js";
 
@@ -103,6 +104,27 @@ function applyUpdate(value, patch) {
   return result;
 }
 
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.keys(value).sort().map((key) =>
+      `${JSON.stringify(key)}:${canonicalJson(value[key])}`
+    );
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export class IdempotencyConflictError extends Error {
+  constructor() {
+    super("Idempotency key was already used with a different request.");
+    this.name = "IdempotencyConflictError";
+    this.statusCode = 409;
+  }
+}
+
 function formatEventId(sequence) {
   return BigInt(sequence).toString().padStart(20, "0");
 }
@@ -190,7 +212,10 @@ export class YdbRtdbStore {
     };
   }
 
-  async compareAndSet(inputPath, expectedRevision, value) {
+  async compareAndSet(inputPath, expectedRevision, value, {
+    userId,
+    idempotencyKey
+  } = {}) {
     const { root, segments } = splitFirebasePath(inputPath);
     if (segments.length === 0) {
       throw new TypeError("Compare-and-set requires a child entity path.");
@@ -198,50 +223,82 @@ export class YdbRtdbStore {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
       throw new RangeError("Expected revision must be a non-negative safe integer.");
     }
-    const normalizedValue = normalizeFirebaseValue(value);
+    if (typeof userId !== "string" || !userId || userId.length > 128) {
+      throw new TypeError("A valid authenticated user ID is required for compare-and-set.");
+    }
+    if (typeof idempotencyKey !== "string" ||
+        !/^[A-Za-z0-9._:-]{8,128}$/u.test(idempotencyKey)) {
+      throw new TypeError("A stable idempotency key is required for compare-and-set.");
+    }
 
-    return this.#sql.begin(async (tx) => {
+    const normalizedValue = normalizeFirebaseValue(value);
+    const requestHash = createHash("sha256").update(canonicalJson({
+      path: normalizeFirebasePath(inputPath),
+      expectedRevision,
+      value: normalizedValue
+    })).digest("hex");
+
+    return this.#sql.begin({ idempotent: true }, async (tx) => {
+      const [priorRows] = await tx`SELECT request_hash, response_json
+        FROM easy_idempotency
+        WHERE user_id = ${userId} AND idempotency_key = ${idempotencyKey};`;
+      const prior = priorRows?.[0];
+      if (prior) {
+        if (String(prior.request_hash) !== requestHash) {
+          throw new IdempotencyConflictError();
+        }
+        return JSON.parse(prior.response_json);
+      }
+
       const scopeKey = segments[0];
       const row = await selectScope(tx, root, scopeKey);
       const currentRevision = await getScopeRevision(tx, root, scopeKey, row);
       const currentPayload = row ? parsePayload(row.payload) : {};
       const currentValue = readAt(currentPayload, segments.slice(1));
 
+      let result;
       if (currentRevision !== expectedRevision) {
-        return {
+        result = {
           committed: false,
           value: currentValue === undefined ? null : clone(currentValue),
           revision: currentRevision
         };
-      }
-
-      const nextPayload = writeAt(currentPayload, segments.slice(1), normalizedValue);
-      const revision = currentRevision + 1;
-      if (nextPayload === null || nextPayload === undefined) {
-        await tx`DELETE FROM easy_entities
-          WHERE root = ${root} AND scope_key = ${scopeKey};`;
       } else {
-        const json = serializePayload(nextPayload);
-        await tx`UPSERT INTO easy_entities
-          (root, scope_key, payload, revision, updated_at)
-          VALUES (${root}, ${scopeKey}, ${json}, ${revision},
-            CurrentUtcTimestamp());`;
+        const nextPayload = writeAt(currentPayload, segments.slice(1), normalizedValue);
+        const revision = currentRevision + 1;
+        if (nextPayload === null || nextPayload === undefined) {
+          await tx`DELETE FROM easy_entities
+            WHERE root = ${root} AND scope_key = ${scopeKey};`;
+        } else {
+          const json = serializePayload(nextPayload);
+          await tx`UPSERT INTO easy_entities
+            (root, scope_key, payload, revision, updated_at)
+            VALUES (${root}, ${scopeKey}, ${json}, ${revision},
+              CurrentUtcTimestamp());`;
+        }
+
+        await appendChange(tx, {
+          root,
+          scopeKey,
+          path: inputPath,
+          type: nextPayload === null || nextPayload === undefined ? "remove" : "set",
+          revision
+        });
+
+        const nextValue = readAt(nextPayload, segments.slice(1));
+        result = {
+          committed: true,
+          value: nextValue === undefined ? null : clone(nextValue),
+          revision
+        };
       }
 
-      await appendChange(tx, {
-        root,
-        scopeKey,
-        path: inputPath,
-        type: nextPayload === null || nextPayload === undefined ? "remove" : "set",
-        revision
-      });
-
-      const nextValue = readAt(nextPayload, segments.slice(1));
-      return {
-        committed: true,
-        value: nextValue === undefined ? null : clone(nextValue),
-        revision
-      };
+      const responseJson = JSON.stringify(result);
+      await tx`UPSERT INTO easy_idempotency
+        (user_id, idempotency_key, request_hash, response_json, created_at)
+        VALUES (${userId}, ${idempotencyKey}, ${requestHash},
+          ${responseJson}, CurrentUtcTimestamp());`;
+      return result;
     });
   }
 
