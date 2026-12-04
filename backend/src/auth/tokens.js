@@ -139,7 +139,10 @@ export function hashRefreshTokenSecret(secret) {
 }
 
 export function verifyRefreshTokenSecret(secret, expectedHash) {
-  if (!Buffer.isBuffer(expectedHash) && !(expectedHash instanceof Uint8Array)) return false;
+  if ((!Buffer.isBuffer(expectedHash) && !(expectedHash instanceof Uint8Array)) ||
+      typeof secret !== "string" || secret.length < 40 || secret.length > 128) {
+    return false;
+  }
   return safeEqual(hashRefreshTokenSecret(secret), expectedHash);
 }
 
