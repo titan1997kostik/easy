@@ -20,7 +20,7 @@ This is the separate, empty-start application. It does not load the legacy root 
 - `POST /api/v1/auth/logout`
 - `GET /api/v1/auth/me`
 - `GET /api/v1/workspace`
-- `GET|POST /api/v1/stores` (only `POST` is currently implemented)
+- `POST /api/v1/stores`
 - `GET|POST /api/v1/products`
 - `GET|POST /api/v1/users`
 
