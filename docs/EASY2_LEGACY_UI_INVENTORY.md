@@ -115,24 +115,26 @@
 
 ## 5. Главная — быстрые действия и рабочие виджеты
 
-На главной присутствуют следующие быстрые действия, с исходными названиями:
+В legacy dashboard создаются шесть быстрых действий, в исходном порядке:
 
-1. **Закупка товара** — переход к журналу закупки (действие ограничено правами).
-2. **Записать продажу** — переход на «Новую продажу» и фокус на выборе товара.
-3. **Записать расход** — фокус на поле суммы расхода.
-4. **Проверить кассу** — переход к кассе.
-5. **Задания** — переход к задачам; отображается индикатор открытых задач.
-6. **Без себестоимости** — переход в список продаж без себестоимости; отображается индикатор.
+1. **Закупка товара** — переход к динамической карточке **«Журнал закупок по магазинам»** внизу dashboard. Кнопка и карточка доступны только canView() (admin + superadmin); действие прокручивает страницу к карточке и фокусирует название товара.
+2. **Записать продажу** — переход на отдельную страницу **«Новая продажа»**, фокус на prodName (выбор/название товара).
+3. **Записать расход** — остаётся на dashboard и фокусирует поле expenseAmount.
+4. **Проверить кассу** — переход к **«Касса магазинов»**.
+5. **Задания** — переход к задачам; отображается динамический индикатор открытых задач.
+6. **Без себестоимости** — только для обладателя isPurchaseCostOwner; при переходе фильтр списка продаж сначала устанавливается в missing; показывается динамический индикатор количества.
 
 Также на dashboard находятся:
-- компактный виджет **«План продаж»** с текущим месяцем, процентом выполнения и раскрытием деталей;
-- магазинный фильтр/контекст;
-- кнопки **«Открыть смену»**, **«Отчёт по смене»** и (при наличии разрешения) **«🔑 Разрешить повторное открытие»**;
-- текущий кассовый виджет/метрики;
-- блок **«Расход из кассы»** с суммой, причиной и кнопкой **«Записать расход»**;
-- блок **«Зарплата»**;
-- **«Календарь операций»** и его детализация;
-- seller break action **«☕ Перерыв (10:00)»**.
+- seller-only компактный раскрываемый **«План продаж»** с месяцем, магазином, процентом и прогрессом;
+- admin-only менеджер плана продаж (storeSalesPlanManager) с выбором магазина/месяца, целями по выручке и количеству чеков, наградами и сохранением;
+- магазинный фильтр (storeFilter) с «Все магазины» и конкретными магазинами;
+- кнопки **«Открыть смену»**, **«Отчёт по смене»** и скрытая по умолчанию **«🔑 Разрешить повторное открытие»**; подпись/доступ на кнопке смены зависит от открытой смены и владельца;
+- блок **«Расход из кассы»** с полями суммы/причины и **«Записать расход»**; продавцу разрешён расход только в своей открытой смене;
+- seller-only блок **«Зарплата»** с окладом, оплатой/ставками за продажу, надбавками, отложенными суммами, прогнозом и кнопками полной/частичной выплаты или переноса суммы;
+- **«Календарь операций»**: месяцы, маркеры дней с продажами, выбор даты, таблица продаж с товаром/магазином/ценой/оплатой/продавцом, расходы с категорией/магазином/суммой/причиной/пользователем;
+- отдельная динамически создаваемая карточка **«Журнал закупок по магазинам»**: дата, бюджет и остаток, категория одежды/обуви, название/поставщик/себестоимость, аллокации по магазинам/количеству, список записей, редактирование/удаление/закрытие, поставщики, budget mirror и локальная офлайн-очередь.
+
+**Не путать dashboard с другими местами:** кнопка **«☕ Перерыв (10:00)»** расположена внутри sale-entry card на странице **«Новая продажа»**, а не среди dashboard блоков. Helper renderCashWidget() и CSS .cash-widget есть в legacy JS/CSS, но в текущем rendered workspace markup не найдены DOM элементы cashWidgetAmount, cashWidgetPeriodLabel, cashWidgetCheck, cashWidgetNoCheck, cashWidgetMinus, cashWidgetStore; не считать отдельную cash-widget карточку подтверждённым видимым dashboard элементом без runtime доказательства.
 
 ## 6. Продажа — основной пользовательский сценарий
 
@@ -343,32 +345,39 @@ stock.js не просто меняет данные страницы: он со
 
 Полную матрицу разрешений по каждой операции нужно сверять с конкретными проверками legacy-функций при переносе соответствующего блока. Нельзя выводить права только из новой модели ролей.
 
-## 13. Сравнение с текущей Easy 2.0 — состояние после shell блока
+## 13. Сравнение с текущей Easy 2.0 — состояние после shell и dashboard first passes
 
-### Что реально сейчас в clean UI
+### Shared shell — что реально находится в clean UI
+- Центрированный экран **Easy App Sync / «Вход в систему»**, поля логина/пароля и кнопка входа.
+- Основные pink design tokens совпадают с legacy (#d75d8a, #bd4774, #fff7fa, #35242d, #8e7781, #f0dce4).
+- Header: бренд, интернет/API indicators, организация, магазин, пользователь/роль, место под медали и logout.
+- Единая модель 17 пунктов меню используется для desktop sidebar (238 px) и fixed mobile bottom nav.
+- Shell пока source/CSS first pass; screenshot/pixel-diff/browser acceptance не выполнялись. Org switching, медали и полная fine-grained role matrix не реализованы.
 
-По `easy2/index.html`, `easy2/app.js`, `easy2/styles.css` на ветке `easy-v2/yandex-cloud`:
+### Dashboard — что реализовано в первом функциональном проходе
+- Страница имеет заголовок **«Обзор магазина»** при навигационном пункте **«Главная»**.
+- Все шесть быстрых действий воспроизведены в исходном порядке и с исходными названиями.
+- Видимость **«Закупка товара»** ограничена admin/superadmin; **«Без себестоимости»** ограничено admin/superadmin как first-pass соответствие isPurchaseCostOwner.
+- Действия продажи/расхода фокусируют соответствующие поля, кассовый shortcut открывает cash page. Tasks/costs destinations существуют, но содержимое ещё не перенесено.
+- Store filter «Все магазины» / конкретный магазин; seller pinned к своему store.
+- Dashboard toolbar показывает смену/отчёт. В отличие от legacy, нажатие переводит в clean cash page, а не открывает тот же inline/modal сценарий.
+- **«Расход из кассы»** подключён к /api/v1/expenses; backend разрешает seller finance summary только по назначенному магазину и cash expense только при собственной открытой смене.
+- Seller plan card и salary card присутствуют, но без недоступных clean data/formulas — показывают явное состояние переноса вместо фальшивых сумм.
+- Календарь по имеющимся clean данным отображает месяцы, дни с продажами и детали продаж/расходов. Выборка ограничена последними до 100 продаж и до 100 расходов на магазин.
+- Сохранена отдельная admin bootstrap-панель **«Настройка новой базы»** для clean-start создания магазина; это временная новая служебная панель, не часть legacy dashboard.
 
-- Экран входа теперь имеет бренд **Easy App Sync**, заголовок **«Вход в систему»**, поля «Логин» / «Пароль» и кнопку «Войти» в центрированной карточке.
-- Базовые design tokens возвращены к legacy: розовая палитра `#d75d8a`, `#bd4774`, фон `#fff7fa`, текст `#35242d`, вторичный текст `#8e7781`, граница `#f0dce4`.
-- Header имеет Easy App Sync branding, индикатор интернета, индикатор состояния Yandex API session, имя организации, селектор магазина, имя/роль/магазин пользователя, место для медалей, avatar и кнопку «Выйти».
-- В `easy2/app.js` определены **те же 17 пунктов меню и тот же порядок**, что в legacy: desktop и mobile nav строятся из единого массива `navigationItems`.
-- Desktop shell использует левую боковую панель шириной 238 px. При ширине до 680 px боковая панель скрывается и показывается закреплённая снизу горизонтальная mobile navigation с safe-area.
-- Навигация применяет базовое скрытие части admin pages для продавца и ограничивает пункт «Организации» главным администратором.
-- Авторизация по-прежнему использует clean API (/api/v1/auth/login, refresh, logout, workspace); API URL пустой, feature gate выключен.
+### Что осталось неэквивалентным / отсутствует
+- Admin sales-plan manager, seller plan data/progress/rewards не подключены.
+- Полный payroll: оклад/ставки/особые ставки/ставки по платежам, бонусы, pending shifts, deferred amounts, salary ledger, частичная/полная выплата и перенос.
+- Purchase journal card, supplier manager, budget, store allocations, offline cache/replay не перенесены. В clean quick action для superadmin показывает недоступность workflow и не открывает нерелевантный «План закупки».
+- Task/cost notice counters и соответствующие страницы не завершены; cost filter missing не переносился.
+- Shift direct action/modal/report behavior, разрешение reopen, offline shift queue/retry/replay и все close preconditions отсутствуют. Dashboard buttons направляют в cash screen.
+- Calendar не воспроизводит полную legacy таблицу; payment/seller/actor details не доступны в текущем clean list response.
+- Break button не переносился в dashboard: в legacy он принадлежит sale-entry card. В новой продаже и модуле перерывов его полноценный workflow пока отсутствует.
+- Cash-widget helper/CSS есть в legacy source, но соответствующих cashWidget* DOM targets в текущем rendered workspace markup не обнаружено; отдельную карточку не выдумывали.
+- Нет browser screenshot comparison, pixel-diff или сценариев реального UI-клика под admin/seller. Dashboard/shell — только source/CSS/test first pass, не visual acceptance.
 
-### Что пока не является точной копией или не работает как в legacy
-
-- Pixel-level browser comparison и проверка на реальных desktop/mobile viewport не выполнены. CSS/DOM восстановлены по исходному коду, но размеры/переносы/прокрутка должны подтверждаться браузером.
-- Организация пока отображается только текстом. Переключение организации, кнопки добавления и удаления не реализованы — clean API не предоставляет этот workflow.
-- Store selector меняет выбранный магазин из списка clean workspace, но не воспроизводит полный legacy all-store/org context.
-- Header medals slot есть, но достижения пока не подаются clean API.
-- Role matrix — базовая предварительная. Особое разрешение legacy `isPurchaseCostOwner`, видимость по состоянию admin panels и operation-level permissions не перенесены полностью.
-- Dashboard body остаётся clean-start setup content; шесть legacy quick actions, sales-plan widget, кассовый widget/shift controls, расход из кассы, зарплата и calendar пока не восстановлены.
-- Разделы меню отображаются, но не все рабочие экраны подключены. `Новая продажа` и `История продаж` пока используют общий clean render flow; «Расходы» использует существующую finance view; «Касса магазинов» использует текущий cash-shift view. Аналитика, задания, достижения, перерывы, журнал действий, магазины, зарплата/ставки, план закупки, себестоимость и организации остаются placeholders или неполными. Склад имеет только базовый clean stock flow.
-- Следовательно, **общая структура и первый проход оболочки восстановлены, но ни pixel-perfect оболочка, ни полная визуальная/функциональная parity всего приложения ещё не подтверждены**.
-
-### Таблица состояния после первого shell блока
+### Таблица состояния
 
 | Legacy-эталон | Текущая clean версия | Оценка |
 |---|---|---|
@@ -378,10 +387,16 @@ stock.js не просто меняет данные страницы: он со
 | 17 пунктов меню в исходном порядке | Единый массив из 17 пунктов, desktop + mobile | Labels/order restored; permissions partial |
 | Desktop sidebar 238 px | 238 px sidebar | CSS structure restored; browser comparison pending |
 | Fixed bottom mobile navigation | Fixed, horizontal-scroll nav + safe-area | CSS structure restored; browser comparison pending |
-| Dashboard с шестью быстрыми действиями и виджетами | Clean-start setup content | Not equivalent |
+| Dashboard quick actions | 6 labels/order + role visibility, navigation for supported actions; purchase journal and tasks/cost target workflows missing | Partial |
+| Seller plan / admin plan manager | Seller card without plan data; admin manager absent | Not equivalent |
+| Store filter / shift / report / reopen | Filter and cash-screen navigation; reopen hidden/not supported | Partial |
+| Расход из кассы | Form + clean API; seller own-store and own-open-shift cash rule | Partial, offline and exact UI validation pending |
+| Зарплата | Seller card with explicit missing state; no formula/payout | Not implemented |
+| Календарь операций | Month/day selection, available sale/expense detail, capped fetch | Partial / not equivalent |
+| Purchase journal dashboard card | Not implemented; quick action reports workflow unavailable to superadmin | Not implemented |
 | Отдельные «Новая продажа» / «История продаж» | Два пункта меню, общий clean render surface | Not equivalent |
 | Отдельные «Расходы» / «Касса магазинов» | Expenses mapped to finance; cash mapped to shift screen | Partial / not equivalent |
-| Ролевые разрешения и доступ к разделам | Basic seller/admin gating | Incomplete, especially isPurchaseCostOwner and per-action permissions |
+| Ролевые разрешения и доступ к разделам | Basic seller/admin gating + dashboard purchase/cost shortcuts | Incomplete, especially fine-grained rights |
 
 ## 14. Приёмка каждого следующего блока
 
