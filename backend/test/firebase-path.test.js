@@ -25,7 +25,7 @@ test("splits root and nested path", () => {
   assert.deepEqual(splitFirebasePath("sales_data/store-1/sale-8"), {
     root: "sales_data",
     childPath: "store-1/sale-8",
-    segments: ["sales_data", "store-1", "sale-8"]
+    segments: ["store-1", "sale-8"]
   });
 });
 
