@@ -104,6 +104,43 @@ async function authenticateUpload(payload) {
   return { ok: true, userId: matchedKey, org: targetOrg };
 }
 
+
+async function downloadPhoto(payload) {
+  const auth = await authenticateUpload(payload);
+  if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
+
+  const key = String(payload.key || '').replace(/^\/+/, '');
+  const org = safeSegment(auth.org, 'mine');
+  const parts = key.split('/');
+  if (parts.length !== 4 || parts[0] !== 'stock-products' || parts[1] !== org ||
+      !/^[a-zA-Z0-9_-]{1,80}$/.test(parts[2]) ||
+      !/^[a-zA-Z0-9-]{1,100}\.(jpg|png|webp)$/i.test(parts[3])) {
+    return { status: 403, body: { error: 'Нет доступа к этому файлу фотографии.' } };
+  }
+
+  const bucketHost = BUCKET_NAME + '.storage.yandexcloud.net';
+  const photoUrl = 'https://' + bucketHost + '/' + parts.map(encodeURIComponent).join('/');
+  let photoResponse;
+  try {
+    photoResponse = await fetch(photoUrl, { headers: { 'Cache-Control': 'no-cache' } });
+  } catch (error) {
+    return { status: 502, body: { error: 'Не удалось получить фотографию из Yandex Object Storage.' } };
+  }
+  if (!photoResponse.ok) {
+    return { status: photoResponse.status === 404 ? 404 : 502, body: { error: 'Не удалось прочитать фотографию из Object Storage (HTTP ' + photoResponse.status + ').' } };
+  }
+
+  const contentType = String(photoResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!MIME_EXTENSIONS[contentType]) {
+    return { status: 415, body: { error: 'В хранилище находится файл неподдерживаемого типа.' } };
+  }
+  const file = Buffer.from(await photoResponse.arrayBuffer());
+  if (!file.length || file.length > MAX_FILE_BYTES) {
+    return { status: 413, body: { error: 'Размер фотографии превышает допустимые 2 МБ.' } };
+  }
+  return { status: 200, body: { key, contentType, size: file.length, fileBase64: file.toString('base64') } };
+}
+
 async function uploadPhoto(payload, context) {
   const contentType = String(payload.contentType || '').toLowerCase();
   const extension = MIME_EXTENSIONS[contentType];
@@ -181,7 +218,9 @@ exports.main = async function main(event, context) {
     return response(400, { error: 'Не переданы параметры загрузки фотографии.' }, origin);
   }
   try {
-    const result = await uploadPhoto(payload, context || {});
+    const result = payload.action === 'download'
+      ? await downloadPhoto(payload)
+      : await uploadPhoto(payload, context || {});
     return response(result.status, result.body, origin);
   } catch (error) {
     console.error('Photo upload failed:', error && error.stack ? error.stack : error);
