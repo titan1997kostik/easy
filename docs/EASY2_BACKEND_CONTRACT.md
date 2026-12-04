@@ -25,6 +25,20 @@ YDB Serverless must remain on-demand with no provisioned RCU. Keep the storage s
 
 The PostgreSQL files under backend/ are a prototype only; replace the pg pool, SQL migration runner and SQL schema with YDB SDK/YQL before deployment.
 
+## Implementation status — 2026-12-04
+
+This document is the target contract, not a claim that the full adapter is done. The current code foundation implements:
+- YDB entities partitioned by Firebase root + first child key;
+- per-root monotonic event sequence and durable root/scope cursors;
+- get/set/update/remove/push persistence primitives;
+- atomic root multi-path updates, path-overlap rejection, root replacement/removal tombstones, and Firebase-like empty-node collapse;
+- idempotent YDB transaction wrappers for database-only write callbacks;
+- DB-backed login/refresh/logout and private Yandex photo policy routes.
+
+The following API contract is still outstanding: conditional Firebase transaction()/CAS, orderByChild/startAt/limitToLast, full on/off snapshot/listener transport, cursor reconnect/ack semantics, browser offline outbox replay, root/path access enforcement across all data routes, and server-side financial/stock/payroll/shift domain commands. There is no public general data route yet. Do not switch the frontend or call this adapter fully Firebase-compatible.
+
+The current fake-YDB tests validate adapter behavior and retry-friendly code paths but do not replace a live YDB integration test. Schema v007 is not yet applied to a live database.
+
 ## API contract (planned)
 
 ### Authentication
