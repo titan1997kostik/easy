@@ -3,8 +3,8 @@
  * Firebase API/database responses are deliberately NOT cached; only the app shell and static assets are.
  */
 'use strict';
-var APP_CACHE = 'easy-app-sync-shell-v71';
-var RUNTIME_CACHE = 'easy-app-sync-static-v71';
+var APP_CACHE = 'easy-app-sync-shell-v72';
+var RUNTIME_CACHE = 'easy-app-sync-static-v72';
 var IMAGE_CACHE = 'easy-app-sync-product-images-v3';
 
 self.addEventListener('install', function(event) {
@@ -69,7 +69,7 @@ function cacheStaticResponse(request, response) {
 }
 
 function isProductImage(request, url) {
-  // Product images are served only by the Cloudflare Worker backed by R2.
+  // Product images are served directly by the configured public object-storage bucket.
   return request.method === 'GET' && request.destination === 'image' &&
     url.hostname !== self.location.hostname &&
     url.pathname.indexOf('/stock-products/') === 0;
