@@ -121,7 +121,7 @@ export function createImportPlan(data) {
 }
 
 async function upsertEntityBatch(sql, batch) {
-  await sql.begin(async (tx) => {
+  await sql.begin({ idempotent: true }, async (tx) => {
     for (const entity of batch) {
       await tx`UPSERT INTO easy_entities
         (root, scope_key, payload, revision, updated_at)
@@ -139,7 +139,7 @@ async function upsertAuthBatch(sql, batch) {
       passwordHash: await hashLegacyPassword(user.legacyPassword)
     });
   }
-  await sql.begin(async (tx) => {
+  await sql.begin({ idempotent: true }, async (tx) => {
     for (const user of hashedUsers) {
       await tx`UPSERT INTO easy_auth_users
         (username, user_id, password_hash, role, is_super_admin, org_id,
