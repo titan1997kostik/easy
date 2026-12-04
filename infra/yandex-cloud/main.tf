@@ -58,7 +58,7 @@ resource "yandex_storage_bucket" "assets" {
 
   cors_rule {
     allowed_headers = ["*"]
-    allowed_methods = ["GET", "HEAD", "PUT"]
+    allowed_methods = ["GET", "HEAD", "POST", "PUT"]
     allowed_origins = [
       "https://titan1997kostik.github.io",
       "http://localhost:8000",
@@ -80,6 +80,15 @@ resource "yandex_iam_service_account" "runtime" {
   labels      = local.common_labels
 }
 
+# Separate signer identity owns the bucket. The Function runtime receives only
+# the permission to mint short-lived credentials for this fixed subject ID.
+resource "yandex_iam_service_account" "storage_signer" {
+  name        = "easy-v2-storage-signer"
+  description = "Restricted Object Storage identity for short-lived scoped uploads/downloads"
+  folder_id   = var.folder_id
+  labels      = local.common_labels
+}
+
 # Database access is scoped to the Easy YDB database.
 resource "yandex_ydb_database_iam_member" "runtime_editor" {
   database_id = yandex_ydb_database_serverless.easy.id
@@ -87,11 +96,20 @@ resource "yandex_ydb_database_iam_member" "runtime_editor" {
   member      = "serviceAccount:${yandex_iam_service_account.runtime.id}"
 }
 
-# File access is scoped to the Easy assets bucket.
-resource "yandex_storage_bucket_iam_binding" "runtime_assets_editor" {
+# Only the signer SA owns Object Storage permissions. Temporary IAM keys for
+# the signer are constrained to the exact object key and action in an IAM policy.
+resource "yandex_storage_bucket_iam_binding" "storage_signer_assets_editor" {
   bucket  = yandex_storage_bucket.assets.bucket
   role    = "storage.editor"
-  members = ["serviceAccount:${yandex_iam_service_account.runtime.id}"]
+  members = ["serviceAccount:${yandex_iam_service_account.storage_signer.id}"]
+}
+
+# Yandex currently grants ephemeral-key issuance at folder scope. Keep the
+# subjectId pinned in Function configuration to the signer SA, never user input.
+resource "yandex_resourcemanager_folder_iam_member" "runtime_ephemeral_key_admin" {
+  folder_id = var.folder_id
+  role      = "iam.serviceAccounts.ephemeralAccessKeyAdmin"
+  member    = "serviceAccount:${yandex_iam_service_account.runtime.id}"
 }
 
 resource "yandex_resourcemanager_folder_iam_member" "runtime_logging_writer" {
