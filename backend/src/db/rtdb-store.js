@@ -303,10 +303,25 @@ export class YdbRtdbStore {
     const { root, segments } = splitFirebasePath(inputPath);
     if (segments.length === 0) {
       await this.#sql.begin(async (tx) => {
+        const [existingRows] = await tx`SELECT scope_key, revision
+          FROM easy_entities WHERE root = ${root};`;
         await tx`DELETE FROM easy_entities WHERE root = ${root};`;
-        await appendChange(tx, {
-          root, scopeKey: ROOT_SCOPE, path: root, type: "remove", revision: 0
-        });
+        if (existingRows?.length) {
+          for (const row of existingRows) {
+            const scopeKey = String(row.scope_key);
+            await appendChange(tx, {
+              root,
+              scopeKey,
+              path: scopeKey ? `${root}/${scopeKey}` : root,
+              type: "remove",
+              revision: Number(row.revision) + 1
+            });
+          }
+        } else {
+          await appendChange(tx, {
+            root, scopeKey: ROOT_SCOPE, path: root, type: "remove", revision: 0
+          });
+        }
       });
       return;
     }
