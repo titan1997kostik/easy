@@ -40,6 +40,9 @@ Frontend остаётся на GitHub Pages на переходный перио
 - Cloud Functions pricing: https://yandex.cloud/ru/docs/functions/pricing
 - API Gateway pricing: https://yandex.cloud/ru/docs/api-gateway/pricing
 - Object Storage IAM/S3 API authentication: https://yandex.cloud/ru/docs/storage/api-ref/authentication
+- Ephemeral access keys: https://yandex.cloud/ru/docs/iam/operations/authentication/manage-ephemeral-keys
+- IAM ephemeral-key API: https://yandex.cloud/ru/docs/iam/awscompatibility/api-ref/TemporaryAccessKey/createEphemeral
+- API Gateway limits (2.5 MB request/response): https://yandex.cloud/ru/docs/api-gateway/concepts/limits
 
 ## Целевые внутренние лимиты проекта
 
@@ -74,7 +77,7 @@ Frontend остаётся на GitHub Pages на переходный перио
 - Backend выдаёт доступ на конкретный объект/загрузку после проверки пользователя, организации и магазина.
 - Yandex Object Storage поддерживает S3 API с IAM-токеном, а IAM API умеет выпускать краткоживущие ephemeral access keys для service accounts. Для прямой browser upload/download использовать только ephemeral credentials, не static keys.
 - Runtime Function service account получает folder-level `iam.serviceAccounts.ephemeralAccessKeyAdmin` только для выпуска temporary keys. ID signer service account фиксирован в Function env, а не берётся из запроса. Отдельный signer SA имеет `storage.editor` только на Easy bucket.
-- Каждая ephemeral session policy должна включать только точный `arn:aws:s3:::<bucket>/<object-key>` и ровно один action (`s3:PutObject`, `s3:GetObject` или `s3:DeleteObject`). IAM API ограничивает inline policy 2048 символами; для photo reads подписывается максимум пять ключей за вызов.
+- Каждая ephemeral session policy должна включать только точный `arn:aws:s3:::<bucket>/<object-key>` и ровно один action (`s3:PutObject`, `s3:GetObject` ). IAM API ограничивает inline policy 2048 символами; для photo reads подписывается максимум пять ключей за вызов.
 - Upload policy возвращается как S3 presigned POST с MIME allowlist JPEG/PNG/WebP, максимум 8 MiB и TTL 5 минут. GET URL живёт 3 минуты; ephemeral key выдаётся на 15 минут. Не передавать runtime IAM token, ephemeral secret/session token или другие ключи браузеру.
 - API Gateway ограничивает входящий запрос/ответ 2,5 МБ, поэтому фото не проксировать через Gateway: браузер загружает файл напрямую в приватный Object Storage по presigned POST. API Gateway передаёт только маленький JSON для выдачи политики и URL.
 - Эфемерные ключи автоматически истекают, досрочный отзыв недоступен. Учитывать это при выборе TTL и не выдавать широкие bucket/prefix policy.
