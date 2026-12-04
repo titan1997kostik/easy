@@ -211,7 +211,7 @@ const navigationItems = [
 ];
 
 const pageDetails = {
-  dashboard: ["Главная", "Обзор магазина", "Easy App Sync · EASY outfit", "⌂"],
+  dashboard: ["Обзор магазина", "Обзор магазина", "Easy App Sync · EASY outfit", "⌂"],
   sale: ["Новая продажа", "Запись продажи", "Создание нового чека.", "＋"],
   sales: ["История продаж", "История продаж", "История чеков и возвратов.", "🛍"],
   expenses: ["Расходы", "Расходы", "Расходы организации и кассовые операции.", "↘"],
@@ -408,7 +408,9 @@ function formatDashboardDateKey(value) {
 }
 
 function loadDashboardDate(value) {
-  const date = new Date(value);
+  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value)
+    ? new Date(value + "T12:00:00")
+    : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("ru-RU", {
     day: "2-digit", month: "long", year: "numeric"
@@ -876,6 +878,7 @@ function renderOverview() {
 
   if (isAdmin) {
     const setup = createElement("details", "dashboard-setup-details");
+    setup.open = stores.length === 0;
     setup.append(
       createElement("summary", "", "Настройка новой базы"),
       createElement("p", "dashboard-setup-copy",
