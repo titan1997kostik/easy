@@ -521,6 +521,37 @@ test("partial return rejects quantities beyond the remaining sold quantity", asy
   assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
 });
 
+test("sales history returns item-level remaining quantities and latest active return ID", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  const saleId = "113e4567-e89b-42d3-a456-426614174000";
+  const returnId = "213e4567-e89b-42d3-a456-426614174000";
+  await service.createSale(admin, {
+    ...saleInput,
+    saleId,
+    items: [{ productId: "product-a", quantity: 2 }],
+    discountKopecks: 0,
+    payments: [{ paymentMethod: "card", amountKopecks: 25000 }]
+  });
+  await service.createReturn(admin, {
+    returnId,
+    saleId,
+    storeId: "store-a",
+    items: [{ productId: "product-a", quantity: 1 }]
+  });
+
+  const [sale] = await service.listSales(admin, { storeId: "store-a" });
+  assert.equal(sale.status, "partially_returned");
+  assert.equal(sale.returnId, returnId);
+  assert.deepEqual(sale.items, [{
+    productId: "product-a",
+    productName: "Чай",
+    quantity: 2,
+    returnedQuantity: 1,
+    remainingQuantity: 1
+  }]);
+});
+
 test("repeating the same return ID does not restore stock or reverse cash twice", async () => {
   const db = makeDb();
   const service = createCleanSalesService(db.sql);
