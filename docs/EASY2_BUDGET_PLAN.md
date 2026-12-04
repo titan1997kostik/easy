@@ -106,3 +106,8 @@ Realtime-поведение пересобрать экономно: объед�
 - YDB from Node.js Cloud Function: https://yandex.cloud/ru/docs/ydb/tutorials/connect-from-cf-nodejs
 - API Gateway Cloud Functions integration: https://yandex.cloud/ru/docs/api-gateway/concepts/extensions/cloud-functions
 - API Gateway rate limits: https://yandex.cloud/ru/docs/api-gateway/concepts/extensions/rate-limit
+
+
+## Дополнение: ограничение запросов API Gateway
+
+Не рассчитывайте на старую встроенную API Gateway rate-limit extension как на защиту бюджета: актуальная документация помечает прежнюю extension как deprecated/unsupported. До публичного запуска нужен проверенный механизм ограничения запросов на внешнем уровне (после проверки доступной защиты Yandex Smart Web Security/edge controls) плюс application-level ограничения по пользователю/IP/сессии в Function. Application-level limit защищает YDB и бизнес-операции, но сам по себе не предотвращает оплату уже принятого API Gateway запроса. Если в выбранном тарифе/конфигурации невозможно установить достоверный hard cap на входящий объём, абсолютную гарантию 500 ₽ дать нельзя; в таком случае публичный API не запускать до согласования безопасного варианта.
