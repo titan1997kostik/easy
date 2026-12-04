@@ -28,6 +28,7 @@ const statements = [
     role Utf8 NOT NULL,
     org_id Utf8,
     store_ids_json Utf8 NOT NULL,
+    profile_json Utf8 NOT NULL,
     is_disabled Bool NOT NULL,
     updated_at Timestamp NOT NULL,
     PRIMARY KEY (username)
@@ -49,6 +50,14 @@ const statements = [
     created_at Timestamp NOT NULL,
     PRIMARY KEY (user_id, idempotency_key)
   );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_import_runs (
+    run_id Utf8 NOT NULL,
+    source_sha256 Utf8 NOT NULL,
+    entity_count Uint64 NOT NULL,
+    auth_user_count Uint64 NOT NULL,
+    completed_at Timestamp NOT NULL,
+    PRIMARY KEY (run_id)
+  );`,
   (sql) => sql`CREATE TABLE IF NOT EXISTS easy_schema_migrations (
     version Utf8 NOT NULL,
     checksum Utf8 NOT NULL,
@@ -61,4 +70,4 @@ export async function ensureYdbSchema(sql) {
   for (const execute of statements) await execute(sql);
 }
 
-export const YDB_SCHEMA_VERSION = "001";
+export const YDB_SCHEMA_VERSION = "002";
