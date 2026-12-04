@@ -601,16 +601,55 @@ function renderSales() {
   discountInput.min = "0";
   discountInput.step = "0.01";
 
-  const paymentMethod = createElement("select", "form-input");
-  for (const [value, label] of [
-    ["cash", "Наличные"],
-    ["card", "Банковская карта"],
+  const paymentMethods = [
+    ["cash_check", "Наличные с чеком"],
+    ["cash_no_check", "Наличные без чека"],
+    ["card", "Карта"],
+    ["sbp", "СБП"],
     ["transfer", "Перевод"]
-  ]) {
+  ];
+  function makePaymentMethodSelect(name) {
+    const select = createElement("select", "form-input");
+    select.name = name;
+    for (const [value, label] of paymentMethods) {
+      const option = createElement("option", "", label);
+      option.value = value;
+      select.append(option);
+    }
+    return select;
+  }
+
+  const paymentMethod = createElement("select", "form-input");
+  for (const [value, label] of [...paymentMethods, ["split", "Раздельная оплата"]]) {
     const option = createElement("option", "", label);
     option.value = value;
     paymentMethod.append(option);
   }
+
+  const splitPanel = createElement("section", "sale-split-payments");
+  splitPanel.hidden = true;
+  splitPanel.append(createElement("h3", "", "Разделить сумму между двумя способами оплаты"));
+  const splitMethod1 = makePaymentMethodSelect("paymentMethod1");
+  const splitMethod2 = makePaymentMethodSelect("paymentMethod2");
+  const splitAmount1 = createInput({
+    name: "paymentAmount1", type: "number", value: "", placeholder: "Сумма, ₽", required: false
+  });
+  const splitAmount2 = createInput({
+    name: "paymentAmount2", type: "number", value: "", placeholder: "Сумма, ₽", required: false
+  });
+  for (const input of [splitAmount1, splitAmount2]) {
+    input.min = "0.01";
+    input.step = "0.01";
+  }
+  const splitSummary = createElement("p", "sale-split-summary", "Укажите обе части оплаты.");
+  splitPanel.append(
+    createField("Первый способ", splitMethod1),
+    createField("Сумма первой части, ₽", splitAmount1),
+    createField("Второй способ", splitMethod2),
+    createField("Сумма второй части, ₽", splitAmount2),
+    splitSummary
+  );
+  let splitAmountsTouched = false;
 
   const subtotalLabel = createElement("div", "sale-subtotal", "Сумма товаров: —");
   const totalLabel = createElement("div", "sale-total", "К оплате: —");
@@ -631,8 +670,37 @@ function renderSales() {
     return { items, subtotal, discount, total: valid ? subtotal - discount : null, valid };
   }
 
+  function inputRublesFromKopecks(value) {
+    return (value / 100).toFixed(2);
+  }
+
+  function getPaymentLines(totalKopecks) {
+    if (!Number.isSafeInteger(totalKopecks) || totalKopecks <= 0) return null;
+    if (paymentMethod.value !== "split") {
+      return [{ paymentMethod: paymentMethod.value, amountKopecks: totalKopecks }];
+    }
+    const firstAmount = parseKopecks(splitAmount1.value);
+    const secondAmount = parseKopecks(splitAmount2.value);
+    if (!Number.isSafeInteger(firstAmount) || firstAmount <= 0 ||
+        !Number.isSafeInteger(secondAmount) || secondAmount <= 0 ||
+        firstAmount + secondAmount !== totalKopecks) {
+      return null;
+    }
+    return [
+      { paymentMethod: splitMethod1.value, amountKopecks: firstAmount },
+      { paymentMethod: splitMethod2.value, amountKopecks: secondAmount }
+    ];
+  }
+
   function updateTotals() {
     const totals = getTotals();
+    splitPanel.hidden = paymentMethod.value !== "split";
+    if (paymentMethod.value === "split" && !splitAmountsTouched && totals.total !== null) {
+      const firstAmount = Math.floor(totals.total / 2);
+      splitAmount1.value = inputRublesFromKopecks(firstAmount);
+      splitAmount2.value = inputRublesFromKopecks(totals.total - firstAmount);
+    }
+    const payments = totals.total === null ? null : getPaymentLines(totals.total);
     subtotalLabel.textContent = "Сумма товаров: " + formatKopecks(totals.subtotal);
     if (totals.items.length === 0) {
       totalLabel.textContent = "К оплате: —";
@@ -643,8 +711,15 @@ function renderSales() {
     } else {
       totalLabel.textContent = "К оплате: " + formatKopecks(totals.total);
     }
+    if (paymentMethod.value === "split") {
+      splitSummary.textContent = payments
+        ? "Части оплаты совпадают с суммой чека."
+        : "Сумма двух частей должна точно совпадать с итогом чека.";
+      splitSummary.classList.toggle("error", !payments);
+      splitSummary.classList.toggle("success", !!payments);
+    }
     cartHeading.lastElementChild.textContent = String(totals.items.length);
-    submit.disabled = totals.items.length === 0 || !totals.valid;
+    submit.disabled = totals.items.length === 0 || !totals.valid || !payments;
   }
 
   function renderCart() {
@@ -721,6 +796,16 @@ function renderSales() {
   });
 
   discountInput.addEventListener("input", updateTotals);
+  paymentMethod.addEventListener("change", () => {
+    if (paymentMethod.value === "split") splitAmountsTouched = false;
+    updateTotals();
+  });
+  for (const input of [splitAmount1, splitAmount2]) {
+    input.addEventListener("input", () => {
+      splitAmountsTouched = true;
+      updateTotals();
+    });
+  }
   storeSelect.addEventListener("change", async () => {
     state.selectedStoreId = storeSelect.value;
     await renderCurrentPage();
@@ -734,6 +819,7 @@ function renderSales() {
     cartPanel,
     createField("Скидка, ₽", discountInput),
     createField("Способ оплаты", paymentMethod),
+    splitPanel,
     subtotalLabel,
     totalLabel,
     submit,
@@ -754,12 +840,15 @@ function renderSales() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const totals = getTotals();
-    if (!totals.items.length || !totals.valid ||
+    const payments = totals.total === null ? null : getPaymentLines(totals.total);
+    if (!totals.items.length || !totals.valid || !payments ||
         totals.items.some((item) => {
           const available = Number(stockByProduct.get(item.productId)?.quantity ?? 0);
           return !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > available;
         })) {
-      setStatus(status, "Проверьте товары, количество, остатки и скидку.", "error");
+      setStatus(status, paymentMethod.value === "split"
+        ? "Проверьте товары, остатки и суммы двух способов оплаты."
+        : "Проверьте товары, количество, остатки и скидку.", "error");
       return;
     }
     if (typeof crypto?.randomUUID !== "function") {
@@ -781,10 +870,7 @@ function renderSales() {
             quantity: item.quantity
           })),
           discountKopecks: totals.discount,
-          payments: [{
-            paymentMethod: paymentMethod.value,
-            amountKopecks: totals.total
-          }]
+          payments
         }
       });
       await renderCurrentPage();
