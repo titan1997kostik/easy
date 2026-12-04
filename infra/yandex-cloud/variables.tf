@@ -9,14 +9,3 @@ variable "folder_id" {
   type        = string
   default     = "b1g58ujr40mhcko2gtsh"
 }
-
-variable "assets_bucket_name" {
-  description = "Globally unique private Object Storage bucket name."
-  type        = string
-  default     = "easy-v2-assets-b1gqbp89r7p9jt0khnf4"
-
-  validation {
-    condition     = length(var.assets_bucket_name) >= 3 && length(var.assets_bucket_name) <= 63
-    error_message = "assets_bucket_name must be between 3 and 63 characters."
-  }
-}
