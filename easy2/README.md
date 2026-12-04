@@ -11,10 +11,11 @@ This is the separate, empty-start application. It does not load the legacy root 
 - The Products page loads the clean catalogue and lets an administrator add products. Prices are sent as integer kopecks.
 - The Team page lists new users and lets an administrator create seller accounts assigned to a selected store. Only the initial super-administrator may create another administrator.
 - The Stock page reads balances by store and lets administrators post idempotent quantity corrections; negative results are rejected server-side.
-- The Sales page supports an initial single-product checkout and recent sales history. The backend takes product prices from YDB and commits sale, payment, stock deduction, cash entry (cash only) and audit together.
+- The Sales page supports multi-product carts, per-line quantities, whole-receipt discounts and payment by cash with/without receipt, card, SBP or transfer. Two payment methods can be combined in one split payment. The backend takes product prices from YDB and commits sale, payment rows, stock deductions, cash-only entries and audit together.
+- Sales history lets an admin or seller return an entire receipt and cancel that return. Return/cancel updates sale status, stock movements, cash ledger and audit in one YDB transaction. Returns currently apply to the whole receipt; individual line returns are not yet available.
 - The Finance page shows cash-ledger balance and recent expenses; administrators can record cash/card/transfer expenses.
 - The service worker caches only static frontend files. API requests and user data are never cached.
-- Returns, multi-line/discount sales, transfers, purchases, shifts, payroll, recurring expenses, analytics, settings, offline sync and photo uploads remain future stages. The UI does not show fake/demo figures.
+- The Products page supports private Yandex Object Storage photo upload and signed photo rendering. Partial line returns, purchases, suppliers, stock transfers, shifts, payroll, recurring expenses, analytics, full settings and offline/realtime sync remain future stages. The UI does not show fake/demo figures.
 
 ## API routes used
 
@@ -28,7 +29,9 @@ This is the separate, empty-start application. It does not load the legacy root 
 - GET|POST /api/v1/users
 - GET /api/v1/stock, POST /api/v1/stock/movements
 - GET|POST /api/v1/sales
+- POST /api/v1/sales/returns, POST /api/v1/sales/returns/cancel
 - GET /api/v1/finance, POST /api/v1/expenses
+- POST /api/v1/files/upload-policy, POST /api/v1/files/download-urls, POST /api/v1/products/photo
 
 All API operations are protected by a feature flag and YDB-backed sessions. The UI is a local preview: `config.js` intentionally keeps the API URL blank and `apiEnabled: false`; the login button remains disabled until a real HTTPS Yandex API Gateway is deployed and ingress controls have passed review.
 
