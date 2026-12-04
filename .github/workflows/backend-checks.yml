@@ -1,0 +1,45 @@
+name: Validate Easy 2.0 backend
+
+on:
+  push:
+    branches:
+      - easy-v2/yandex-cloud
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-checks.yml"
+  pull_request:
+    branches:
+      - easy-v2/yandex-cloud
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend unit tests and syntax checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package.json
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        run: npm run check
+
+      - name: Run backend unit tests
+        run: npm test
