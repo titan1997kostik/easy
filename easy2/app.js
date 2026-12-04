@@ -888,13 +888,16 @@ function renderSales() {
   historyHeading.append(createElement("h2", "", "Последние продажи"));
   placeholderPage.append(historyHeading);
 
+
   const salesList = createElement("div", "record-list sales-list");
   for (const sale of state.sales) {
     const card = createElement("article", "record-card sale-record");
     const info = createElement("div");
     const statusLabel = sale.status === "returned"
-      ? "Возврат оформлен"
-      : (sale.status === "paid" ? "Оплачен" : sale.status);
+      ? "Чек возвращён полностью"
+      : (sale.status === "partially_returned"
+        ? "Есть частичный возврат"
+        : (sale.status === "paid" ? "Оплачен" : sale.status));
     info.append(
       createElement("strong", "", "Чек " + sale.id.slice(0, 8)),
       createElement("span", "record-meta", sale.createdAt
@@ -906,43 +909,120 @@ function renderSales() {
       createElement("b", "record-price", formatKopecks(sale.totalKopecks, sale.currency))
     );
 
-    if (sale.status === "paid" || sale.status === "returned") {
+    const saleItems = Array.isArray(sale.items) ? sale.items : [];
+    const returnInputs = [];
+    if (saleItems.length) {
+      const itemsPanel = createElement("div", "sale-return-items");
+      for (const item of saleItems) {
+        const row = createElement("div", "sale-return-item");
+        const copy = createElement("div", "sale-return-item-copy");
+        copy.append(
+          createElement("strong", "", item.productName),
+          createElement("span", "record-meta",
+            "Продано: " + item.quantity +
+            " · Возвращено: " + item.returnedQuantity +
+            " · Осталось: " + item.remainingQuantity)
+        );
+        const quantity = createInput({
+          name: "return-quantity-" + item.productId,
+          type: "number",
+          value: "0",
+          required: false
+        });
+        quantity.min = "0";
+        quantity.max = String(item.remainingQuantity);
+        quantity.step = "1";
+        quantity.setAttribute("aria-label", "Количество к возврату: " + item.productName);
+        quantity.disabled = Number(item.remainingQuantity) < 1 ||
+          !["paid", "partially_returned"].includes(sale.status);
+        returnInputs.push({ item, input: quantity });
+        row.append(copy, quantity);
+        itemsPanel.append(row);
+      }
+      card.append(itemsPanel);
+    }
+
+    const canReturn = ["paid", "partially_returned"].includes(sale.status) &&
+      saleItems.some((item) => Number(item.remainingQuantity) > 0);
+    const canCancel = Boolean(sale.returnId) &&
+      ["partially_returned", "returned"].includes(sale.status);
+    if (canReturn || canCancel) {
       const actions = createElement("div", "sale-record-actions");
-      const returning = sale.status === "returned";
-      const action = createElement("button", "sale-return-button",
-        returning ? "Отменить возврат" : "Оформить возврат");
-      action.type = "button";
-      action.addEventListener("click", async () => {
-        if (typeof crypto?.randomUUID !== "function" && !returning) {
+
+      async function submitReturn(items, button) {
+        if (typeof crypto?.randomUUID !== "function") {
           setStatus(status, "Браузер не поддерживает безопасный ID возврата.", "error");
           return;
         }
-        action.disabled = true;
-        setStatus(status, returning ? "Отменяем возврат…" : "Оформляем возврат всего чека…");
+        if (!items.length || items.some((item) =>
+          !Number.isSafeInteger(item.quantity) || item.quantity < 1)) {
+          setStatus(status, "Выберите хотя бы одно количество для возврата.", "error");
+          return;
+        }
+        button.disabled = true;
+        setStatus(status, "Оформляем возврат выбранных товаров…");
         try {
-          if (returning) {
+          await apiRequest("/api/v1/sales/returns", {
+            method: "POST",
+            body: {
+              returnId: crypto.randomUUID(),
+              saleId: sale.id,
+              storeId: storeSelect.value,
+              items,
+              reason: "Частичный возврат чека"
+            }
+          });
+          await renderCurrentPage();
+        } catch (error) {
+          setStatus(status, error.message || "Не удалось выполнить возврат.", "error");
+          button.disabled = false;
+        }
+      }
+
+      if (canReturn) {
+        const selectedButton = createElement("button", "sale-return-button", "Вернуть выбранное");
+        selectedButton.type = "button";
+        selectedButton.addEventListener("click", async () => {
+          const items = returnInputs.map(({ item, input }) => ({
+            productId: item.productId,
+            quantity: Number(input.value)
+          })).filter((item) => item.quantity > 0);
+          await submitReturn(items, selectedButton);
+        });
+        actions.append(selectedButton);
+
+        const allButton = createElement("button", "sale-return-button sale-return-all", "Вернуть всё оставшееся");
+        allButton.type = "button";
+        allButton.addEventListener("click", async () => {
+          const items = saleItems.filter((item) => Number(item.remainingQuantity) > 0)
+            .map((item) => ({
+              productId: item.productId,
+              quantity: Number(item.remainingQuantity)
+            }));
+          await submitReturn(items, allButton);
+        });
+        actions.append(allButton);
+      }
+
+      if (canCancel) {
+        const cancelButton = createElement("button", "sale-return-button sale-return-cancel", "Отменить последний возврат");
+        cancelButton.type = "button";
+        cancelButton.addEventListener("click", async () => {
+          cancelButton.disabled = true;
+          setStatus(status, "Отменяем последний возврат…");
+          try {
             await apiRequest("/api/v1/sales/returns/cancel", {
               method: "POST",
               body: { returnId: sale.returnId, storeId: storeSelect.value }
             });
-          } else {
-            await apiRequest("/api/v1/sales/returns", {
-              method: "POST",
-              body: {
-                returnId: crypto.randomUUID(),
-                saleId: sale.id,
-                storeId: storeSelect.value,
-                reason: "Возврат чека"
-              }
-            });
+            await renderCurrentPage();
+          } catch (error) {
+            setStatus(status, error.message || "Не удалось отменить возврат.", "error");
+            cancelButton.disabled = false;
           }
-          await renderCurrentPage();
-        } catch (error) {
-          setStatus(status, error.message || "Не удалось выполнить операцию возврата.", "error");
-          action.disabled = false;
-        }
-      });
-      actions.append(action);
+        });
+        actions.append(cancelButton);
+      }
       card.append(actions);
     }
     salesList.append(card);
