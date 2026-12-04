@@ -729,3 +729,47 @@ Clean app не deployed: API URL пустой, API feature flags выключе�
 
 ### Следующий отдельный блок
 Перенести **«Главная» / dashboard**: точный набор быстрых действий, планы продаж, кассовый виджет/смена, «Расход из кассы», блок зарплаты и «Календарь операций». Сначала сверить все legacy обработчики, роли и состояния; воспроизвести порядок, подписи и действия; подключать данные только через clean Yandex API. Не переходить пока к инкассации.
+
+
+---
+
+## 2026-12-04 — Блок 3: главная / «Обзор магазина» — первый функциональный перенос
+
+Работа выполнена только в easy-v2/yandex-cloud. Перед изменениями сверены исходная рабочая разметка корневого index.html ветки main, обработчики быстрых действий, saveExpense, getShiftStoreId, renderShiftBtn, showShiftReport, renderSalaryBlock, renderCalendar, renderStoreSalesPlans и встроенный модуль purchase-journal-script.
+
+### Изменённые файлы
+- easy2/app.js — отдельный dashboard «Обзор магазина»; шесть быстрых действий в legacy-порядке; роль и store context; загрузка списка продаж, расходов и смен по магазинам; фильтр; seller plan card; форма «Расход из кассы»; календарь операций/дневная детализация; переходы к доступным clean страницам.
+- easy2/styles.css — legacy-розовые карточки/кнопки, сетка dashboard, форма расхода, toolbar, календарь и responsive стили.
+- backend/src/clean/finance.js — seller read scope для finance summary и серверная проверка cash expense: продавец может провести расход только наличными и только в собственной открытой смене.
+- backend/test/clean-finance.test.js — тесты seller store scope, собственного shift, cash-only и отказа при чужой/закрытой смене.
+- backend/test/easy2-shell.test.js — проверки элементов dashboard, quick actions, API источников, ролей, перехода фокуса и расположения контролов.
+
+### Подтверждённые элементы legacy и текущее состояние
+- Шесть быстрых действий сохранены в исходном порядке и с исходными названиями: «Закупка товара», «Записать продажу», «Записать расход», «Проверить кассу», «Задания», «Без себестоимости».
+- По legacy permission module «Закупка товара» показывается только admin + superadmin; quick action «Без себестоимости» — только обладателю isPurchaseCostOwner (в legacy это admin/superadmin). В clean dashboard видимость ограничена этими ролями.
+- «Записать продажу» открывает отдельную страницу продажи и фокусирует поле выбора товара. «Записать расход» фокусирует сумму. «Проверить кассу» открывает кассовую страницу. «Задания» / «Без себестоимости» сохраняют целевые разделы, но их тела ещё не перенесены.
+- Store filter сохраняет варианты «Все магазины» и конкретные магазины; продавец ограничен своим магазином. Для записи расхода требуется конкретный магазин — как в legacy saveExpense.
+- Toolbar показывает доступное состояние смены и кнопки открытия/закрытия, отчёта и место под разрешение повторного открытия. Переходы к открытию/закрытию и отчёту пока ведут в уже реализованный clean cash screen; прежний dashboard-вызов modal/action не воспроизведён.
+- Форма «Расход из кассы» записывает cash expense через clean API. На сервере продавец допускается только к своей организации/магазину, только к paymentMethod=cash и при наличии собственной открытой смены (opened_by = principal.sub) внутри транзакции. Повтор с тем же idempotency ID остаётся безопасным.
+- Seller card «План продаж» и «Зарплата» присутствуют, но суммы/процент не выдумываются: legacy расчёт плана, ставок/надбавок/начислений/отложенной суммы и выдачи зарплаты ещё не перенесён.
+- «Календарь операций» загружает последние до 100 продаж и до 100 расходов на магазин, поддерживает месяцы, выбор дня и детализацию имеющихся записей. Это не вся историческая выборка и не все колонки исходной legacy таблицы.
+- Break button «Перерыв (10:00)» намеренно не перемещён на dashboard: в legacy source он находится внутри sale-entry card, а не в dashboard блоке. Сам break workflow остаётся отдельной незакрытой частью POS/перерывов.
+- Legacy purchase-journal card «Журнал закупок по магазинам» — отдельная динамическая dashboard card (с бюджетом, поставщиками, распределением по магазинам и журналом записей), а не страница «План закупки». Clean purchase API/workflow пока отсутствует: quick action superadmin теперь сообщает о неперенесённом журнале, а не ведёт в неверный раздел.
+- Legacy renderCashWidget()/calculateAndRenderCash() helper и CSS .cash-widget обнаружены, но элементы cashWidgetAmount, cashWidgetPeriodLabel, cashWidgetCheck, cashWidgetNoCheck, cashWidgetMinus, cashWidgetStore отсутствуют в текущем rendered workspace markup legacy index.html. Не добавляли выдуманную отдельную карточку кассы. Реальные toolbar controls смены/отчёта перенесены частично.
+
+### Честные ограничения блока
+- Не перенесены: admin sales-plan manager и его форма; загрузка/расчёт seller sales plan; dynamic task/cost notice counts и фильтр списка себестоимости; purchase journal + supplier/budget/offline workflow; payroll rates/accruals/deferred balance/payout; break start/end; reopening authorization; legacy offline shift queue/replay and close preconditions.
+- Dashboard shift/report actions пока маршрутизируют в clean cash page, а не повторяют исходный inline/modal flow. Reopen control остаётся скрытым, так как clean API не предоставляет разрешение на повторное открытие.
+- Calendar detail отображает только доступные поля clean API; payment/seller и точная legacy таблица/полный архив ещё не восстановлены.
+- Секция «Настройка новой базы» остаётся вспомогательной для clean-start настройки магазинов; это не legacy dashboard элемент.
+- Browser screenshots/pixel-diff и real click-through под admin/seller не выполнялись. Поэтому dashboard — первый частичный перенос, не визуально принятая копия. Parity всего приложения не достигнута.
+
+### Проверка
+- Точный code HEAD: [1917cc8](https://github.com/titan1997kostik/easy/commit/1917cc87e1f132877def8f7a7582636f5dc165c0).
+- Exact-head GitHub Actions: [run 47333386048](https://github.com/titan1997kostik/easy/actions/runs/47333386048) — success.
+- JavaScript syntax checks (backend, easy2/app.js, config.js, service-worker.js) прошли.
+- Backend unit tests: 134 passed, 0 failed.
+- easy2/config.js остаётся apiBaseUrl: "", apiEnabled: false. Deploy/cutover не выполнялись; main, legacy Firebase, Android production URL и live Yandex resources не затронуты.
+
+### Следующий отдельный блок
+«Новая продажа» / POS — отдельная сверка legacy sale form, каталога/размеров, multi-line cart, payment methods, promotion, validations, confirmations and role gating. Не объединять с историей чеков или payroll.
