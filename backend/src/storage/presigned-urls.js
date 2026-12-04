@@ -182,6 +182,12 @@ export async function createStockPhotoUploadPost({
         ["content-length-range", 1, MAX_PHOTO_BYTES]
       ]
     });
+    const hasSessionToken = Object.keys(post.fields || {}).some((field) =>
+      field.toLowerCase() === "x-amz-security-token"
+    );
+    if (!hasSessionToken) {
+      throw new Error("Yandex presigned POST is missing the ephemeral credential session token.");
+    }
     return {
       key,
       url: post.url,
