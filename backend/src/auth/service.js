@@ -157,7 +157,7 @@ export function createAuthService(sql, {
     const parsed = parseRefreshToken(refreshTokenInput);
     if (!parsed) throw new AuthenticationError("Refresh token is invalid or expired.");
 
-    return sql.begin(async (tx) => {
+    const outcome = await sql.begin(async (tx) => {
       const [sessions] = await tx`SELECT user_id, username, refresh_hash,
         expires_at, revoked
         FROM easy_auth_sessions WHERE session_id = ${parsed.sessionId};`;
@@ -165,7 +165,7 @@ export function createAuthService(sql, {
       if (!session || session.revoked === true ||
           toMillis(session.expires_at) <= now() ||
           !verifyRefreshTokenSecret(parsed.secret, String(session.refresh_hash || ""))) {
-        throw new AuthenticationError("Refresh token is invalid or expired.");
+        return { error: "invalid" };
       }
 
       const user = await selectUser(tx, String(session.username));
@@ -173,7 +173,7 @@ export function createAuthService(sql, {
           user.is_disabled === true || await isAccountDeleted(tx, user)) {
         await tx`UPDATE easy_auth_sessions SET revoked = true
           WHERE session_id = ${parsed.sessionId};`;
-        throw new AuthenticationError("Session is no longer active.");
+        return { error: "inactive" };
       }
 
       const nextRefresh = createRefreshToken(parsed.sessionId);
@@ -183,10 +183,20 @@ export function createAuthService(sql, {
             expires_at = ${nextExpiry}
         WHERE session_id = ${parsed.sessionId};`;
 
-      return makeSessionResponse(
-        user, parsed.sessionId, nextRefresh.token, secret
-      );
+      return {
+        response: makeSessionResponse(
+          user, parsed.sessionId, nextRefresh.token, secret
+        )
+      };
     });
+
+    if (outcome?.error === "inactive") {
+      throw new AuthenticationError("Session is no longer active.");
+    }
+    if (!outcome?.response) {
+      throw new AuthenticationError("Refresh token is invalid or expired.");
+    }
+    return outcome.response;
   }
 
   async function resolveAccessToken(token) {
