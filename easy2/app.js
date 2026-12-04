@@ -6,7 +6,9 @@ const state = {
   refreshToken: "",
   workspace: null,
   products: [],
-  users: []
+  users: [],
+  stock: [],
+  selectedStoreId: ""
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -402,6 +404,126 @@ function renderProducts() {
   placeholderPage.append(list);
 }
 
+function renderStock() {
+  placeholderPage.classList.remove("placeholder-panel");
+  placeholderPage.replaceChildren();
+
+  const heading = createElement("div", "section-heading");
+  const title = createElement("div");
+  title.append(
+    createElement("h2", "", "Остатки по магазину"),
+    createElement("p", "", "Корректировки отражаются в журнале движений и пересчитывают остаток атомарно.")
+  );
+  heading.append(title);
+  placeholderPage.append(heading);
+
+  const storeSelect = createElement("select", "form-input");
+  for (const store of state.workspace?.stores || []) {
+    const option = createElement("option", "", store.name);
+    option.value = store.id;
+    storeSelect.append(option);
+  }
+  const selected = state.selectedStoreId ||
+    (state.session?.role === "seller" ? state.session.storeId : state.workspace?.stores?.[0]?.id) || "";
+  state.selectedStoreId = selected;
+  storeSelect.value = selected;
+
+  const storeField = createElement("label", "form-field stock-store-filter");
+  storeField.append(createElement("span", "field-label", "Магазин"), storeSelect);
+  placeholderPage.append(storeField);
+
+  storeSelect.addEventListener("change", async () => {
+    state.selectedStoreId = storeSelect.value;
+    await renderCurrentPage();
+  });
+
+  const inventoryList = createElement("div", "record-list stock-list");
+  const productsById = new Map(state.products.map((product) => [product.id, product]));
+  for (const item of state.stock) {
+    const card = createElement("article", "record-card stock-record");
+    const amount = createElement("strong", "", `${item.quantity} ${item.unit}`);
+    const info = createElement("div");
+    info.append(
+      createElement("strong", "", item.name),
+      createElement("span", "record-meta", [item.sku, item.category].filter(Boolean).join(" · "))
+    );
+    card.append(info, amount);
+    inventoryList.append(card);
+  }
+  if (!state.stock.length) {
+    inventoryList.append(createElement("p", "empty-copy", "Для этого магазина пока нет остатков. Добавьте начальный остаток ниже."));
+  }
+  placeholderPage.append(inventoryList);
+
+  if (state.session?.role === "admin") {
+    const form = createElement("form", "inline-create-form stock-form");
+    const productSelect = createElement("select", "form-input");
+    for (const product of state.products) {
+      const option = createElement("option", "", product.name);
+      option.value = product.id;
+      productSelect.append(option);
+    }
+    const quantity = createInput({
+      name: "quantityDelta",
+      type: "number",
+      placeholder: "Например, 10 или -2",
+      required: true
+    });
+    quantity.step = "1";
+    quantity.min = "-1000000";
+    quantity.max = "1000000";
+    const reason = createInput({
+      name: "reason",
+      placeholder: "Начальный остаток / корректировка",
+      required: true,
+      maxLength: 240
+    });
+    const status = createElement("p", "inline-status");
+    const submit = createActionButton("Сохранить движение");
+    form.append(
+      createField("Товар", productSelect),
+      createField("Изменение количества", quantity, "Положительное число добавляет товар, отрицательное уменьшает остаток."),
+      createField("Причина", reason),
+      submit,
+      status
+    );
+    submit.disabled = !state.products.length || !selected;
+    if (!state.products.length) setStatus(status, "Сначала добавьте товары в каталог.");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const delta = Number(quantity.value);
+      if (!Number.isSafeInteger(delta) || delta === 0) {
+        setStatus(status, "Введите ненулевое целое количество.", "error");
+        return;
+      }
+      if (typeof crypto?.randomUUID !== "function") {
+        setStatus(status, "Браузер не поддерживает безопасную генерацию ключа операции.", "error");
+        return;
+      }
+      submit.disabled = true;
+      setStatus(status, "Сохраняем движение…");
+      try {
+        await apiRequest("/api/v1/stock/movements", {
+          method: "POST",
+          body: {
+            storeId: selected,
+            productId: productSelect.value,
+            quantityDelta: delta,
+            reason: reason.value.trim(),
+            idempotencyKey: crypto.randomUUID()
+          }
+        });
+        await renderCurrentPage();
+      } catch (error) {
+        setStatus(status, error.message || "Не удалось изменить остаток.", "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    placeholderPage.append(form);
+  }
+}
+
 function renderTeam() {
   placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
@@ -519,6 +641,22 @@ async function renderCurrentPage() {
       renderProducts();
     } catch (error) {
       renderPlaceholder("products");
+      placeholderPage.append(createElement("p", "inline-status error", error.message));
+    }
+    return;
+  }
+  if (state.activePage === "stock") {
+    try {
+      state.products = (await apiRequest("/api/v1/products")).products || [];
+      const storeId = state.selectedStoreId ||
+        (state.session?.role === "seller" ? state.session.storeId : state.workspace?.stores?.[0]?.id) || "";
+      state.selectedStoreId = storeId;
+      state.stock = storeId
+        ? (await apiRequest(`/api/v1/stock?storeId=${encodeURIComponent(storeId)}`)).items || []
+        : [];
+      renderStock();
+    } catch (error) {
+      renderPlaceholder("stock");
       placeholderPage.append(createElement("p", "inline-status error", error.message));
     }
     return;
