@@ -31,12 +31,12 @@ This document is the target contract, not a claim that the full adapter is done.
 - YDB entities partitioned by Firebase root + first child key;
 - per-root monotonic event sequence and durable root/scope cursors;
 - get/set/update/remove/push persistence primitives;
-- versioned reads and low-level revision-checked compare-and-set for a child entity path;
+- versioned reads and low-level revision-checked compare-and-set for a child entity path, protected by durable user-scoped idempotency receipts;
 - atomic root multi-path updates, path-overlap rejection, root replacement/removal tombstones, and Firebase-like empty-node collapse;
 - idempotent YDB transaction wrappers for database-only write callbacks;
 - DB-backed login/refresh/logout and private Yandex photo policy routes.
 
-The following API contract is still outstanding: a browser Firebase transaction() callback adapter that invokes the compare-and-set primitive with bounded retry and stable operation IDs, orderByChild/startAt/limitToLast, full on/off snapshot/listener transport, cursor reconnect/ack semantics, browser offline outbox replay, root/path access enforcement across all data routes, and server-side financial/stock/payroll/shift domain commands. There is no public general data route yet. Do not switch the frontend or call this adapter fully Firebase-compatible.
+The following API contract is still outstanding: a browser Firebase transaction() callback adapter that invokes the compare-and-set primitive with bounded callback re-evaluation and a fresh idempotency key per distinct revision attempt (while reusing the key for HTTP retries), orderByChild/startAt/limitToLast, full on/off snapshot/listener transport, cursor reconnect/ack semantics, browser offline outbox replay, root/path access enforcement across all data routes, and server-side financial/stock/payroll/shift domain commands. There is no public general data route yet. Do not switch the frontend or call this adapter fully Firebase-compatible.
 
 The current fake-YDB tests validate adapter behavior and retry-friendly code paths but do not replace a live YDB integration test. Schema v007 is not yet applied to a live database.
 
