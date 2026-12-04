@@ -68,7 +68,7 @@ The backend, not the UI, is the authorization boundary.
 - Verify that sellers cannot write finance/payroll/admin/system roots unless an explicit policy permits it.
 - Verify store-to-organization relationships server-side before every scoped operation.
 - Redact credential fields, session material and internal metadata from every response/event.
-- Never expose PostgreSQL, YDB or R2 credentials to the browser.
+- Never expose YDB, Object Storage credentials or IAM tokens to the browser.
 - The repository currently has no checked-in Firebase security-rules file. Existing Firebase rules must be inspected before migration; do not assume their access policy.
 
 ### Photos and files
@@ -80,7 +80,7 @@ No S3 secret key or service-account key is put in frontend code.
 ## Migration and reconciliation
 
 1. Export the live Firebase RTDB at a controlled cut-off; record source export SHA-256.
-2. Export/list current photo objects from Cloudflare R2 separately.
+2. Inventory and export legacy photo/file objects from the previous storage, recording object keys, counts and SHA-256 hashes.
 3. Import all RTDB roots, preserving keys and unknown fields.
 4. Move each legacy user password into an scrypt hash in `auth_users`; strip raw password fields from `users_data` compatibility payload. Never put plaintext passwords in logs or new Git commits.
 5. Do not copy old hardcoded super-admin credentials. Provision or reset these identities separately through a secure one-time flow.
@@ -126,7 +126,7 @@ The current Terraform builds Serverless YDB with storage cap 1 GB, a private Yan
 See docs/EASY2_BUDGET_PLAN.md for free-tier quotas/rates, billing-account sharing, internal usage ceilings and the fact that free tier is not a hard spending cap. No production API should be published until measured traffic and billing-account headroom support the <=500 RUB target, with abuse throttling and monitoring in place.
 
 
-Cloudflare account check before rollout: R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B operations and free egress. Workers Free includes 100,000 requests/day and 10 ms CPU/invocation. Workers Paid has a $5/month minimum and may violate the 500 RUB whole-app target. Current Cloudflare account plan and Worker deployment have not been verified; do not upgrade without explicit budget approval.
+Legacy file migration check: the old repository contains R2/Worker code, but this is only the source of the previous photo archive. Migrate all objects to Yandex Object Storage and retire that integration after counts and SHA-256 checks pass.
 
 
 All target photo/file storage is Yandex Object Storage. Legacy Cloudflare R2/Worker code is only a migration source and must be retired after data export, count/hash verification and application cutover. Never make the Yandex bucket public by default. Yandex S3 API supports IAM-token authentication, which is the recommended approach; do not send IAM tokens to the browser. Pre-signed URL generation requires static access keys, so do not implement it until secure secret storage/rotation has been validated.
