@@ -771,5 +771,5 @@ Clean app не deployed: API URL пустой, API feature flags выключе�
 - Backend unit tests: 134 passed, 0 failed.
 - easy2/config.js остаётся apiBaseUrl: "", apiEnabled: false. Deploy/cutover не выполнялись; main, legacy Firebase, Android production URL и live Yandex resources не затронуты.
 
-### Следующий отдельный блок
-«Новая продажа» / POS — отдельная сверка legacy sale form, каталога/размеров, multi-line cart, payment methods, promotion, validations, confirmations and role gating. Не объединять с историей чеков или payroll.
+### Следующая работа — продолжить тот же блок «Главная»
+Не переходить к POS до закрытия dashboard parity. Сначала перенести admin sales-plan manager и данные seller plan, purchase-journal card (с бюджетом/поставщиками/аллокациями), зарплатные расчёты и выплаты, динамические task/cost badges, точную смену/отчёт/reopen семантику и нужные break переходы. Затем выполнить browser desktop/mobile comparison и сценарии admin/seller. Только после приёмки главной начинать «Новую продажу».
