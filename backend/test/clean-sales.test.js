@@ -211,7 +211,7 @@ function makeDb() {
         if (row) row.status = "cancelled";
         return [[]];
       }
-      if (query.startsWith("INSERT INTO app_audit_events")) {
+      if (query.startsWith("UPSERT INTO app_audit_events")) {
         current.audits.push({
           org_id: values[0], event_id: values[1], actor_user_id: values[2],
           entity_id: values[3], details_json: values[4]
