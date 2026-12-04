@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const readRepoFile = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+const htmlSource = readRepoFile("../../easy2/index.html");
+const appSource = readRepoFile("../../easy2/app.js");
+const cssSource = readRepoFile("../../easy2/styles.css");
+
+const expectedNavigation = [
+  ["dashboard", "Главная"],
+  ["sale", "Новая продажа"],
+  ["sales", "История продаж"],
+  ["expenses", "Расходы"],
+  ["cash", "Касса магазинов"],
+  ["analytics", "Аналитика"],
+  ["tasks", "Задания"],
+  ["achievements", "Достижения"],
+  ["breaks", "Перерывы"],
+  ["audit", "Журнал действий"],
+  ["staff", "Сотрудники"],
+  ["stores", "Магазины"],
+  ["salary", "Зарплата и ставки"],
+  ["purchase", "План закупки"],
+  ["costs", "Себестоимость"],
+  ["orgs", "Организации"],
+  ["stock", "Склад"]
+];
+
+test("legacy Easy navigation is present in the original order", () => {
+  const sourceBlock = appSource.match(/const navigationItems = \[([\s\S]*?)\n\];/u)?.[1];
+  assert.ok(sourceBlock, "navigationItems definition must exist");
+
+  const actual = [...sourceBlock.matchAll(/\{\s*id:\s*"([^"]+)"\s*,\s*label:\s*"([^"]+)"/gu)]
+    .map((match) => [match[1], match[2]]);
+  assert.deepEqual(actual, expectedNavigation);
+});
+
+test("both desktop and mobile menus are rendered from the same navigation model", () => {
+  assert.match(htmlSource, /id="main-nav"/u);
+  assert.match(htmlSource, /id="mobile-nav"/u);
+  assert.match(appSource, /function renderNavigation\(user\)/u);
+  assert.match(appSource, /for \(const nav of \[desktop, mobile\]\)/u);
+  assert.match(appSource, /nav\.append\(button\)/u);
+});
+
+test("legacy login, connection indicators, organization and store context exist", () => {
+  for (const id of [
+    "auth-screen", "username", "password", "login-button", "auth-status",
+    "syncIndicator", "syncText", "cloudSyncIndicator", "cloud-status-text",
+    "org-name", "store-switcher", "user-name", "user-role", "userStore",
+    "user-avatar", "logout-button"
+  ]) {
+    assert.ok(htmlSource.includes(`id="${id}"`), `missing #${id}`);
+  }
+  assert.match(htmlSource, /<h2>Вход в систему<\/h2>/u);
+  assert.match(htmlSource, /placeholder="Введите логин"/u);
+  assert.match(htmlSource, /placeholder="Введите пароль"/u);
+});
+
+test("legacy shell palette and responsive navigation tokens are restored", () => {
+  assert.match(cssSource, /--primary:#d75d8a/u);
+  assert.match(cssSource, /--bg:#fff7fa/u);
+  assert.match(cssSource, /--nav-width:238px/u);
+  assert.match(cssSource, /\.mobile-nav\{position:fixed/u);
+  assert.match(cssSource, /@media\(max-width:680px\)/u);
+});
+
+test("seller navigation hides legacy admin-only destinations", () => {
+  assert.match(appSource, /const sellerHiddenPages = new Set\(\["audit", "staff", "stores", "salary", "purchase", "costs", "orgs"\]\)/u);
+  assert.match(appSource, /if \(page === "orgs" && !user\.isSuperAdmin\) return false/u);
+});
