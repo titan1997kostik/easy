@@ -1,5 +1,5 @@
-import { handleRequest } from "./src/handler.js";
+import { handleCleanRequest } from "./src/clean/handler.js";
 
 export async function handler(event, context) {
-  return handleRequest(event, context);
+  return handleCleanRequest(event, context);
 }
