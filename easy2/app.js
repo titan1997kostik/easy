@@ -1810,12 +1810,10 @@ async function renderCurrentPage() {
         : [];
       const activeShift = state.shifts.find((shift) => shift.status === "open");
       if (activeShift) {
-        if (state.shiftReport?.id !== activeShift.id) {
-          state.shiftReport = await apiRequest(
-            "/api/v1/shifts/report?storeId=" + encodeURIComponent(storeId) +
-            "&shiftId=" + encodeURIComponent(activeShift.id)
-          );
-        }
+        state.shiftReport = await apiRequest(
+          "/api/v1/shifts/report?storeId=" + encodeURIComponent(storeId) +
+          "&shiftId=" + encodeURIComponent(activeShift.id)
+        );
       } else if (state.shiftReport?.status === "open") {
         state.shiftReport = null;
       }
