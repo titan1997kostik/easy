@@ -8,8 +8,9 @@
   "scripts": {
     "start": "node src/server.js",
     "db:schema": "node src/db/apply-schema.js",
+    "db:import": "node src/db/import-firebase-export.js",
     "test": "node --test",
-    "check": "node --check index.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/db/rtdb-store.js && node --check src/storage/object-storage.js"
+    "check": "node --check index.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/db/import-firebase-export.js && node --check src/db/rtdb-store.js && node --check src/storage/object-storage.js"
   },
   "dependencies": {
     "@ydbjs/auth": "6.3.1",
