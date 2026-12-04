@@ -19,6 +19,27 @@
         }
     })();
     </script>
+    <style id="auth-restore-prepaint-styles">
+        /* Avoid exposing the login form before the saved session is restored. */
+        html.easy-auth-restoring #loginScreen,
+        html.easy-auth-restoring #mainApp {
+            display: none !important;
+        }
+        html.easy-auth-restoring body::before {
+            content: "Загрузка Easy App Sync…";
+            position: fixed;
+            inset: 0;
+            z-index: 2147483647;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: #fff7fa;
+            color: #a83f70;
+            font: 600 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            text-align: center;
+        }
+    </style>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="icon-192.png">
     <meta name="theme-color" content="#e87fb0">
