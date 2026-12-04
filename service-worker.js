@@ -3,8 +3,8 @@
  * Firebase API/database responses are deliberately NOT cached; only the app shell and static assets are.
  */
 'use strict';
-var APP_CACHE = 'easy-app-sync-shell-v72';
-var RUNTIME_CACHE = 'easy-app-sync-static-v72';
+var APP_CACHE = 'easy-app-sync-shell-v73';
+var RUNTIME_CACHE = 'easy-app-sync-static-v73';
 var IMAGE_CACHE = 'easy-app-sync-product-images-v3';
 
 self.addEventListener('install', function(event) {
