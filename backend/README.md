@@ -1,3 +1,24 @@
+# Current deployment target — clean Easy 2.0
+
+**Important:** `backend/index.js` now points to `src/clean/handler.js`. The current Cloud Function entry point is the new clean application, not the legacy Firebase-compatible prototype described in the historical sections below.
+
+Clean start files:
+- Frontend: `../easy2/`.
+- Domain-first YDB schema: `src/clean/schema.js`.
+- Apply clean schema: `npm run db:clean-schema`.
+- Clean authentication: `src/clean/auth.js`, tables `app_users` and `app_auth_sessions`.
+- Create a new clean super-admin: `npm run db:bootstrap-clean-admin` (dry-run by default, explicit confirmation required for `--apply`).
+- Clean HTTP handler: `src/clean/handler.js`.
+- Clean API routes: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
+
+No old Firebase export or user accounts are imported. The legacy RTDB storage adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep `EASY_CLEAN_API_ENABLED=false` until YDB, API Gateway abuse controls, metering and end-to-end tests are ready.
+
+The clean frontend currently has no API base URL and no fake demo data. It is a local preview shell; login stays disabled until the HTTPS API has been deployed.
+
+See `docs/EASY2_CLEAN_START.md` for the authoritative clean-start decision and provisioning gates.
+
+---
+
 # Easy 2.0 — Yandex Cloud backend
 
 Target provider is **Yandex Cloud only**: YDB Serverless for application data and Yandex Object Storage for all files. PostgreSQL is historical prototype material, not the deployment target.
