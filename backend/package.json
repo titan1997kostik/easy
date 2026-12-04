@@ -1,19 +1,21 @@
 {
   "name": "easy-v2-backend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Node.js backend foundation for the Easy 2.0 Yandex Cloud migration",
+  "description": "Yandex Cloud Functions backend foundation for Easy 2.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15"
   },
   "scripts": {
     "start": "node src/server.js",
-    "migrate": "node src/db/migrate.js",
+    "db:schema": "node src/db/apply-schema.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/db/migrate.js"
+    "check": "node --check index.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/storage/object-storage.js"
   },
   "dependencies": {
-    "pg": "8.23.1"
+    "@ydbjs/auth": "6.3.1",
+    "@ydbjs/core": "6.3.1",
+    "@ydbjs/query": "6.3.0"
   }
 }
