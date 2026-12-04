@@ -16,36 +16,41 @@
 **Read this section first.** It supersedes earlier status notes further down this handoff. All changes remain on `easy-v2/yandex-cloud`; `main` remains unchanged at `0eb7932064cd8f105d5f43969d303ae050b04d01`.
 
 
-## CURRENT UI/UX BASELINE — INVENTORY + SHARED SHELL FIRST PASS (2026-12-04)
+## CURRENT UI/UX BASELINE — INVENTORY + SHARED SHELL + DASHBOARD FIRST PASS (2026-12-04)
 
-The source inventory is documented in [docs/EASY2_LEGACY_UI_INVENTORY.md](EASY2_LEGACY_UI_INVENTORY.md). Legacy has 17 menu entries: 16 from main/index.html plus **«Склад»** dynamically injected by main/stock.js. The inventory records legacy theme, login/header, desktop/mobile layouts, primary screens, workflows, stock offline queues and main role restrictions.
+The source inventory is documented in [docs/EASY2_LEGACY_UI_INVENTORY.md](EASY2_LEGACY_UI_INVENTORY.md). Legacy uses the 17-entry menu (16 built in the root index.html on main, plus «Склад» dynamically injected from stock.js). The non-negotiable exact-copy rule above remains in force.
 
-### Shared shell implementation — first pass committed
+### Shared shell — first structural pass
+- easy2/index.html: centered Easy App Sync / «Вход в систему», workspace header, desktop/mobile navigation containers.
+- easy2/app.js: 17 legacy labels/order from one navigation model, active states, basic role visibility and clean auth/workspace flow.
+- easy2/styles.css: legacy pink palette, 238 px desktop sidebar, fixed horizontally scrollable mobile nav and responsive header/login.
+- Current shell is source/CSS-verified only; no browser pixel-diff or screenshot acceptance has been run.
 
-The following files were changed in easy-v2/yandex-cloud:
-- easy2/index.html: centered **Easy App Sync / «Вход в систему»** screen, legacy-style workspace header and desktop/mobile navigation containers.
-- easy2/app.js: single navigation model containing all 17 legacy labels/order; same model renders desktop and mobile menus; active state; basic seller page visibility; org name, store selector and user context; internet/API status indicator; clean auth/session flow preserved.
-- easy2/styles.css: legacy pink palette and a 238 px desktop sidebar, fixed horizontally scrollable mobile bottom nav below 680 px, responsive header and login layout.
-- backend/test/easy2-shell.test.js: static regression tests for menu order, both navigation surfaces, header/login elements, palette/mobile nav and baseline seller restrictions.
+### Dashboard — first functional pass
+Inspected the exact legacy quick-action handlers, expense save rule, store filter, shift controls/report, salary and plan code, calendar and purchase-journal extension. Changes on this branch:
+- easy2/app.js / easy2/styles.css: «Обзор магазина», six quick-action labels/order, role-gated «Закупка товара» and «Без себестоимости», product-focus shortcut, store filter, shift/report toolbar, cash expense form, seller plan/salary status cards and month/day operations calendar.
+- backend/src/clean/finance.js: seller finance summary is store-scoped; seller can record only cash expense during their own open shift, checked transactionally.
+- backend/test/clean-finance.test.js and backend/test/easy2-shell.test.js: seller scope, own shift/cash restriction and dashboard source-level checks.
 
-Verified code HEAD for the shell: [f5443cf](https://github.com/titan1997kostik/easy/commit/f5443cf2a768d6ce7831a7640f3068cd769321cf). Exact-head GitHub Actions [run 47329900151](https://github.com/titan1997kostik/easy/actions/runs/47329900151) passed JavaScript syntax checks and **128/128 tests, 0 failed**.
+Exact code HEAD: [1917cc8](https://github.com/titan1997kostik/easy/commit/1917cc87e1f132877def8f7a7582636f5dc165c0). Exact-head GitHub Actions [run 47333386048](https://github.com/titan1997kostik/easy/actions/runs/47333386048) completed successfully: syntax checks passed, 134/134 tests passed.
 
-### Remaining limitations — do not overstate parity
+### Remaining dashboard gaps — do not treat as completed parity
+- Admin sales-plan manager and clean sales-plan data are not migrated. Seller plan card deliberately shows —; no plan progress/rewards are fabricated.
+- Salary formula/rates, custom/payment rates, deferred salary, ledger, payouts and defer actions are not migrated. Salary card shows an explicit unavailable state.
+- Purchase quick action is visible only to admin/superadmin, matching legacy canView, but the separate «Журнал закупок по магазинам» card (budget, suppliers, store allocation, records/offline sync) is not migrated. It explicitly reports the missing workflow and does not route to the unrelated «План закупки» page.
+- Task/cost badges and their functional target screens are not complete. Purchase-cost access is still only a limited role approximation elsewhere.
+- Dashboard shift/report buttons navigate into the existing clean cash screen instead of reproducing the legacy inline action/modal flow. Same-day reopen, offline queue/replay and some close preconditions remain unavailable.
+- Calendar uses the latest maximum 100 sales and 100 expenses per store and does not yet restore every legacy table column (e.g. payment/seller).
+- In the inspected root index.html, old renderCashWidget helper/CSS remain but matching cashWidget* DOM targets are not present in the current workspace markup; no separate new cash tile was invented. The legacy break button is inside the sale-entry card, not in dashboard, so it was not moved onto dashboard; break workflow remains unimplemented.
+- Clean-start «Настройка новой базы» remains as a bootstrap helper, not as a legacy screen.
+- No real desktop/mobile browser screenshot, pixel-diff or admin/seller click-through has been performed. This is a partial first pass only; full visual/functional parity is not achieved.
 
-- This is a source-level implementation and static-test result, **not yet a browser pixel-diff or screenshot acceptance**. Desktop/mobile appearance still needs direct browser comparison against the legacy app.
-- Organization appears as a label only. Legacy org switching, add/delete organization controls are not functional because clean API support for that workflow is not yet implemented.
-- Store selection works only from stores in the clean workspace; full legacy behavior including all-store context is not yet reproduced.
-- Achievement medals have a reserved header location but are not yet supplied by the clean API.
-- Current role visibility is a first approximation. The special legacy `isPurchaseCostOwner` permission and all panel/operation-level access conditions remain to be migrated and verified.
-- The dashboard remains a clean-start setup screen, not the legacy working dashboard. Most page bodies/actions are still missing or partial. In particular, sale/history currently share the existing clean render flow; expenses uses the current finance surface; analytics/tasks/achievements/breaks/audit/stores/payroll/purchase/costs/orgs remain placeholders or incomplete. Full visual/functional parity is **not achieved**.
-- `easy2/config.js` remains `apiEnabled: false` with blank API URL. No deployment, production route, legacy Firebase, Android production URL or live Yandex resource was changed.
+### NEXT IMPLEMENTATION BLOCK — NEW SALE (POS)
 
-### NEXT IMPLEMENTATION BLOCK — RESTORE LEGACY DASHBOARD
+Implement only «Новая продажа» after comparing the exact legacy entry form and its handlers: stock catalogue/modal/size selection, regular-sale flow, multi-line cart, promotions, admin date, all payment choices/split payment, validation/errors and role gating. Keep «История продаж» separate. Continue one bounded block at a time.
 
-Next implement only **«Главная»**: six quick actions, sales plan widget, store context, cash widget and shift actions, «Расход из кассы», «Зарплата» and «Календарь операций». Inspect the exact legacy handlers and role/state conditions first. Preserve original wording, order and actions, and source data through the clean API. Do not move on to cash collection work before this parity block is complete.
+Repository working branch remains easy-v2/yandex-cloud. Do not change main, live Firebase, Android production URL, API flags or live Yandex resources; no deployment/cutover without separate explicit permission.
 
-Repository working branch remains `easy-v2/yandex-cloud`. Keep `main`, production Firebase, Android production URL, API flags and live Yandex resources untouched.
- 
 
 ## CURRENT PRODUCT DECISION — COMPLETELY CLEAN START (2026-12-04)
 
