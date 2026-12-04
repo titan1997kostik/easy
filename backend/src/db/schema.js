@@ -36,6 +36,7 @@ const statements = [
     user_id Utf8 NOT NULL,
     password_hash Utf8 NOT NULL,
     role Utf8 NOT NULL,
+    is_super_admin Bool NOT NULL,
     org_id Utf8,
     store_ids_json Utf8 NOT NULL,
     profile_json Utf8 NOT NULL,
@@ -83,4 +84,4 @@ export async function ensureYdbSchema(sql) {
   for (const execute of statements) await execute(sql);
 }
 
-export const YDB_SCHEMA_VERSION = "005";
+export const YDB_SCHEMA_VERSION = "006";
