@@ -11,11 +11,14 @@
     "db:import": "node src/db/import-firebase-export.js",
     "db:bootstrap-admin": "node src/db/provision-super-admin.js",
     "test": "node --test",
-    "check": "node --check index.js && node --check src/auth/tokens.js && node --check src/auth/service.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/db/import-firebase-export.js && node --check src/db/provision-super-admin.js && node --check src/db/rtdb-store.js && node --check src/storage/object-storage.js"
+    "check": "node --check index.js && node --check src/auth/tokens.js && node --check src/auth/service.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/db/import-firebase-export.js && node --check src/db/provision-super-admin.js && node --check src/db/rtdb-store.js && node --check src/storage/object-storage.js && node --check src/storage/file-scope.js && node --check src/storage/presigned-urls.js"
   },
   "dependencies": {
     "@ydbjs/auth": "6.3.1",
     "@ydbjs/core": "6.3.1",
-    "@ydbjs/query": "6.3.0"
+    "@ydbjs/query": "6.3.0",
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@aws-sdk/s3-presigned-post": "3.1184.0",
+    "@aws-sdk/s3-request-presigner": "3.1184.0"
   }
 }
