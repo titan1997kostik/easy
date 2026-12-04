@@ -103,10 +103,10 @@ async function isAccountDeleted(executor, user) {
   return Boolean(deletedAdmins?.length);
 }
 
-function makeSessionResponse(user, sessionId, refreshToken, secret) {
+function makeSessionResponse(user, sessionId, refreshToken, secret, nowMs) {
   const principal = buildAuthPrincipal(user, sessionId);
   return {
-    accessToken: createAccessToken(principal, secret),
+    accessToken: createAccessToken(principal, secret, { nowMs }),
     refreshToken,
     tokenType: "Bearer",
     expiresIn: ACCESS_TOKEN_TTL,
@@ -150,7 +150,7 @@ export function createAuthService(sql, {
         ${refresh.secretHash.toString("hex")}, ${expiresAt}, false,
         CurrentUtcTimestamp());`;
 
-    return makeSessionResponse(user, refresh.sessionId, refresh.token, secret);
+    return makeSessionResponse(user, refresh.sessionId, refresh.token, secret, now());
   }
 
   async function refresh(refreshTokenInput) {
@@ -185,7 +185,7 @@ export function createAuthService(sql, {
 
       return {
         response: makeSessionResponse(
-          user, parsed.sessionId, nextRefresh.token, secret
+          user, parsed.sessionId, nextRefresh.token, secret, now()
         )
       };
     });
