@@ -89,7 +89,7 @@ Implemented:
 - clean domain-first schema, auth/session service, dry-run-first initial admin provisioning and feature-gated API;
 - syntax checks for backend and frontend plus fake-YDB/unit coverage.
 
-Latest backend/frontend CI: [47323595694](https://github.com/titan1997kostik/easy/actions/runs/47323595694) — syntax checks passed, **116 tests passed, 0 failed**. Tests use fake YDB executors; live YDB integration is still outstanding.
+Latest backend/frontend CI: [47324167413](https://github.com/titan1997kostik/easy/actions/runs/47324167413) — syntax checks passed, **116 tests passed, 0 failed**. Tests use fake YDB executors; live YDB integration is still outstanding.
 
 Not implemented yet:
 1. Update/delete and fuller organization/store/product/user management, including safe editing/disable flows.
