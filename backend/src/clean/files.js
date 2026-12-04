@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   validateStockPhotoKey
-} from "./file-scope.js";
+} from "../storage/file-scope.js";
 import {
   assertStockPhotoObjectExists,
   createStockPhotoDownloadUrls,
