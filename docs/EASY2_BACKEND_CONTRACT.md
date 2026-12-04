@@ -73,9 +73,21 @@ The backend, not the UI, is the authorization boundary.
 
 ### Photos and files
 
-Use the private Yandex Object Storage bucket for all product photos, attachments and exports. The backend validates the caller's role/org/store scope and performs Object Storage operations using a Yandex service-account IAM token. Do not send the IAM token to the browser. For direct pre-signed uploads, note that Yandex documentation requires static access keys; do not create or expose such keys until secure storage/rotation is implemented. The first safe implementation may proxy uploads/downloads through the backend using IAM-token authentication. Validate object key prefix, MIME type, size and caller scope.
+Use the private Yandex Object Storage bucket for all product photos, attachments and exports. Product photo keys are `stock-products/<orgId>/<productId>/<uuid>.<jpg|png|webp>`.
 
-No S3 secret key or service-account key is put in frontend code.
+The backend signs direct browser transfers with Yandex IAM ephemeral access keys through the AWS S3-compatible API:
+- Runtime SA has folder-level `iam.serviceAccounts.ephemeralAccessKeyAdmin` permission. The target `subjectId` is pinned to the separate storage-signer SA in Function environment configuration.
+- The signer SA has `storage.editor` only on the Easy assets bucket.
+- Every issued session policy allows a single action (`s3:PutObject` or `s3:GetObject`) on exact object ARNs only; inline policy size is capped at 2,048 characters.
+- Upload policy is a presigned POST with exact object key and MIME type, 8 MiB maximum, 5-minute URL lifetime. Download URLs are limited to five product photo keys per request and expire after 3 minutes.
+- The backend derives seller organization from `store_orgs_data/<storeId>`, checks the stock product record before reads, and never trusts caller role/org claims outside its DB-backed session.
+- The frontend receives only the signed form fields or presigned URL. Never return IAM tokens, ephemeral access key secrets/session tokens, or signer credentials.
+
+Yandex requires `iam.serviceAccounts.ephemeralAccessKeyAdmin` at folder level to issue ephemeral keys for service accounts. The privilege is wider than access to a single bucket; keep the signer SA ID fixed and the signer SA's Object Storage role bucket-scoped. Ephemeral keys cannot be revoked before expiry, so use short TTLs and exact object policies.
+
+Upload bytes go directly from browser to Object Storage. Yandex API Gateway has a 2.5 MB maximum request/response size, so do not proxy 8 MiB photo files through Gateway. The bucket remains private; CORS is limited to the deployed frontend and approved local origins.
+
+No S3 secret key or service-account key is placed in frontend code.
 
 ## Migration and reconciliation
 
