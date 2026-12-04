@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "Easy 2.0",
+  "short_name": "Easy",
+  "description": "Новая чистая система управления магазином.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f4f7",
+  "theme_color": "#f7f4f7",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
