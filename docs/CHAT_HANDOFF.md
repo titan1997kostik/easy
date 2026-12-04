@@ -1,0 +1,125 @@
+# Easy 2.0 — handoff note for a new ChatGPT conversation
+
+Last updated: 2026-12-04
+
+This file is a project handoff note for continuing work in a separate conversation. Read it before making changes. The source of truth is the GitHub branch listed below plus fresh inspection of the current repository state.
+
+## User's agreed goal
+
+The user decided to build **a full functional and visual clone of the current Easy app**, preserving the existing screens, design, navigation, roles, calculations, and workflows. The main change is to move storage and backend infrastructure to **Yandex Cloud**.
+
+Do not redesign or simplify the app unless the user later asks. Keep the current production app working while the new version is built and tested separately.
+
+Preferred target:
+- Yandex Object Storage for static site assets, product photos, file exports, and backup archives.
+- Yandex Managed PostgreSQL for transactional application data.
+- A Node.js backend (planned for Yandex Serverless Containers) for business operations.
+- Yandex API Gateway as the API entry point.
+- Preserve offline operation and cross-device synchronization.
+
+Object Storage is not intended to be the sole database. Concurrent sales, stock changes, financial operations, and transactions need a transactional database.
+
+## Current GitHub location
+
+Repository: https://github.com/titan1997kostik/easy
+
+Working branch: `easy-v2/yandex-cloud`
+
+Production/default branch: `main` (do not modify production as part of this migration).
+
+Branch URL:
+https://github.com/titan1997kostik/easy/tree/easy-v2/yandex-cloud
+
+The branch was created from `main`. A migration plan and initial infrastructure bootstrap files have been committed to the branch.
+
+## Yandex Cloud details shared by the user
+
+The user supplied these non-secret resource identifiers in the prior chat:
+- Cloud ID: `b1gqbp89r7p9jt0khnf4`
+- Folder ID: `b1g58ujr40mhcko2gtsh`
+- Console: `console.yandex.cloud`
+- Billing account label/ID mentioned: `account-callisto-4871`
+- Billing status: `Active`
+- User confirmed that the target cloud is visible among the billing account's linked clouds.
+
+The previous conversation inferred the Russia region from the console hostname and configured a default zone `ru-central1-a`. This zone has NOT been independently verified against the user's actual Yandex Cloud configuration. Confirm the available zones/region before applying Terraform.
+
+Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, or service-account keys in chat. No Yandex Cloud credentials were provided. The current environment does not expose a direct Yandex Cloud management connector; GitHub access is available.
+
+## Current project files added to the working branch
+
+- `docs/EASY2_MIGRATION.md` — migration scope, inventory of current data areas, proposed architecture, migration phases, and acceptance criteria.
+- `infra/yandex-cloud/main.tf` — initial Terraform draft for VPC/subnets, PostgreSQL, private Object Storage bucket, Container Registry, runtime service account, and IAM bindings.
+- `infra/yandex-cloud/variables.tf` — target Cloud ID/Folder ID defaults, zone, PostgreSQL preset/disk size, bucket name, database password variable.
+- `infra/yandex-cloud/outputs.tf` — infrastructure IDs and connection metadata (not the database password).
+- `infra/yandex-cloud/deploy.ps1` — Windows PowerShell bootstrap script. It obtains an IAM token from local `yc`, asks for the database password interactively, runs Terraform init/fmt/validate/plan, and only runs apply if the user types `CREATE`.
+- `infra/yandex-cloud/deploy.sh` — Bash equivalent for macOS/Linux.
+- `infra/yandex-cloud/.gitignore` — excludes state, plans, local secrets, and key files.
+- `infra/yandex-cloud/README.md` — deployment notes and prerequisites.
+- `infra/yandex-cloud/WINDOWS.md` — Windows setup guide.
+
+Important: these Terraform files and scripts are **an initial draft, not a verified deployment**. They have not been executed with Terraform in the user's environment and have not been applied to Yandex Cloud. Do not tell the user resources exist. Before running/applying:
+1. Inspect current contents of these files on the branch.
+2. Validate every Terraform resource and attribute against the current Yandex provider schema/version.
+3. Check provider authentication behavior and the correct Yandex Cloud networking rules for Serverless Containers to PostgreSQL.
+4. Fix any syntax/schema errors and then run `terraform fmt`, `terraform validate`, and `terraform plan` in an environment with Terraform.
+5. Review the full plan and current Yandex Cloud prices with the user. Managed PostgreSQL is an ongoing paid resource.
+6. Only apply after the user explicitly confirms the exact plan and charges.
+
+The existing scripts have not been tested. In particular, check that the write-only PostgreSQL password field used in Terraform is supported by the pinned Yandex provider version and that the script's IAM token environment variable is the provider's expected authentication variable.
+
+## What was inspected in the current Easy source
+
+Public repo files inspected:
+- `index.html` (~14,800 lines): main web app; Firebase Realtime Database SDK is loaded directly; many screens/functions live in this single file.
+- `stock.js` (~2,800 lines): stock/catalog/photos/transfers and R2 Worker upload flows.
+- `backup-tools.js`: Firebase RTDB JSON export/restore and historical sales import.
+- `r2-config.js`: Cloudflare R2 Worker API URL config; it currently contains an empty value.
+- `service-worker.js`: app shell/static resource caches and offline product image caching.
+- `app/src/main/java/com/easy/appsync/MainActivity.kt`: Android WebView wrapper. Its current app URL and trusted origin are pinned to the GitHub Pages domain.
+- `easy-f555c-default-rtdb-export.json`: an existing ~2 MB Firebase RTDB export committed in the public repository.
+
+The current Firebase backend is Realtime Database, with data root areas including:
+`admin_personal_tasks_data`, `admins`, `audit_log_data`, `breaks_data`, `cash_collections_data`, `deleted_expenses_data`, `deleted_sales_data`, `deleted_stores_data`, `deleted_user_ids_data`, `expenses_data`, `orgs_data`, `products_catalog_data`, `purchase_journal_data`, `recurring_expenses_data`, `return_events_data`, `revenue`, `salary_expenses_data`, `salary_ledger_data`, `salary_payments_data`, `sale_purchase_costs_data`, `sales`, `sales_data`, `sales_plans_data`, `store_orgs_data`, `store_plans`, `store_reset_data`, `store_shifts_data`, `store_shifts_history`, `stores_data`, `system_settings`, `tasks_data`, and `users_data`.
+
+Observed counts in the currently committed export are not guaranteed to be current; do not use that file as the definitive production snapshot. A fresh export from the live Firebase database is required before migration.
+
+Firebase RTDB API usage is extensive: the main files use `ref`, `set`, `update`, `remove`, `push`, `transaction`, `once`, `on/off`, `orderByChild`, `startAt`, and `limitToLast`. A thin REST rewrite that only supports simple CRUD will not preserve current behavior. Plan either a compatibility adapter or a careful migration of each call site. Preserve atomic multi-location updates, transaction semantics, push IDs, listeners, and offline outbox behavior.
+
+MQTT is also used for refresh notifications and employee presence. In the current code MQTT messages are generally refresh signals rather than full application data replication. Preserve those user-facing scenarios, or replace them with an equivalent realtime event mechanism after testing.
+
+Product photos currently use Cloudflare R2 via a Worker. Replace this with Yandex Object Storage upload/download flows, preferably short-lived signed URLs issued by the backend.
+
+The Android app is a WebView wrapper and will require an app URL/trusted-domain change after the new website has been deployed. Do not update the Android production URL before the new site has passed testing.
+
+## Important existing-data exposure discovered
+
+The GitHub repository was public when inspected. It contains an RTDB export with employee/admin-related records; sampled `users_data` records include a `password` field. The current source also contains a `SUPER_ADMINS` array with hardcoded credentials. Do not copy/reprint any actual credential values into new files, commits, chat messages, or logs.
+
+This is a serious exposure regardless of the user's stated low priority on security. At minimum, do not create new public exports or commit new secrets, and advise the user to make the repository private and rotate any credentials that may have been exposed. Keep this concise and focused; the main project goal remains a faithful clone/migration.
+
+## Agreed development strategy
+
+1. Keep `main` and the live app unchanged.
+2. Build the new version in `easy-v2/yandex-cloud`.
+3. Preserve the current UI and business logic wherever feasible.
+4. Start with a compatibility/data abstraction layer and a PostgreSQL schema that initially preserves full original record payloads and IDs (e.g., JSONB + original path/key) to avoid dropping unknown fields.
+5. Implement server-side atomic operations and idempotency.
+6. Migrate images/files to Object Storage.
+7. Obtain a fresh Firebase export, migrate, and reconcile record counts, sales/expense totals, payroll, and stock.
+8. Test multiple users/devices and offline queues.
+9. Switch web/Android clients only after functional parity and data reconciliation.
+
+## Immediate next tasks
+
+1. Re-read the branch and validate/fix the Terraform draft before asking the user to run it.
+2. Build the Node.js backend scaffold and database migration files, with a Firebase-compatible data adapter contract.
+3. Define the mapping of each current Firebase root and its operations to PostgreSQL.
+4. Add automated tests for sales, returns, expenses, cash collections, salary ledger/payments, stock movements, and concurrent updates.
+5. Then add actual Yandex Serverless Container + API Gateway deployment resources.
+6. Plan a fresh live Firebase export and Cloudflare R2 file export process.
+7. Continue with the user in Russian, with simple step-by-step Windows instructions. The user prefers the assistant to handle code/repository work and only have them execute a small number of commands and approve paid cloud changes.
+
+## First message in a new chat
+
+Start by saying that you found and read `docs/CHAT_HANDOFF.md` on branch `easy-v2/yandex-cloud`, briefly restate the agreed goal (faithful clone, Yandex Cloud storage), then continue with the next concrete task. Do not ask the user to repeat the Cloud ID, Folder ID, billing status, or Windows preference unless the repository/branch context is unavailable.
