@@ -7630,12 +7630,30 @@ function toggleShift(cashCheckDone, cashAnswer, cashAmount) {
         var activeShiftId = String(active.shiftId || (shiftStore + '_' + String(active.startTime)));
         var hist = current._shiftHistory && typeof current._shiftHistory === 'object' ? current._shiftHistory : {};
         var historyKey = 'shift_' + activeShiftId;
+        // The daily base salary is paid once per employee per shift-start date,
+        // even when the employee closes multiple shifts during the same day.
+        // Check inside the Firebase transaction so concurrent closes cannot both add it.
+        var closingShiftDate = String(getRecordDateString(active.startTime) || '');
+        var dailyBaseAlreadyAccrued = !!closingShiftDate && Object.keys(hist).some(function(previousKey) {
+            var previousShift = hist[previousKey];
+            if (!previousShift || String(previousShift.userId || '') !== String(active.userId || '')) return false;
+            var previousDate = String(previousShift.date || getRecordDateString(previousShift.startTime) || '');
+            var previousBase = Number(previousShift.salaryAccrual && previousShift.salaryAccrual.base);
+            return previousDate === closingShiftDate && isFinite(previousBase) && previousBase !== 0;
+        });
+        var salaryAccrualToSave = closingSalaryAccrual;
+        if (salaryAccrualToSave && dailyBaseAlreadyAccrued && Number(salaryAccrualToSave.base) !== 0) {
+            salaryAccrualToSave = Object.assign({}, salaryAccrualToSave, {
+                base:0,
+                amount:roundMoney(Number(salaryAccrualToSave.bonus) || 0)
+            });
+        }
         hist[historyKey] = {
             shiftId:activeShiftId, storeId:shiftStore,
             userId:String(active.userId || currentUser.id || ''), userName:active.userName || currentUser.name || '',
             startTime:parseTimestampMs(active.startTime), endTime:closedAt,
-            date:getRecordDateString(active.startTime), closed:true, closedById:String(currentUser.id), closedByName:String(currentUser.name || ''),
-            salaryRates:closingSalaryRates, salaryAccrual:closingSalaryAccrual, timestamp:closedAt, createdAt:closedAt
+            date:closingShiftDate, closed:true, closedById:String(currentUser.id), closedByName:String(currentUser.name || ''),
+            salaryRates:closingSalaryRates, salaryAccrual:salaryAccrualToSave, timestamp:closedAt, createdAt:closedAt
         };
         current._shiftHistory = hist;
         var lastStarts = current._lastClosedStarts && typeof current._lastClosedStarts === 'object' ? current._lastClosedStarts : {};
