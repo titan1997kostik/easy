@@ -10,6 +10,7 @@ function cloneState(state) {
     stores: new Map([...state.stores].map(([key, row]) => [key, { ...row }])),
     expenses: new Map([...state.expenses].map(([key, row]) => [key, { ...row }])),
     cash: new Map([...state.cash].map(([key, row]) => [key, { ...row }])),
+    shifts: new Map([...state.shifts].map(([key, row]) => [key, { ...row }])),
     audits: state.audits.map((row) => ({ ...row }))
   };
 }
@@ -24,6 +25,7 @@ function makeDb() {
       entry_type: "opening_balance", amount_kopecks: 50000,
       currency: "RUB", note: "Начальный остаток"
     }]]),
+    shifts: new Map(),
     audits: []
   };
 
@@ -38,6 +40,15 @@ function makeDb() {
       if (query.includes("FROM app_stores")) {
         const row = current.stores.get(`${values[0]}|${values[1]}`);
         return [row ? [{ ...row }] : []];
+      }
+      if (query.includes("FROM app_store_shifts")) {
+        const row = [...current.shifts.values()].find((item) =>
+          item.org_id === String(values[0]) &&
+          item.store_id === String(values[1]) &&
+          item.status === "open" &&
+          item.opened_by === String(values[2])
+        );
+        return [row ? [{ shift_id: row.shift_id }] : []];
       }
       if (query.includes("FROM app_expenses") && query.includes("AND expense_id =")) {
         const row = current.expenses.get(`${values[0]}|${values[1]}|${values[2]}`);
@@ -164,13 +175,54 @@ test("reusing an expense ID for a different request is rejected", async () => {
   );
 });
 
-test("sellers cannot access finance or create expenses", async () => {
+test("seller finance summary is restricted to the seller's assigned store", async () => {
   const db = makeDb();
   const service = createCleanFinanceService(db.sql);
-  const seller = { ...admin, role: "seller", store: "store-a", isSuperAdmin: false };
-  await assert.rejects(service.getSummary(seller), CleanFinanceError);
+  const seller = { ...admin, sub: "seller-1", role: "seller", store: "store-a", isSuperAdmin: false };
+  const summary = await service.getSummary(seller, { storeId: "store-a" });
+  assert.equal(summary.storeId, "store-a");
+  assert.equal(summary.cashBalanceKopecks, 50000);
+  await assert.rejects(
+    service.getSummary(seller, { storeId: "another-store" }),
+    (error) => error instanceof CleanFinanceError && error.statusCode === 403
+  );
+});
+
+test("seller may record a cash expense only during their own open shift", async () => {
+  const db = makeDb();
+  const service = createCleanFinanceService(db.sql);
+  const seller = { ...admin, sub: "seller-1", role: "seller", store: "store-a", isSuperAdmin: false };
   await assert.rejects(
     service.createExpense(seller, input),
+    (error) => error instanceof CleanFinanceError &&
+      error.statusCode === 403 && error.code === "active_shift_required"
+  );
+  db.state.shifts.set("org-a|store-a|shift-1", {
+    org_id: "org-a", store_id: "store-a", shift_id: "shift-1",
+    status: "open", opened_by: "seller-1"
+  });
+  const result = await service.createExpense(seller, input);
+  assert.equal(result.replayed, false);
+  assert.equal(db.state.expenses.size, 1);
+  assert.equal(db.state.cash.get("org-a|store-a|" + EXPENSE_ID).amount_kopecks, -12500);
+  assert.equal(db.state.audits.length, 1);
+});
+
+test("seller cannot record an expense in another employee's shift or create a non-cash expense", async () => {
+  const db = makeDb();
+  const service = createCleanFinanceService(db.sql);
+  const seller = { ...admin, sub: "seller-1", role: "seller", store: "store-a", isSuperAdmin: false };
+  db.state.shifts.set("org-a|store-a|shift-1", {
+    org_id: "org-a", store_id: "store-a", shift_id: "shift-1",
+    status: "open", opened_by: "other-seller"
+  });
+  await assert.rejects(
+    service.createExpense(seller, input),
+    (error) => error instanceof CleanFinanceError &&
+      error.statusCode === 403 && error.code === "active_shift_required"
+  );
+  await assert.rejects(
+    service.createExpense(seller, { ...input, paymentMethod: "card" }),
     (error) => error instanceof CleanFinanceError && error.statusCode === 403
   );
 });
