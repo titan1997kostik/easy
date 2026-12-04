@@ -134,6 +134,7 @@ const statements = [
     sale_id Utf8 NOT NULL,
     status Utf8 NOT NULL,
     total_kopecks Int64 NOT NULL,
+    currency Utf8 NOT NULL,
     reason Utf8 NOT NULL,
     actor_user_id Utf8 NOT NULL,
     request_hash Utf8 NOT NULL,
