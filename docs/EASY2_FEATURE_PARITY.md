@@ -76,7 +76,7 @@ The shared shell now defines the same **17 legacy entries, original names and or
 | Себестоимость | Sale item stores product name and unit price snapshots; no cost page | Partial data only | Purchase-cost attribution per sale, gross profit calculations, incomplete-cost queue and admin controls |
 | Склад | Separate clean stock adjustment UI (different structure from legacy stock.js) | Partial / not equivalent | Full catalog, sizes, photos, store locations, per-size operations, transfers, merge, size approvals, warehouse helper, queues, offline cache/replay and movement history |
 | Организации | Clean app schema has organizations; clean workspace scopes data to principal | Partial | Organization create/edit, member invitations/assignment, org switcher and super-admin management |
-| Настройки | Navigation placeholder only | Not implemented | Organization profile, currency, roles, stores, receipt preferences and system settings |
+| Настройки | No equivalent in the legacy 17-item menu; not present in the restored navigation | Not part of approved legacy-copy scope | Do not introduce a separate Settings menu/page unless the user explicitly approves a product change |
 
 ## Cross-cutting requirements
 
@@ -97,16 +97,14 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 
 ## Recommended implementation order
 
-0. **Completed:** source inventory in `docs/EASY2_LEGACY_UI_INVENTORY.md` plus the first shell/navigation implementation (17 labels/order, pink theme, Easy App Sync login/header, desktop sidebar, fixed mobile nav). Exact browser visual comparison and dynamic controls remain open.
-1. **Next: restore the legacy Главная/dashboard body** (six quick actions, plan widget, cash/shift controls, expense shortcut/form, salary block and operation calendar) with original order, labels, role rules and clean Yandex API data.
-2. Continue POS parity: split the menu into genuinely separate `Новая продажа` and `История продаж` screens; verify stock catalog, size selection, regular sale path, promotions, payment methods, receipt details, returns, print/export and acquiring/tax rules.
-3. Complete inventory/purchasing, shift/cash and remaining sections one bounded legacy screen/workflow at a time.
-2. Finish inventory/purchasing: purchases, suppliers, receive-to-store, transfers, stock thresholds, queue and offline replay.
-3. Finish shift/cash: backend and frontend open/close/current shift/history/report are implemented; add collections/deposits/withdrawals, manual adjustments, offline/reopen parity and live YDB/browser reconciliation.
-4. Finish employee operations: edit/disable, breaks, payroll and salary rates/payments.
-5. Finish reporting and work management: analytics, plans, tasks, achievements, cost attribution and audit screens.
-6. Finish organization/settings, exports, Android, realtime and offline acceptance.
-7. For each feature, compare legacy screens and calculations, write API tests and UI checks, and update this document plus `docs/CHAT_LOG.md`.
+0. **Completed first passes:** source inventory in `docs/EASY2_LEGACY_UI_INVENTORY.md` and shared shell/nav structure (17 legacy labels/order, pink palette, Easy App Sync login/header, desktop sidebar, fixed mobile nav). Browser visual comparison, fine-grained permissions and dynamic controls remain open.
+1. **Next: restore the legacy Главная/dashboard body** — six quick actions, plan widget, cash/shift controls, expense shortcut/form, salary block and operation calendar — in original order, with original labels, role rules and clean Yandex API data.
+2. **POS screens:** split `Новая продажа` and `История продаж` into separate legacy-equivalent screens; verify stock chooser, sizes, regular-sale path, promotions, payment options, receipt details, returns, print/export and acquiring/tax rules.
+3. **Expenses and cash:** restore original expense history/forms and the store cash table/dashboard controls; then complete collection/deposit, manual adjustments, same-day reopen, offline open queue, close preconditions and payroll accrual parity.
+4. **Stock and purchasing:** legacy catalogue/cards/sizes/photos, transfers, merge, approvals, helper, queues/offline replay, suppliers/purchase orders and stock control.
+5. **People and organization:** employee administration/performance, breaks, salary/rates/payments, stores, organizations and exact role/permission matrix.
+6. **Reporting and work management:** analytics, plans, tasks, achievements, audit and cost attribution.
+7. **Cross-device acceptance:** offline/reconnect, realtime, exports, Android/WebView, browser visual regression and live YDB integration. Update this document, handoff and journal after every block.
 
 ## Release rule
 
