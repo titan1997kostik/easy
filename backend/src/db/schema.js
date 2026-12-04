@@ -21,6 +21,16 @@ const statements = [
     created_at Timestamp NOT NULL,
     PRIMARY KEY (root, scope_key, event_id)
   );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_root_change_events (
+    root Utf8 NOT NULL,
+    event_id Utf8 NOT NULL,
+    scope_key Utf8 NOT NULL,
+    path Utf8 NOT NULL,
+    change_type Utf8 NOT NULL,
+    revision Int64 NOT NULL,
+    created_at Timestamp NOT NULL,
+    PRIMARY KEY (root, event_id)
+  );`,
   (sql) => sql`CREATE TABLE IF NOT EXISTS easy_auth_users (
     username Utf8 NOT NULL,
     user_id Utf8 NOT NULL,
@@ -70,4 +80,4 @@ export async function ensureYdbSchema(sql) {
   for (const execute of statements) await execute(sql);
 }
 
-export const YDB_SCHEMA_VERSION = "002";
+export const YDB_SCHEMA_VERSION = "003";
