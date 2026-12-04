@@ -47,6 +47,10 @@ In production, `PGSSL_CA_FILE` is mandatory and certificate verification remains
 6. Offline operations are acknowledged on the client only after the server commit; replay must not double-apply a sale, payment, stock movement or return.
 7. Never run a production data import from the old committed JSON export. Obtain a fresh live Firebase export and reconcile all counts/totals before switching clients.
 
+## Source inventory
+
+See [`docs/EASY2_FIREBASE_INVENTORY.md`](../docs/EASY2_FIREBASE_INVENTORY.md) for the current root/path catalogue and observed Firebase method counts, generated from `index.html`, `stock.js` and `backup-tools.js`.
+
 ## Firebase compatibility design
 
 The initial persistence model stores one JSONB document per original top-level Firebase RTDB root. This preserves original child keys and unknown fields while the adapter is implemented. Each root has a monotonically increasing revision. Root-level row locking provides an initially simple, correct transaction boundary; contention must be measured under multi-store load before production. If it is too high, shard hot roots without changing client-visible semantics.
