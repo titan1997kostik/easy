@@ -72,12 +72,12 @@ The backend, not the UI, is the authorization boundary.
 - Verify that sellers cannot write finance/payroll/admin/system roots unless an explicit policy permits it.
 - Verify store-to-organization relationships server-side before every scoped operation.
 - Redact credential fields, session material and internal metadata from every response/event.
-- Never expose PostgreSQL or Object Storage credentials to the browser.
+- Never expose PostgreSQL, YDB or R2 credentials to the browser.
 - The repository currently has no checked-in Firebase security-rules file. Existing Firebase rules must be inspected before migration; do not assume their access policy.
 
 ### Photos and files
 
-Replace the current browser-to-Cloudflare Worker password upload with a backend-issued short-lived upload authorization/signature for private Object Storage. The backend validates the caller and their store/org rights; the browser receives a scoped, time-limited URL or equivalent upload grant. Photos remain readable to app users through an authorization-aware delivery flow or appropriately controlled CDN cache.
+Keep the existing Cloudflare R2 bucket and Worker as the product-photo store to avoid duplicate storage/migration. The YDB backend validates the caller's role/org/store scope and issues a short-lived signed upload token. The Worker validates signature, expiry, org/store scope, object-key prefix, MIME type and size before writing to R2. Never submit raw Easy username/password to the Worker. Existing Worker currently checks Firebase; replace that dependency before Firebase cut-over.
 
 No S3 secret key or service-account key is put in frontend code.
 
@@ -121,10 +121,13 @@ No API Gateway or Serverless Container should be deployed until all of these are
 
 The user's mandatory target is no more than 500 RUB/month in recurring cloud costs. The earlier PostgreSQL JSONB/Serverless Containers design in this document is superseded. The Managed PostgreSQL option was rejected after Yandex Cloud showed 11,882.88 RUB/month for the smallest standard two-host cluster.
 
-The production target is Node.js 22 Cloud Functions + API Gateway + YDB Serverless + existing Cloudflare R2 for product photos. Do not deploy Managed PostgreSQL, Serverless Containers, VM, NAT, VPC or Container Registry. The PostgreSQL files under backend/ are a provisional prototype and must be replaced with YDB SDK/YQL before deployment.
+The production target is Node.js 22 Cloud Functions + API Gateway + YDB Serverless + existing Cloudflare R2 Worker for product photos. Do not deploy Managed PostgreSQL, Serverless Containers, VM, NAT, VPC, Yandex Object Storage bucket or Container Registry. The PostgreSQL files under backend/ are a provisional prototype and must be replaced with YDB SDK/YQL before deployment. The repository's Worker/R2 code exists, but deployment and current Cloudflare plan are not verified.
 
 YDB persistence must be keyed/partitioned by original root and entity key; do not store an entire hot Firebase root as one YDB document. Preserve root/path/key and JSON payload for unknown fields. Move sales, stock, cash, returns, payroll and shifts to explicit atomic YDB transactional commands. Keep offline writes idempotent and batch realtime events to stay within free-tier call/RU budgets.
 
-The current Terraform builds only Serverless YDB with storage cap 1 GB, runtime service account and narrow IAM. Existing Cloudflare R2 is kept for photos; no new Yandex bucket is created. Cloud Function/API Gateway are deliberately not created until the YDB backend bundle is complete. Scripts are plan-only and must not execute apply.
+The current Terraform builds only Serverless YDB with storage cap 1 GB, runtime service account and narrow YDB/logging IAM. Existing Cloudflare R2 is kept for photos; no new Yandex bucket or storage IAM binding is created. Cloud Function/API Gateway are deliberately not created until the YDB backend bundle is complete. Scripts are plan-only and must not execute apply.
 
 See docs/EASY2_BUDGET_PLAN.md for free-tier quotas/rates, billing-account sharing, internal usage ceilings and the fact that free tier is not a hard spending cap. No production API should be published until measured traffic and billing-account headroom support the <=500 RUB target, with abuse throttling and monitoring in place.
+
+
+Cloudflare account check before rollout: R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B operations and free egress. Workers Free includes 100,000 requests/day and 10 ms CPU/invocation. Workers Paid has a $5/month minimum and may violate the 500 RUB whole-app target. Current Cloudflare account plan and Worker deployment have not been verified; do not upgrade without explicit budget approval.
