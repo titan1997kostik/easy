@@ -195,8 +195,8 @@ export function createCleanWorkspaceService(sql) {
       throw new CleanWorkspaceError("Price must be a non-negative integer in kopecks.");
     }
     if (sku) {
-      const [matches] = await sql`SELECT product_id FROM app_products
-        WHERE org_id = ${orgId} AND sku = ${sku} LIMIT 1;`;
+      const [matches] = await sql`SELECT product_id FROM app_product_skus
+        WHERE org_id = ${orgId} AND sku = ${sku};`;
       if (matches?.length) {
         throw new CleanWorkspaceError("This SKU already exists.", 409, "sku_conflict");
       }
@@ -204,6 +204,11 @@ export function createCleanWorkspaceService(sql) {
 
     const productId = randomUUID();
     await sql.begin({ idempotent: true }, async (tx) => {
+      if (sku) {
+        await tx`INSERT INTO app_product_skus
+          (org_id, sku, product_id, created_at)
+          VALUES (${orgId}, ${sku}, ${productId}, CurrentUtcTimestamp());`;
+      }
       await tx`UPSERT INTO app_products
         (org_id, product_id, sku, name, description, category, unit,
          price_kopecks, photo_key, is_active, created_by, created_at, updated_at)
@@ -409,7 +414,7 @@ export function createCleanWorkspaceService(sql) {
     const userId = randomUUID();
 
     await sql.begin({ idempotent: true }, async (tx) => {
-      await tx`UPSERT INTO app_users
+      await tx`INSERT INTO app_users
         (username, user_id, password_hash, display_name, role, is_super_admin,
          org_id, store_id, is_disabled, created_at, updated_at)
         VALUES (${username}, ${userId}, ${passwordHash}, ${displayName},
