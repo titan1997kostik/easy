@@ -10,8 +10,11 @@ This is the separate, empty-start application. It does not load the legacy root 
 - The overview loads the clean organization/stores from YDB and lets an administrator create a store.
 - The Products page loads the clean catalogue and lets an administrator add products. Prices are sent as integer kopecks.
 - The Team page lists new users and lets an administrator create seller accounts assigned to a selected store. Only the initial super-administrator may create another administrator.
+- The Stock page reads balances by store and lets administrators post idempotent quantity corrections; negative results are rejected server-side.
+- The Sales page supports an initial single-product checkout and recent sales history. The backend takes product prices from YDB and commits sale, payment, stock deduction, cash entry (cash only) and audit together.
+- The Finance page shows cash-ledger balance and recent expenses; administrators can record cash/card/transfer expenses.
 - The service worker caches only static frontend files. API requests and user data are never cached.
-- Sales, stock operations, finance, returns, payroll and settings remain clearly marked as future implementation stages. They do not show fake or demo numbers.
+- Returns, multi-line/discount sales, transfers, purchases, shifts, payroll, recurring expenses, analytics, settings, offline sync and photo uploads remain future stages. The UI does not show fake/demo figures.
 
 ## API routes used
 
@@ -20,9 +23,12 @@ This is the separate, empty-start application. It does not load the legacy root 
 - `POST /api/v1/auth/logout`
 - `GET /api/v1/auth/me`
 - `GET /api/v1/workspace`
-- `POST /api/v1/stores`
-- `GET|POST /api/v1/products`
-- `GET|POST /api/v1/users`
+- POST /api/v1/stores
+- GET|POST /api/v1/products
+- GET|POST /api/v1/users
+- GET /api/v1/stock, POST /api/v1/stock/movements
+- GET|POST /api/v1/sales
+- GET /api/v1/finance, POST /api/v1/expenses
 
 All API operations are protected by a feature flag and YDB-backed sessions. The UI is a local preview: `config.js` intentionally keeps the API URL blank and `apiEnabled: false`; the login button remains disabled until a real HTTPS Yandex API Gateway is deployed and ingress controls have passed review.
 
