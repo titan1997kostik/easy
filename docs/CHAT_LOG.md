@@ -95,3 +95,6 @@ Terraform-черновик обновлён на четыре доступные
 
 
 Отдельно: на 4 декабря 2026 года консоль Yandex Cloud была проверена через TinyFish в режиме только чтения. Список ресурсов и доступные зоны записаны выше; ни одна форма создания не была отправлена. Следующий этап — перепроверить и выполнить Terraform fmt/validate/plan, затем продолжить разработку Node.js backend и схемы совместимости с Firebase RTDB.
+
+
+Уточнение сети: документация provider v0.257.0 указывает, что `config.access.serverless` разрешает доступ к Managed PostgreSQL из Yandex Cloud Functions, а не является механизмом подключения Serverless Containers. Этот блок удалён из Terraform. Для Serverless Containers используется VPC user network и service subnet `198.19.0.0/16`; документация требует подсети во всех availability zones. Так как зона `ru-central1-b` временно заблокирована для создания подсетей, private networking для Container → PostgreSQL остаётся блокером до подтверждения Yandex Cloud. Ничего не развёртывалось.
