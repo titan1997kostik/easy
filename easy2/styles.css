@@ -261,3 +261,16 @@ textarea.form-input{resize:vertical}
 @media(max-width:680px){
   .sale-split-payments{grid-template-columns:1fr;padding:12px}
 }
+
+
+.sale-record-actions{grid-column:1/-1;display:flex;justify-content:flex-end;padding-top:8px}
+.sale-return-button{
+  min-height:34px;padding:0 12px;border:1px solid #eadce5;border-radius:8px;
+  background:#fff;color:#8a4964;font-size:10px;font-weight:800
+}
+.sale-return-button:hover{background:#fff5f8}
+.sale-return-button:disabled{opacity:.55;cursor:wait}
+@media(max-width:680px){
+  .sale-record-actions{justify-content:stretch}
+  .sale-return-button{width:100%}
+}
