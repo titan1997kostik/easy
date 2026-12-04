@@ -22,28 +22,83 @@ function readAt(value, segments) {
   return cursor;
 }
 
+function isEmptyContainer(value) {
+  return (isRecord(value) && Object.keys(value).length === 0) ||
+    (Array.isArray(value) && value.length === 0);
+}
+
+function normalizeFirebaseValue(value) {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) {
+    const result = value.map((item) => normalizeFirebaseValue(item));
+    return result.length ? result : null;
+  }
+  if (isRecord(value)) {
+    const result = {};
+    for (const [key, child] of Object.entries(value)) {
+      const normalized = normalizeFirebaseValue(child);
+      if (normalized !== null) result[key] = normalized;
+    }
+    return Object.keys(result).length ? result : null;
+  }
+  return value;
+}
+
 function writeAt(value, segments, nextValue) {
-  if (segments.length === 0) return clone(nextValue);
+  const normalizedNext = normalizeFirebaseValue(nextValue);
+  if (segments.length === 0) return clone(normalizedNext);
   const result = isRecord(value) || Array.isArray(value) ? clone(value) : {};
+  const ancestors = [];
   let cursor = result;
   for (let index = 0; index < segments.length - 1; index += 1) {
     const key = segments[index];
-    if (!isRecord(cursor[key]) && !Array.isArray(cursor[key])) cursor[key] = {};
+    if (!cursor[key] || typeof cursor[key] !== "object") cursor[key] = {};
+    ancestors.push({ parent: cursor, key });
     cursor = cursor[key];
   }
   const leaf = segments.at(-1);
-  if (nextValue === null || nextValue === undefined) delete cursor[leaf];
-  else cursor[leaf] = clone(nextValue);
-  return result;
+  if (normalizedNext === null || isEmptyContainer(normalizedNext)) delete cursor[leaf];
+  else cursor[leaf] = clone(normalizedNext);
+
+  for (let index = ancestors.length - 1; index >= 0; index -= 1) {
+    const { parent, key } = ancestors[index];
+    if (isEmptyContainer(parent[key])) delete parent[key];
+    else break;
+  }
+  return isEmptyContainer(result) ? null : result;
+}
+
+function normalizeUpdatePaths(paths) {
+  const normalized = paths.map((path) => {
+    const value = normalizeFirebasePath(path);
+    if (!value) throw new TypeError("Update keys must not be empty.");
+    return value.split("/");
+  });
+  for (let first = 0; first < normalized.length; first += 1) {
+    for (let second = first + 1; second < normalized.length; second += 1) {
+      const left = normalized[first];
+      const right = normalized[second];
+      const shortest = Math.min(left.length, right.length);
+      let overlaps = true;
+      for (let index = 0; index < shortest; index += 1) {
+        if (left[index] !== right[index]) {
+          overlaps = false;
+          break;
+        }
+      }
+      if (overlaps) throw new TypeError("Update paths must not overlap.");
+    }
+  }
+  return normalized;
 }
 
 function applyUpdate(value, patch) {
   if (!isRecord(patch)) throw new TypeError("Firebase update value must be an object.");
-  let result = isRecord(value) ? clone(value) : {};
-  for (const [key, next] of Object.entries(patch)) {
-    const relativePath = normalizeFirebasePath(key);
-    if (!relativePath) throw new TypeError("Update keys must not be empty.");
-    result = writeAt(result, relativePath.split("/"), next);
+  const entries = Object.entries(patch);
+  const paths = normalizeUpdatePaths(entries.map(([key]) => key));
+  let result = normalizeFirebaseValue(value);
+  for (let index = 0; index < entries.length; index += 1) {
+    result = writeAt(result, paths[index], entries[index][1]);
   }
   return result;
 }
@@ -111,6 +166,7 @@ export class YdbRtdbStore {
       const [rows] = await this.#sql`SELECT scope_key, payload
         FROM easy_entities WHERE root = ${root};`;
       const rootRow = (rows ?? []).find((row) => row.scope_key === ROOT_SCOPE);
+      if (!rows?.length) return null;
       if (rootRow) return parsePayload(rootRow.payload);
       const result = {};
       for (const row of rows ?? []) result[row.scope_key] = parsePayload(row.payload);
@@ -125,10 +181,14 @@ export class YdbRtdbStore {
 
   async set(inputPath, value) {
     const { root, segments } = splitFirebasePath(inputPath);
+    value = normalizeFirebaseValue(value);
     if (value === null || value === undefined) return this.remove(inputPath);
 
     if (segments.length === 0) {
-      const entries = isRecord(value) ? Object.entries(value) : null;
+      const entries = isRecord(value) ? Object.entries(value).filter(([, child]) =>
+        normalizeFirebaseValue(child) !== null
+      ) : null;
+      if (entries && entries.length === 0) return this.remove(root);
       await this.#sql.begin(async (tx) => {
         await tx`DELETE FROM easy_entities WHERE root = ${root};`;
         if (entries) {
@@ -172,12 +232,12 @@ export class YdbRtdbStore {
   async update(inputPath, patch) {
     if (!isRecord(patch)) throw new TypeError("Firebase update value must be an object.");
     const { root, segments } = splitFirebasePath(inputPath);
+    const entries = Object.entries(patch);
+    const paths = normalizeUpdatePaths(entries.map(([key]) => key));
     if (segments.length === 0) {
       const grouped = new Map();
-      for (const [child, value] of Object.entries(patch)) {
-        const relativePath = normalizeFirebasePath(child);
-        if (!relativePath) throw new TypeError("Update keys must not be empty.");
-        const parts = relativePath.split("/");
+      for (let index = 0; index < entries.length; index += 1) {
+        const parts = paths[index].slice();
         const scopeKey = parts.shift();
         if (!grouped.has(scopeKey)) grouped.set(scopeKey, []);
         grouped.get(scopeKey).push({ path: parts, value });
