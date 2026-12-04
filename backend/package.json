@@ -4,14 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Yandex Cloud Functions backend foundation for Easy 2.0",
-  "engines": {
-    "node": ">=22.15"
-  },
+  "engines": { "node": ">=22.15" },
   "scripts": {
     "start": "node src/server.js",
     "db:schema": "node src/db/apply-schema.js",
     "test": "node --test",
-    "check": "node --check index.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/storage/object-storage.js"
+    "check": "node --check index.js && node --check src/server.js && node --check src/handler.js && node --check src/db/ydb.js && node --check src/db/schema.js && node --check src/db/apply-schema.js && node --check src/db/rtdb-store.js && node --check src/storage/object-storage.js"
   },
   "dependencies": {
     "@ydbjs/auth": "6.3.1",
