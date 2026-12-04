@@ -1176,6 +1176,15 @@ function formatShiftDate(value) {
   }).format(date);
 }
 
+function formatShiftUser(userId) {
+  const id = String(userId || "");
+  if (id && id === String(state.session?.id || "")) {
+    return "Вы · " + (state.session?.displayName || "текущий сотрудник");
+  }
+  const user = (state.users || []).find((item) => String(item.id) === id);
+  return user?.displayName || id || "Неизвестный сотрудник";
+}
+
 function shiftMovementLabel(type) {
   const labels = {
     sale_payment: "Наличные продажи",
@@ -1312,11 +1321,7 @@ function renderCashRegister() {
     const info = createElement("div", "cash-current-meta");
     info.append(
       createElement("span", "", storeName + " · " + formatShiftDate(openShift.openedAt)),
-      createElement("span", "", "Открыл: " + (
-        String(openShift.openedBy) === String(state.session?.id || state.session?.userId || state.session?.sub)
-          ? (state.session?.displayName || "вы")
-          : String(openShift.openedBy)
-      ))
+      createElement("span", "", "Открыл: " + formatShiftUser(openShift.openedBy))
     );
     currentPanel.append(info);
 
@@ -1473,8 +1478,8 @@ function renderCashRegister() {
     info.append(
       createElement("strong", "", statusLabel + " · " + formatShiftDate(shift.openedAt)),
       createElement("span", "record-meta", [
-        "Открыл: " + String(shift.openedBy),
-        shift.closedAt ? "Закрыл: " + String(shift.closedBy) + " · " + formatShiftDate(shift.closedAt) : ""
+        "Открыл: " + formatShiftUser(shift.openedBy),
+        shift.closedAt ? "Закрыл: " + formatShiftUser(shift.closedBy) + " · " + formatShiftDate(shift.closedAt) : ""
       ].filter(Boolean).join(" · ")),
       createElement("span", "record-meta", "Открытие: " + formatKopecks(shift.openingCashKopecks, currency) +
         " · Отклонение: " + formatKopecks(shift.openingVarianceKopecks, currency)),
@@ -1795,6 +1800,11 @@ async function renderCurrentPage() {
       const storeId = state.selectedStoreId ||
         (state.session?.role === "seller" ? state.session.storeId : state.workspace?.stores?.[0]?.id) || "";
       state.selectedStoreId = storeId;
+      if (state.session?.role === "admin") {
+        state.users = (await apiRequest("/api/v1/users")).users || [];
+      } else {
+        state.users = [];
+      }
       state.shifts = storeId
         ? (await apiRequest("/api/v1/shifts?storeId=" + encodeURIComponent(storeId) + "&limit=30")).shifts || []
         : [];
