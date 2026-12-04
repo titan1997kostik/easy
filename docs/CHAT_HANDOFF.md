@@ -1,3 +1,48 @@
+# Easy 2.0 — current Yandex Cloud delivery status (2026-12-04)
+
+**Read this section first.** It supersedes earlier status notes further down in this handoff. All changes remain on easy-v2/yandex-cloud; main remains unchanged at 0eb7932064cd8f105d5f43969d303ae050b04d01.
+
+## Latest YDB persistence work
+
+The YDB compatibility foundation now includes schema version **007**:
+
+- easy_entities: one JSON payload per Firebase root + first-level child key, preserving IDs and unknown payload fields, with a 512 KiB per-entity limit.
+- easy_change_events and easy_root_change_events: durable per-scope and root event feeds.
+- easy_root_state: per-Firebase-root numeric event sequence. Event IDs are monotonically allocated inside the YDB transaction and formatted as fixed-width 20-digit cursors, so ordering does not depend on process clocks or randomly-generated per-instance IDs.
+- Root replacement and root removal now emit removal events for every previous child scope. Root listeners receive all changes through the root cursor.
+- Empty objects/arrays and deleted descendants collapse to Firebase null semantics; empty parent nodes are pruned.
+- Multi-path update validates non-overlapping paths and applies all changed scopes in one YDB transaction.
+- Writes, auth refresh rotation and import batches use the SDK idempotent transaction option. Refresh credentials are generated outside the retry callback so a retry reuses the same output.
+
+The adapter is still a persistence foundation, **not** a full RTDB API. It does not yet implement conditional transaction(), indexed orderByChild/startAt/limitToLast queries, a complete on/off snapshot/listener transport, reconnect protocol or the browser offline outbox. It also does not implement the application's financial/inventory domain commands.
+
+## Latest CI
+
+- Backend CI [47310988940](https://github.com/titan1997kostik/easy/actions/runs/47310988940): success at e326ecc2fbce797a4c169ca3885be1218f1db01e; JavaScript syntax checks and **60 unit tests passed, 0 failed**. Includes fake-YDB transaction tests for root replacement/removal, atomic multipath updates, ordered cursors and rollback, plus auth/file signing tests.
+- Terraform validation [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230): success at infra commit e7691033e3ce71c0d07ce06c1673683064cdf493; Terraform fmt, provider init without backend and validate passed for the private bucket and separate runtime/signer service accounts.
+- Backend CI does not run against a live YDB instance. No schema has been applied to a live database. Terraform CI is not an authenticated cloud plan.
+
+## Cloud and cutover status
+
+The last read-only Yandex Console inspection found no easy-v2-data YDB database and no easy-v2-assets-b1gqbp89r7p9jt0khnf4 bucket in the target folder. No budget alerts were visible in that inspection. The saved secure browser profile remains available for read-only inspection.
+
+**Easy 2.0 is not yet deployed or running on Yandex Cloud.** No resources have been created, no authenticated Terraform plan/apply has run, no live YDB integration test or schema apply has run, and no production data/files have been moved. Frontend still uses direct Firebase RTDB and the legacy R2 Worker. Public auth/files flags remain false.
+
+## Remaining deployment gates
+
+1. Implement the full authenticated data API or a tested browser compatibility layer, including conditional RTDB transactions, ordered queries, listener snapshots/reconnects and offline outbox replay.
+2. Apply role/org/store policy to all data paths and commands; current file policy covers the initial product-photo flow only.
+3. Implement transactional sale/return, expense/cash, stock, payroll and shift commands with stable idempotency keys.
+4. Add real YDB integration tests, concurrency checks, DDL/migration tests, load/RU/storage metering and failure tests.
+5. Deploy Node.js 22 Cloud Function + API Gateway, and configure supported ingress abuse controls/rate limits and usage metering before enabling any public API.
+6. Wire frontend auth/session and photo flows. Store durable photoKey and photoStorage=yandex, never a short-lived presigned URL.
+7. Create a fresh private Firebase production export, dry-run/import it, provision a new initial super-admin separately, and reconcile root counts and financial totals.
+8. Export legacy R2 objects, copy to Yandex, reconcile object counts/bytes/SHA-256, switch frontend and retire the Worker only after full acceptance.
+9. Complete browser/Android WebView, admin/seller, multi-store and offline/reconnect regression tests.
+10. Before any terraform apply, obtain a fresh authenticated plan, itemized current cost estimate and remaining shared billing-account quota, then obtain separate explicit approval. The ≤500 ₽/month objective is not a hard spend cap.
+
+Keep EASY_PUBLIC_AUTH_ENABLED=false and EASY_PUBLIC_FILES_ENABLED=false until the related API authorization, ingress controls, metering and end-to-end tests pass.
+
 # Easy 2.0 — handoff note for a new ChatGPT conversation
 
 Last updated: 2026-12-04
