@@ -20,48 +20,53 @@ The chosen approach is greenfield:
 
 ### Frontend — `easy2/`
 
-The separate frontend is isolated from root `index.html`, Firebase and R2. It has:
-- responsive login and workspace shell, navigation and PWA static-asset cache;
-- no demo/test business records;
-- in-memory access/refresh tokens only (not localStorage/service-worker cache), with refresh-on-401;
-- overview that loads the clean organization/stores and lets an administrator add stores;
-- product catalogue page that loads and creates clean products (prices sent/stored as integer kopecks);
-- team page that lists new accounts and allows admin to create sellers bound to a store; only the initial super-admin can create another administrator;
-- seller navigation hides finance/team/settings. Server-side role checks remain authoritative;
-- Sales, stock operations, finance, returns, payroll, shifts and settings are visibly marked as future implementation stages, not populated with fake numbers.
+The separate frontend is isolated from the legacy root `index.html`, Firebase and R2. It has:
+- responsive login/workspace shell, mobile navigation and a static-asset-only PWA service worker;
+- no demo or migrated legacy records;
+- access/refresh tokens kept in page memory, with one refresh retry on 401 (a page reload requires login again);
+- overview: reads the empty organization and its stores; administrator can add stores;
+- catalogue: reads products and allows administrators to create products, with money represented as integer kopecks;
+- team: lists new accounts and lets administrators create seller logins for an existing store; only the initial super-admin may create another administrator;
+- stock: reads balances by store; administrators can post quantity adjustments with an operation UUID; sellers can view only their assigned store;
+- sales: a first single-product checkout flow with quantity and cash/card/transfer payment, plus recent sales history;
+- finance: administrator view of cash-ledger balance and recent expenses; administrators can record expenses paid by cash/card/transfer;
+- seller navigation hides finance, team and settings; backend role/store checks remain authoritative.
 
-`easy2/config.js` still intentionally has an empty API URL and `apiEnabled: false`. The login button remains disabled until a real HTTPS Yandex API Gateway is deployed and ingress/security/cost controls pass review. GitHub Pages and Android still serve the old production app.
+The first sales/stock/finance flows are a **functional foundation**, not yet the complete legacy feature set. Sales checkout is currently single-item, and stock transfers, supplier purchasing, returns, payroll, shift open/close, recurring expenses, analytics and settings screens are still to be built.
+
+`easy2/config.js` intentionally keeps the API URL blank and `apiEnabled: false`. The login button remains disabled until a real HTTPS Yandex API Gateway is deployed and ingress/security/cost controls pass review. GitHub Pages and Android still serve the old production app.
 
 ### Clean backend — `backend/src/clean/`
 
-- `schema.js`: independent domain-first YDB schema v001 with `app_*` tables for organizations, stores, users/sessions, products, stock, sales/payments, returns, cash, expenses, payroll, shifts, suppliers/purchases, tasks/settings, idempotency, audit and change feed.
+- `schema.js`: an independent domain-first YDB schema using `app_*` tables only (not the legacy Firebase compatibility store). It covers organizations/stores/users/sessions, products and unique SKUs, stock balances/movements, sales/lines/payments, returns, cash, expenses, payroll, shifts, suppliers/purchases, tasks/settings, idempotency, audit and change-feed foundations.
 - `auth.js`: clean auth/session service reads only `app_users` and `app_auth_sessions`; it does not read Firebase or legacy compatibility tables.
-- `provision-admin.js`: creates a new super-admin and a default empty organization/store. Dry-run is default; `--apply` requires `EASY_CLEAN_BOOTSTRAP_CONFIRM=CREATE_CLEAN_EASY_ADMIN`, and refuses when any clean user already exists. Use a new credential, never an old Easy login/password.
-- `workspace.js`: database-backed org/store authorization and APIs for reading workspace, creating stores, listing/creating products, listing users and creating seller accounts. It writes audit events.
-- `handler.js`: feature-gated clean API; `backend/index.js` and local server point to it.
+- `provision-admin.js`: dry-run-first creation of a new super-admin, empty organization and default store. Apply requires `EASY_CLEAN_BOOTSTRAP_CONFIRM=CREATE_CLEAN_EASY_ADMIN` and refuses when any clean user already exists. Use a new credential, never an old Easy login/password.
+- `workspace.js`: DB-backed organization/store authorization; workspace, store, product, user and stock APIs; stock adjustments are transactional and idempotent.
+- `sales.js`: atomic sale creation, payment records, stock deduction, movement/cash ledger and audit in one YDB transaction. Sale UUID/request hash protects against duplicate retry; backend takes prices from the product catalogue.
+- `finance.js`: admin cash summary and expenses; cash expenses post a negative cash ledger row in the same transaction, non-cash expenses do not change cash. Expense UUID/request hash protects retries.
+- `handler.js`: feature-gated clean API; `backend/index.js` and the local server point to it.
 
 Current clean API routes:
 - Auth: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
-- Workspace: `GET /api/v1/workspace`.
-- Stores: `POST /api/v1/stores`.
-- Products: `GET /api/v1/products`, `POST /api/v1/products`.
-- Staff: `GET /api/v1/users`, `POST /api/v1/users`.
-
-These are foundation routes, not a complete production business system. Update/delete operations, the sales/stock/finance domain transactions, offline replay, real-time change delivery, clean photo upload/download, and full reporting are still missing.
+- Workspace/stores: `GET /api/v1/workspace`, `POST /api/v1/stores`.
+- Products/staff: `GET|POST /api/v1/products`, `GET|POST /api/v1/users`.
+- Stock: `GET /api/v1/stock`, `POST /api/v1/stock/movements`.
+- Sales: `GET|POST /api/v1/sales`.
+- Finance: `GET /api/v1/finance`, `POST /api/v1/expenses`.
 
 ### Latest validation
 
-Backend CI [47314703097](https://github.com/titan1997kostik/easy/actions/runs/47314703097) completed successfully at code commit `06e03ccc5d09bb86af2e82e92376dac7d2946b33`: JavaScript syntax checks (including `easy2/app.js`, config and service worker) and **78 unit tests passed, 0 failed**.
+Backend CI [47317181845](https://github.com/titan1997kostik/easy/actions/runs/47317181845) completed successfully at commit `669dc7c5cec3d9511d6e1a1fd4b712e1ebc04a1f`: frontend/config/service-worker and backend JavaScript syntax checks passed; **97 unit tests passed, 0 failed**.
 
-Terraform validation [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230) previously passed `fmt`, provider `init -backend=false`, and `validate` for the YDB/private bucket/two-service-account IAM baseline. This is not an authenticated live cloud plan.
+The tests use a fake YDB executor. They are not a live YDB integration or a cloud deployment test.
 
 ### Cloud and release status — NOT DEPLOYED
 
 Last read-only Yandex Console check: no `easy-v2-data` YDB database and no `easy-v2-assets-b1gqbp89r7p9jt0khnf4` Object Storage bucket in the target folder. No budget alerts were visible in that inspection.
 
-No cloud resources have been created. No authenticated Terraform plan or apply has run. The clean schema has not been applied to live YDB, the first admin has not been provisioned, and no API Gateway/Cloud Function has been deployed. No Firebase or R2 export/copy has been performed. Old data and old production app remain untouched.
+No cloud resources have been created. No authenticated Terraform plan or apply has run. The clean schema has not been applied to live YDB, the first admin has not been provisioned, and no API Gateway/Cloud Function has been deployed. No Firebase or R2 export/copy has been performed. Old data and the old production app remain untouched.
 
-Public clean API flag `EASY_CLEAN_API_ENABLED` remains false. Frontend config remains blank/off. Do not enable public API routes or change production routing until abuse protection, supported ingress rate limits, metering, live YDB integration tests and end-to-end authorization tests pass.
+Public clean API flag `EASY_CLEAN_API_ENABLED` remains false. Frontend config remains blank/off. There is no clean Object Storage photo/file API or frontend upload/download flow yet. Do not enable public API routes or change production routing until abuse protection, supported ingress rate limits, metering, live YDB integration tests and end-to-end authorization tests pass.
 
 ## Remaining engineering work
 
