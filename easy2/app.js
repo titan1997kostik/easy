@@ -100,7 +100,12 @@ async function apiRequest(path, { method = "GET", body, auth = true, retry = tru
   if (response.status === 401 && auth && retry &&
       state.refreshToken && path !== "/api/v1/auth/refresh" &&
       path !== "/api/v1/auth/login") {
-    await refreshSession();
+    try {
+      await refreshSession();
+    } catch (error) {
+      if (state.session) closeWorkspace();
+      throw error;
+    }
     return apiRequest(path, { method, body, auth, retry: false });
   }
   if (!response.ok) {
@@ -170,6 +175,13 @@ function openWorkspace(user, workspace) {
   $("#user-role").textContent = user.isSuperAdmin ? "Главный администратор"
     : user.role === "admin" ? "Администратор" : "Продавец";
   $("#user-avatar").textContent = displayName.slice(0, 1).toUpperCase();
+  const sellerRestrictedPages = new Set(["finance", "team", "settings"]);
+  $("#main-nav").querySelectorAll(".nav-item").forEach((button) => {
+    button.hidden = user.role === "seller" && sellerRestrictedPages.has(button.dataset.page);
+  });
+  if (user.role === "seller" && sellerRestrictedPages.has(state.activePage)) {
+    state.activePage = "overview";
+  }
   $("#welcome-heading").textContent = `Здравствуйте, ${displayName}!`;
   $("#current-date").textContent = formatToday();
   $("#cloud-status-text").textContent = "Сессия активна";
