@@ -1,0 +1,44 @@
+name: Validate Yandex Cloud Terraform
+
+on:
+  push:
+    branches:
+      - easy-v2/yandex-cloud
+    paths:
+      - "infra/yandex-cloud/**"
+      - ".github/workflows/terraform-validate.yml"
+  pull_request:
+    branches:
+      - easy-v2/yandex-cloud
+    paths:
+      - "infra/yandex-cloud/**"
+      - ".github/workflows/terraform-validate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Format and validate infrastructure
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/yandex-cloud
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+          terraform_wrapper: false
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      - name: Initialize provider (no backend)
+        run: terraform init -backend=false -input=false
+
+      - name: Validate configuration
+        run: terraform validate -no-color
