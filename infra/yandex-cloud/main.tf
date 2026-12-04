@@ -4,7 +4,7 @@ terraform {
   required_providers {
     yandex = {
       source  = "yandex-cloud/yandex"
-      version = ">= 0.150.0"
+      version = "= 0.258.0"
     }
   }
 }
@@ -28,6 +28,10 @@ locals {
     d = {
       zone = "ru-central1-d"
       cidr = "10.42.3.0/24"
+    }
+    e = {
+      zone = "ru-central1-e"
+      cidr = "10.42.4.0/24"
     }
   }
 
