@@ -8,6 +8,7 @@ import {
   issueEphemeralStorageCredentials,
   createStockPhotoUploadPost,
   createStockPhotoDownloadUrls,
+  assertStockPhotoObjectExists,
 } from "../src/storage/presigned-urls.js";
 
 const key = "stock-products/org-a/product-1/123e4567-e89b-12d3-a456-426614174000.jpg";
@@ -161,4 +162,61 @@ test("creates read URLs only for keys in the requested organization", async () =
     keys: ["stock-products/org-b/product/123e4567-e89b-12d3-a456-426614174000.jpg"],
     fetchImpl: async () => { throw new Error("must not be called"); }
   }));
+});
+
+test("verifies exact private photo object with an ephemeral HEAD request", async () => {
+  let checkedCommand;
+  const result = await assertStockPhotoObjectExists({
+    iamToken: "t1.test-iam-token-value-long-enough",
+    signerServiceAccountId: "aje-file-signer",
+    bucket: "easy-assets",
+    orgId: "org-a",
+    key,
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      assert.deepEqual(JSON.parse(body.policy).Statement[0].Action, ["s3:GetObject"]);
+      assert.deepEqual(JSON.parse(body.policy).Statement[0].Resource, [
+        `arn:aws:s3:::easy-assets/${key}`
+      ]);
+      return fakeResponse({
+        accessKeyId: credentials.accessKeyId,
+        secret: credentials.secretAccessKey,
+        sessionToken: credentials.sessionToken,
+        expiresAt: credentials.expiresAt
+      });
+    },
+    s3ClientFactory: () => ({ destroy() {} }),
+    headObject: async (_client, command) => {
+      checkedCommand = command;
+      return { ContentType: "image/jpeg", ContentLength: 12345, ETag: "\"abc\"" };
+    }
+  });
+  assert.equal(checkedCommand.constructor.name, "HeadObjectCommand");
+  assert.equal(result.key, key);
+  assert.equal(result.contentLength, 12345);
+  assert.equal(result.contentType, "image/jpeg");
+});
+
+test("rejects a private photo object with mismatched MIME or oversized bytes", async () => {
+  const makeOptions = (headObject) => ({
+    iamToken: "t1.test-iam-token-value-long-enough",
+    signerServiceAccountId: "aje-file-signer",
+    bucket: "easy-assets",
+    orgId: "org-a",
+    key,
+    fetchImpl: async () => fakeResponse({
+      accessKeyId: credentials.accessKeyId,
+      secret: credentials.secretAccessKey,
+      sessionToken: credentials.sessionToken,
+      expiresAt: credentials.expiresAt
+    }),
+    s3ClientFactory: () => ({ destroy() {} }),
+    headObject
+  });
+  await assert.rejects(assertStockPhotoObjectExists(makeOptions(async () => ({
+    ContentType: "image/png", ContentLength: 1000
+  }))));
+  await assert.rejects(assertStockPhotoObjectExists(makeOptions(async () => ({
+    ContentType: "image/jpeg", ContentLength: 9 * 1024 * 1024
+  }))));
 });
