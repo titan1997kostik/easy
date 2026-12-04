@@ -9,6 +9,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { buildStockPhotoKey, validateStockPhotoKey } from "./file-scope.js";
 
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+export const MAX_PHOTO_BATCH = 5;
+const MAX_POLICY_CHARS = 2048;
 export const PRESIGNED_UPLOAD_TTL_SECONDS = 300;
 export const PRESIGNED_READ_TTL_SECONDS = 180;
 const IAM_EPHEMERAL_KEY_ENDPOINT =
@@ -49,7 +51,7 @@ export function buildEphemeralStoragePolicy({ bucket, keys, action }) {
     }
     return `arn:aws:s3:::${safeBucket}/${key}`;
   }))];
-  return JSON.stringify({
+  const policy = JSON.stringify({
     Version: "2012-10-17",
     Statement: [{
       Sid: "EasyScopedObjectAccess",
@@ -58,6 +60,10 @@ export function buildEphemeralStoragePolicy({ bucket, keys, action }) {
       Resource: resources
     }]
   });
+  if (policy.length > MAX_POLICY_CHARS) {
+    throw new RangeError("The scoped Object Storage policy exceeds the Yandex IAM 2048-character limit.");
+  }
+  return policy;
 }
 
 export async function issueEphemeralStorageCredentials({
@@ -200,8 +206,8 @@ export async function createStockPhotoDownloadUrls({
   s3ClientFactory = createS3Client
 }) {
   const safeBucket = validateBucket(bucket);
-  if (!Array.isArray(keys) || keys.length < 1 || keys.length > 50) {
-    throw new RangeError("Request between 1 and 50 photo keys.");
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_PHOTO_BATCH) {
+    throw new RangeError(`Request between 1 and ${MAX_PHOTO_BATCH} photo keys.`);
   }
   const validatedKeys = [...new Set(keys.map((key) =>
     validateStockPhotoKey(key, orgId).key
