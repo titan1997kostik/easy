@@ -606,3 +606,6 @@ button{cursor:pointer}
   .dashboard-grid>.card{padding:14px}
   .dashboard-calendar-day{min-height:38px}
 }
+.dashboard-grid.is-admin{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:1100px){.dashboard-grid.is-admin{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.dashboard-grid.is-admin{grid-template-columns:minmax(0,1fr)}}
