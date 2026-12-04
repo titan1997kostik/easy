@@ -151,12 +151,19 @@ async function readCashTotal(sql, orgId, storeId) {
   return value == null ? 0 : Number(value);
 }
 
-async function readShiftMovements(sql, orgId, storeId, openedAt) {
-  const [rows] = await sql`SELECT entry_type, SUM(amount_kopecks) AS amount_kopecks
-    FROM app_cash_entries
-    WHERE org_id = ${orgId} AND store_id = ${storeId}
-      AND created_at >= ${openedAt}
-    GROUP BY entry_type;`;
+async function readShiftMovements(sql, orgId, storeId, openedAt, closedAt = null) {
+  const [rows] = closedAt
+    ? await sql`SELECT entry_type, SUM(amount_kopecks) AS amount_kopecks
+        FROM app_cash_entries
+        WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND created_at >= ${openedAt} AND created_at <= ${closedAt}
+        GROUP BY entry_type;`
+    : await sql`SELECT entry_type, SUM(amount_kopecks) AS amount_kopecks
+        FROM app_cash_entries
+        WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND created_at >= ${openedAt}
+          AND created_at <= CurrentUtcTimestamp()
+        GROUP BY entry_type;`;
   return (rows || []).map((row) => ({
     entryType: String(row.entry_type),
     amountKopecks: Number(row.amount_kopecks || 0)
@@ -170,7 +177,7 @@ export function createCleanShiftsService(sql) {
 
   async function listShifts(principal, { storeId, limit = 50 } = {}) {
     requireMember(principal);
-    const scope = await resolveStore(sql, principal, storeId || principal.store);
+    const scope = await resolveStore(sql, principal, storeId);
     const boundedLimit = Math.max(1, Math.min(100, Number(limit) || 50));
     const [rows] = await sql`SELECT shift_id, store_id, status, opened_by, closed_by,
       opening_cash_kopecks, opening_expected_cash_kopecks, opening_variance_kopecks,
@@ -184,7 +191,7 @@ export function createCleanShiftsService(sql) {
 
   async function getShiftReport(principal, { storeId, shiftId } = {}) {
     requireMember(principal);
-    const scope = await resolveStore(sql, principal, storeId || principal.store);
+    const scope = await resolveStore(sql, principal, storeId);
     const id = String(shiftId || "");
     if (!UUID_RE.test(id)) throw new CleanShiftsError("A UUID shiftId is required.");
     const row = await findShift(sql, scope.orgId, scope.storeId, id);
@@ -193,7 +200,7 @@ export function createCleanShiftsService(sql) {
       throw new CleanShiftsError("You can view only your own shifts.", 403, "forbidden");
     }
 
-    const cashMovements = await readShiftMovements(sql, scope.orgId, scope.storeId, row.opened_at);
+    const cashMovements = await readShiftMovements(sql, scope.orgId, scope.storeId, row.opened_at, row.closed_at);
     const movementsTotal = cashMovements.reduce((sum, item) => sum + item.amountKopecks, 0);
     const expectedCashKopecks = String(row.status) === "closed"
       ? Number(row.expected_cash_kopecks)
