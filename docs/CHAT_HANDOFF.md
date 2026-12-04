@@ -23,6 +23,8 @@ The chosen approach is a greenfield app with empty data:
 - `backend/index.js` and local `backend/src/server.js` now point at the clean handler. Older RTDB compatibility modules remain in the repository as historical/prototype work and are not used by the clean Function entry point.
 - `docs/EASY2_CLEAN_START.md`: authoritative clean-start rules, schema model, Windows local preview and provisioning gates.
 
+CI backend run [47313570780](https://github.com/titan1997kostik/easy/actions/runs/47313570780) passed at commit `8179371ff08ca63bdc3198a79b9df90774e60b0f`: JavaScript syntax checks (including `easy2/app.js`) and **75 unit tests passed, 0 failed**.
+
 ### Current clean app status
 
 Implemented: separate frontend shell, explicit app data schema, isolated auth, new-admin bootstrap, clean Function entry point and unit/syntax tests.
