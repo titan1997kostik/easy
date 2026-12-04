@@ -25,8 +25,8 @@ locals {
 }
 
 # On-demand Serverless YDB: no dedicated compute and no provisioned RCU charge.
-# The 1 GB storage ceiling intentionally matches the monthly free-tier storage
-# allowance. It is a safety limit, not a substitute for monitoring RU usage.
+# The 1 GB storage ceiling matches the monthly free-tier storage allowance.
+# This is a storage safety ceiling, not a monthly bill cap for RU consumption.
 resource "yandex_ydb_database_serverless" "easy" {
   name                = "easy-v2-data"
   folder_id           = var.folder_id
@@ -39,33 +39,6 @@ resource "yandex_ydb_database_serverless" "easy" {
     provisioned_rcu_limit       = 0
     storage_size_limit          = 1
     throttling_rcu_limit        = 0
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# Private bucket for product photos and small exports. GitHub Pages remains
-# the static frontend host. No bucket versioning: it can multiply stored bytes.
-resource "yandex_storage_bucket" "assets" {
-  bucket        = var.assets_bucket_name
-  folder_id     = var.folder_id
-  acl           = "private"
-  force_destroy = false
-  max_size      = 1073741824
-  tags          = local.common_labels
-
-  cors_rule {
-    allowed_headers = ["*"]
-    allowed_methods = ["GET", "HEAD", "PUT"]
-    allowed_origins = [
-      "https://titan1997kostik.github.io",
-      "http://localhost:8000",
-      "http://127.0.0.1:8000"
-    ]
-    expose_headers  = ["ETag"]
-    max_age_seconds = 3600
   }
 
   lifecycle {
@@ -87,13 +60,6 @@ resource "yandex_ydb_database_iam_member" "runtime_editor" {
   member      = "serviceAccount:${yandex_iam_service_account.runtime.id}"
 }
 
-resource "yandex_storage_bucket_iam_binding" "runtime_assets_editor" {
-  bucket  = yandex_storage_bucket.assets.bucket
-  role    = "storage.editor"
-  members = ["serviceAccount:${yandex_iam_service_account.runtime.id}"]
-}
-
-# Cloud Functions logs use the free Cloud Logging allowance at low volumes.
 resource "yandex_resourcemanager_folder_iam_member" "runtime_logging_writer" {
   folder_id = var.folder_id
   role      = "logging.writer"
