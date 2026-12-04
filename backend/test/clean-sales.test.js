@@ -15,6 +15,8 @@ function copyState(state) {
     payments: new Map([...state.payments].map(([key, row]) => [key, { ...row }])),
     movements: new Map([...state.movements].map(([key, row]) => [key, { ...row }])),
     cash: new Map([...state.cash].map(([key, row]) => [key, { ...row }])),
+    returns: new Map([...state.returns].map(([key, row]) => [key, { ...row }])),
+    returnItems: new Map([...state.returnItems].map(([key, row]) => [key, { ...row }])),
     audits: state.audits.map((row) => ({ ...row }))
   };
 }
@@ -40,6 +42,8 @@ function makeDb() {
     payments: new Map(),
     movements: new Map(),
     cash: new Map(),
+    returns: new Map(),
+    returnItems: new Map(),
     audits: []
   };
 
@@ -59,6 +63,43 @@ function makeDb() {
       if (query.includes("FROM app_products")) {
         const row = current.products.get(String(values[1]));
         return [row && row.org_id === String(values[0]) ? [{ ...row }] : []];
+      }
+      if (query.includes("FROM app_returns")) {
+        if (query.includes("AND return_id =")) {
+          const row = current.returns.get(`${values[0]}|${values[1]}|${values[2]}`);
+          return [row ? [{ ...row }] : []];
+        }
+        const rows = [...current.returns.values()].filter((row) =>
+          row.org_id === String(values[0]) &&
+          row.store_id === String(values[1]) &&
+          row.sale_id === String(values[2]) &&
+          (!query.includes('status = "returned"') || row.status === "returned")
+        );
+        return [rows.map((row) => ({ ...row }))];
+      }
+      if (query.includes("FROM app_return_items")) {
+        const rows = [...current.returnItems.values()].filter((row) =>
+          row.org_id === String(values[0]) &&
+          row.store_id === String(values[1]) &&
+          row.return_id === String(values[2])
+        );
+        return [rows.map((row) => ({ ...row }))];
+      }
+      if (query.includes("FROM app_sale_items")) {
+        const rows = [...current.saleItems.values()].filter((row) =>
+          row.org_id === String(values[0]) &&
+          row.store_id === String(values[1]) &&
+          row.sale_id === String(values[2])
+        );
+        return [rows.map((row) => ({ ...row }))];
+      }
+      if (query.includes("FROM app_sale_payments")) {
+        const rows = [...current.payments.values()].filter((row) =>
+          row.org_id === String(values[0]) &&
+          row.store_id === String(values[1]) &&
+          row.sale_id === String(values[2])
+        );
+        return [rows.map((row) => ({ ...row }))];
       }
       if (query.includes("FROM app_sales") && query.includes("AND sale_id =")) {
         const row = current.sales.get(`${values[0]}|${values[1]}|${values[2]}`);
@@ -83,6 +124,28 @@ function makeDb() {
           cashier_user_id: cashierUserId, status: "paid",
           subtotal_kopecks: subtotal, discount_kopecks: discount,
           total_kopecks: total, currency, request_hash: requestHash
+        });
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_returns")) {
+        const [orgId, storeId, returnId, saleId, total, currency,
+          reason, actor, requestHash, paymentBreakdown] = values;
+        current.returns.set(`${orgId}|${storeId}|${returnId}`, {
+          org_id: orgId, store_id: storeId, return_id: returnId,
+          sale_id: saleId, status: "returned", total_kopecks: total,
+          currency, reason, actor_user_id: actor,
+          request_hash: requestHash, payment_breakdown_json: paymentBreakdown
+        });
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_return_items")) {
+        const [orgId, storeId, returnId, lineId, productId, productName,
+          quantity, unitPrice, lineTotal] = values;
+        current.returnItems.set(`${orgId}|${storeId}|${returnId}|${lineId}`, {
+          org_id: orgId, store_id: storeId, return_id: returnId,
+          line_id: lineId, product_id: productId,
+          product_name_snapshot: productName, quantity,
+          unit_price_kopecks: unitPrice, line_total_kopecks: lineTotal
         });
         return [[]];
       }
@@ -115,9 +178,11 @@ function makeDb() {
       }
       if (query.startsWith("INSERT INTO app_stock_movements")) {
         const [orgId, storeId, movementId, productId, delta, after, reason, actor] = values;
+        const movementType = query.includes('"sale_return_cancel"') ? "sale_return_cancel" :
+          (query.includes('"return"') ? "return" : "sale");
         current.movements.set(`${orgId}|${storeId}|${movementId}`, {
           org_id: orgId, store_id: storeId, movement_id: movementId,
-          product_id: productId, movement_type: "sale",
+          product_id: productId, movement_type: movementType,
           quantity_delta: delta, quantity_after: after,
           reason, actor_user_id: actor
         });
@@ -125,14 +190,28 @@ function makeDb() {
       }
       if (query.startsWith("INSERT INTO app_cash_entries")) {
         const [orgId, storeId, entryId, amount, currency, note, actor] = values;
+        const entryType = query.includes('"sale_return_cancel"') ? "sale_return_cancel" :
+          (query.includes('"sale_return"') ? "sale_return" : "sale_payment");
         current.cash.set(`${orgId}|${storeId}|${entryId}`, {
           org_id: orgId, store_id: storeId, entry_id: entryId,
-          entry_type: "sale_payment", amount_kopecks: amount,
+          entry_type: entryType, amount_kopecks: amount,
           currency, note, actor_user_id: actor
         });
         return [[]];
       }
-      if (query.startsWith("UPSERT INTO app_audit_events")) {
+      if (query.startsWith("UPDATE app_sales")) {
+        const [status, orgId, storeId, saleId] = values;
+        const row = current.sales.get(`${orgId}|${storeId}|${saleId}`);
+        if (row) row.status = status;
+        return [[]];
+      }
+      if (query.startsWith("UPDATE app_returns")) {
+        const [orgId, storeId, returnId] = values;
+        const row = current.returns.get(`${orgId}|${storeId}|${returnId}`);
+        if (row) row.status = "cancelled";
+        return [[]];
+      }
+      if (query.startsWith("INSERT INTO app_audit_events")) {
         current.audits.push({
           org_id: values[0], event_id: values[1], actor_user_id: values[2],
           entity_id: values[3], details_json: values[4]
