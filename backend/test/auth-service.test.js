@@ -69,6 +69,7 @@ test("logs in, resolves and rotates a session, rejects replay, and logs out", as
     user_id: "user-1",
     password_hash: passwordHash,
     role: "seller",
+    is_super_admin: false,
     org_id: "org-a",
     store_ids_json: '["store-1"]',
     profile_json: JSON.stringify({
