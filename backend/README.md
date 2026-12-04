@@ -77,7 +77,7 @@ The production Easy app and `main` branch must remain unchanged until the new ve
 
 The PostgreSQL scaffold described earlier in this README is now a **provisional prototype only**, not the production architecture. The user has set a strict recurring budget target of no more than 500 RUB/month. The previous Managed PostgreSQL proposal (11,882.88 RUB/month for the smallest standard two-host cluster) was rejected and removed from active Terraform.
 
-Production target is Yandex Cloud Functions (Node.js 22) + API Gateway + YDB Serverless + private Object Storage. The current PostgreSQL pool, SQL migration runner and SQL schema must be replaced with YDB Node.js SDK/YQL before deployment. Generic Firebase path, push-ID and scrypt helpers may be reused after review. The current HTTP server is health-only and is not a production API.
+Production target is Yandex Cloud Functions (Node.js 22) + API Gateway + YDB Serverless + the existing Cloudflare R2 Worker/bucket for product photos. The current PostgreSQL pool, SQL migration runner and SQL schema must be replaced with YDB Node.js SDK/YQL before deployment. Generic Firebase path, push-ID and scrypt helpers may be reused after review. The current HTTP server is health-only and is not a production API.
 
 See docs/EASY2_BUDGET_PLAN.md, docs/EASY2_BACKEND_CONTRACT.md and infra/yandex-cloud/README.md for the authoritative architecture, free-tier limits, budget controls and deployment gates. Free tier is shared at billing-account level and is not a hard spending cap. Do not promise an actual bill <=500 RUB until load tests and headroom checks are complete.
 
