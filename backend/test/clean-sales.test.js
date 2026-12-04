@@ -244,6 +244,24 @@ test("split payments preserve the chosen methods and record only cash portions i
   assert.match([...db.state.cash.values()][0].note, /cash_no_check/u);
 });
 
+test("cash with receipt is also added to the cash ledger", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, {
+    ...saleInput,
+    saleId: "423e4567-e89b-42d3-a456-426614174000",
+    payments: [
+      { paymentMethod: "cash_check", amountKopecks: 8000 },
+      { paymentMethod: "card", amountKopecks: 4000 }
+    ]
+  });
+
+  assert.equal(db.state.payments.size, 2);
+  assert.equal(db.state.cash.size, 1);
+  assert.equal([...db.state.cash.values()][0].amount_kopecks, 8000);
+  assert.match([...db.state.cash.values()][0].note, /cash_check/u);
+});
+
 test("repeating the same sale ID returns the original sale without a second stock deduction", async () => {
   const db = makeDb();
   const service = createCleanSalesService(db.sql);
