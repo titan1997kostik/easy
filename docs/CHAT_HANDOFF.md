@@ -18,7 +18,7 @@ Target storage:
 
 The budget target stays **<=500 RUB/month**. Official current Yandex allowances: YDB 1M RU + 1GB storage; Object Storage STANDARD 1GB storage + 10k write/list + 100k read operations + 100GB egress; Cloud Functions 1M calls + 10 GB-hour; API Gateway 100k requests; Logging 5GB ingestion + 1GB storage. Shared billing-account quotas, not a hard cap. Internal usage thresholds are in docs/EASY2_BUDGET_PLAN.md.
 
-Current Terraform has been restored to include a private Yandex Object Storage bucket (1 GiB max, no versioning), YDB Serverless (1 GiB storage), runtime service account and scoped IAM for both DB and bucket plus logging. No Managed PostgreSQL, VPC, NAT, Serverless Containers or Container Registry. Scripts remain plan-only. CI must be checked after these changes. No resources have been created.
+Current Terraform has been restored to include a private Yandex Object Storage bucket (1 GiB max, no versioning), YDB Serverless (1 GiB storage), runtime service account and scoped IAM for both DB and bucket plus logging. No Managed PostgreSQL, VPC, NAT, Serverless Containers or Container Registry. Scripts remain plan-only. Terraform CI runs 47300957732 and 47300950263 passed fmt, init and validate with the restored Yandex bucket. No resources have been created.
 
 Important Object Storage auth: Yandex recommends IAM-token auth to the S3 API for service accounts. Do not send the IAM token to browsers. Pre-signed URLs need static keys; don't add static keys until secure secret storage/rotation is designed. First backend implementation can proxy file operations using IAM-token auth.
 
@@ -228,3 +228,10 @@ The current photo Worker checks raw Easy username/password through Firebase. Bef
 
 
 **Latest file storage decision:** Yandex Object Storage is the only file store. Move the old photo archive from the legacy R2 source, verify its contents, switch all uploads/downloads to Yandex and retire the old Worker/R2 code after the rollback period.
+
+
+### Final authoritative clarification — user correction
+
+The user corrected the prior R2 suggestion: **do not use R2 at all as the target.** Yandex Cloud is the single provider for all persistent app data/files: YDB Serverless for transactional records and Yandex Object Storage STANDARD for photos/attachments/exports. Legacy R2 code is only a source archive to migrate from, then retire. The active Terraform now includes both YDB and a private Yandex Object Storage bucket with 1 GiB max size and scoped runtime permissions; R2 is not a target service.
+
+Latest bucket-enabled Terraform CI runs **47300957732** and **47300950263** both passed all steps: checkout, Terraform setup, fmt-check, init -backend=false and validate. The backend code remains a provisional PostgreSQL prototype and needs conversion to YDB SDK/YQL. No real plan/apply has run; no resources exist in Yandex Cloud. `main` remains unchanged.
