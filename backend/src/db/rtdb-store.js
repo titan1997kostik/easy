@@ -49,8 +49,23 @@ function applyUpdate(value, patch) {
   return result;
 }
 
+let lastEventTime = -1;
+let lastEventSuffix = 0n;
+
 function makeEventId() {
-  return String(Date.now()).padStart(13, "0") + randomBytes(8).toString("hex");
+  const now = Date.now();
+  if (now > lastEventTime) {
+    lastEventTime = now;
+    lastEventSuffix = BigInt(`0x${randomBytes(8).toString("hex")}`);
+  } else {
+    lastEventSuffix += 1n;
+    if (lastEventSuffix > 0xffffffffffffffffn) {
+      lastEventTime += 1;
+      lastEventSuffix = 0n;
+    }
+  }
+  return String(lastEventTime).padStart(13, "0") +
+    lastEventSuffix.toString(16).padStart(16, "0");
 }
 
 function serializePayload(value) {
@@ -76,9 +91,14 @@ async function selectScope(executor, root, scopeKey) {
 }
 
 async function appendChange(executor, { root, scopeKey, path, type, revision }) {
+  const eventId = makeEventId();
   await executor`UPSERT INTO easy_change_events
     (root, scope_key, event_id, path, change_type, revision, created_at)
-    VALUES (${root}, ${scopeKey}, ${makeEventId()}, ${path}, ${type},
+    VALUES (${root}, ${scopeKey}, ${eventId}, ${path}, ${type},
+      ${revision}, CurrentUtcTimestamp());`;
+  await executor`UPSERT INTO easy_root_change_events
+    (root, event_id, scope_key, path, change_type, revision, created_at)
+    VALUES (${root}, ${eventId}, ${scopeKey}, ${path}, ${type},
       ${revision}, CurrentUtcTimestamp());`;
 }
 
@@ -120,6 +140,10 @@ export class YdbRtdbStore {
         await tx`DELETE FROM easy_entities WHERE root = ${root};`;
         if (entries) {
           for (const [scopeKey, payload] of entries) {
+            const path = normalizeFirebasePath(`${root}/${scopeKey}`);
+            if (path.split("/").length !== 2) {
+              throw new TypeError("Firebase root child keys must be a single path segment.");
+            }
             const json = serializePayload(payload);
             await tx`UPSERT INTO easy_entities
               (root, scope_key, payload, revision, updated_at)
@@ -234,8 +258,17 @@ export class YdbRtdbStore {
 
   async changesSince(inputPath, cursor = "", limit = 100) {
     const { root, segments } = splitFirebasePath(inputPath);
-    const scopeKey = segments[0] ?? ROOT_SCOPE;
     const boundedLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+    if (segments.length === 0) {
+      const [rows] = await this.#sql`SELECT event_id, scope_key, path,
+        change_type, revision, created_at
+        FROM easy_root_change_events
+        WHERE root = ${root} AND event_id > ${String(cursor)}
+        ORDER BY event_id
+        LIMIT ${boundedLimit};`;
+      return rows ?? [];
+    }
+    const scopeKey = segments[0];
     const [rows] = await this.#sql`SELECT event_id, path, change_type, revision, created_at
       FROM easy_change_events
       WHERE root = ${root} AND scope_key = ${scopeKey}
