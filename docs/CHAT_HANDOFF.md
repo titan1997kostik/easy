@@ -845,3 +845,38 @@ Build the frontend shift UI only: current shift state, opening cash count form, 
 
 ## Release boundary
 Branch remains `easy-v2/yandex-cloud`. API feature gate stays disabled; no live YDB acceptance or deployment. Legacy `main`, production Firebase, Android production URL and live Yandex Cloud resources remain unchanged.
+
+
+---
+
+# Current checkpoint — 2026-12-04: cash shift frontend block
+
+This checkpoint supersedes the previous "Next discrete implementation block" note that asked for the shift UI.
+
+## Verified repository state
+- Repository: `titan1997kostik/easy`
+- Branch: `easy-v2/yandex-cloud`
+- Current code HEAD: [9e10166](https://github.com/titan1997kostik/easy/commit/9e10166637f84fb82f1a9c5523cfab61fb02ea42)
+- CI for this exact HEAD: [run 47326372458](https://github.com/titan1997kostik/easy/actions/runs/47326372458) — success, **122/122 tests**, 0 failed; JS syntax checks passed.
+- Changed files: `easy2/app.js`, `easy2/index.html`, `easy2/styles.css`.
+- No backend API changes in this UI block. It consumes the shift API from the previous block.
+
+## Frontend behavior now implemented
+1. A new `Касса` navigation entry is available to sellers and admins. Finance remains admin-only.
+2. Admin can select a store; seller uses the assigned store.
+3. The page loads the last 30 shifts via `GET /api/v1/shifts?storeId=...&limit=30`.
+4. If a shift is active, it loads its report via `GET /api/v1/shifts/report` and shows opening count, expected opening cash, opening variance, cash movements and current expected cash.
+5. Open form posts a UUID `shiftId`, store, counted opening cash in kopecks and optional note to `POST /api/v1/shifts/open`.
+6. Close form posts the active shift ID, store, counted closing cash in kopecks and optional note to `POST /api/v1/shifts/close`.
+7. History cards show status, timestamps, opener/closer, opening/closing amounts and variance. Each item has a report action; cash movements are grouped and labeled.
+8. Employee names are shown in admin history using the existing `GET /api/v1/users`; sellers see their own shift as "Вы". Responsive styles were added for narrow screens.
+
+## Current parity status and limitations
+- Shift open/close/history/report now have backend and frontend surfaces. This is not yet full legacy cash parity.
+- Not implemented: cash collection/deposit, manual cash adjustments, legacy same-day reopen with one-time admin permission, offline opening queue/replay, legacy close preconditions (including outstanding tasks) and salary accrual on close.
+- Live YDB integration/concurrency tests and browser/Android end-to-end tests remain pending. Latest CI checks syntax and uses fake YDB executors.
+- API URL / feature gate remain disabled; no deployment/cutover.
+- Legacy `main`, production Firebase, Android production URL and live Yandex Cloud resources remain unchanged.
+
+## Next discrete block
+Implement **cash collection / deposit / withdrawal** as one independent cash-ledger feature: server command, authorization, UUID idempotency, audit, signed cash-ledger entry, and visibility in active/closed shift reports. Compare exact legacy rules first. Do not include offline queue, reopen permission or payroll accrual in that block.
