@@ -32,6 +32,14 @@
 
 **Скрипт не выполняет `terraform apply` и не создаёт облачные ресурсы.** Не запускать apply, пока не проверены план, оценка расходов и не получено отдельное подтверждение.
 
+## IAM identities
+
+Terraform задаёт две service accounts:
+- `easy-v2-runtime`: доступ к YDB, Cloud Logging и folder-level право выпустить ephemeral Object Storage credentials.
+- `easy-v2-storage-signer`: `storage.editor` только на приватный bucket.
+
+Runtime выпускает короткоживущие ephemeral credentials для фиксированного signer SA. IAM policy ограничивает действие и конкретный object key; браузер получает только presigned POST форму или GET URL, но никогда не получает IAM token или S3 secret.
+
 ## Бюджет
 
 Ежемесячные бесплатные объёмы:
@@ -42,3 +50,7 @@
 - Cloud Logging: 5 ГБ logs.
 
 Бесплатные квоты общие на billing account и не являются жёсткой блокировкой расходов. Поддерживать фактическое потребление ниже внутренних лимитов в `docs/EASY2_BUDGET_PLAN.md`.
+
+## Статус
+
+На момент последней read-only проверки в указанном каталоге ещё не было YDB database и Object Storage bucket. Authenticated Terraform plan/apply не выполнялись, ресурсы не создавались. Публичные feature flags backend остаются выключены.
