@@ -11,7 +11,8 @@
 - Yandex Cloud Functions Node.js 22 — backend on-demand, без prepared/minimum instances.
 - Yandex Managed Service for YDB Serverless — транзакционная БД, on-demand RU, без provisioned RCU.
 - Yandex Object Storage STANDARD — единственное файловое хранилище: фотографии, вложения, экспорты.
-- Один runtime service account с узкими ролями на YDB, конкретный bucket и Cloud Logging.
+- Runtime service account — YDB editor, logging writer и выдача короткоживущих Object Storage credentials.
+- Отдельный storage-signer service account — `storage.editor` только на Easy assets bucket.
 
 Все облачные данные и файлы Easy 2.0 хранятся в Yandex Cloud. Cloudflare R2 не используется в целевой архитектуре. Старый R2/Worker код остаётся legacy до завершения безопасного переноса файлов и затем отключается.
 
@@ -34,33 +35,46 @@ Free tier общий для всех облаков/организаций, по
 
 - YDB Serverless: `storage_size_limit = 1` ГБ, `provisioned_rcu_limit = 0`.
 - Object Storage: private bucket с `max_size = 1073741824` байт (1 GiB), без versioning.
-- CORS разрешает только GitHub Pages и localhost origins, необходимые текущему dev workflow.
-- Runtime service account получает `ydb.editor` на Easy database и `storage.editor` на конкретный bucket; logging writer — на folder.
+- CORS разрешает GitHub Pages и localhost dev origins; upload идёт browser → Object Storage напрямую по подписанной POST-форме.
+- Runtime service account получает `ydb.editor` на Easy database и `logging.writer` на folder.
+- Runtime service account получает `iam.serviceAccounts.ephemeralAccessKeyAdmin` на folder для выпуска временных ключей для заранее заданного signer service account.
+- Отдельный storage-signer service account получает `storage.editor` на конкретный Easy bucket. У него нет прав на YDB.
+- Эфемерная IAM session policy ограничивает каждый upload/download точным ключом объекта и конкретным действием. Секрет эфемерного ключа не передаётся в браузер; браузер получает только короткоживущую подписанную форму/URL.
 - Не создаются Managed PostgreSQL, VPC, NAT, VM, Serverless Containers, Container Registry.
+
+**Права ephemeral key:** Yandex требует folder-level роль `iam.serviceAccounts.ephemeralAccessKeyAdmin` для выпуска временных ключей сервисных аккаунтов. Это разрешение шире, чем права на конкретный bucket: поэтому ID signer SA фиксируется в конфигурации Function и не принимается из пользовательского запроса. Сам signer имеет доступ только к Easy bucket, а IAM session policy допускает только точный object key/action. Эфемерный ключ автоматически истекает; досрочно отозвать уже выпущенный ключ нельзя.
 
 Ограничение bucket предотвращает рост объёма хранимых объектов выше лимита, но не ограничивает количество операций/трафик. Следить за usage обязательно.
 
-## Безопасная работа с Object Storage
+## Безопасный поток фотографий
 
-Bucket закрытый. Не делать публичный доступ для всего бакета. Backend проверяет роль пользователя, org/store, тип и размер файла и предоставляет доступ к конкретному объекту. Yandex Object Storage S3 API поддерживает IAM-token authentication; предпочтителен IAM-token auth от service account, без отправки токена в браузер. Прямые pre-signed URL требуют статический ключ по документации Yandex; не использовать их до реализации безопасного хранения/ротации ключей. На первом этапе использовать backend proxy с IAM-token auth либо проверить другой краткоживущий механизм Yandex.
+1. Backend проверяет access token, роль, организацию и продукт.
+2. Для продавца организация определяется по `store_orgs_data/<storeId>`, а не из произвольного поля запроса.
+3. Backend выпускает эфемерный ключ для signer SA с разрешением `s3:PutObject` только на новый ключ `stock-products/<org>/<product>/<uuid>.<ext>`.
+4. Backend возвращает presigned POST форму на 5 минут с ограничением 8 MiB и разрешённым MIME JPEG/PNG/WebP.
+5. Браузер загружает файл напрямую в закрытый Yandex bucket. API Gateway не проксирует байты фотографии.
+6. Для чтения backend проверяет объект и stock product в той же организации и выдаёт presigned GET URL на 3 минуты. Одновременно подписывается не более пяти ключей.
+
+Bucket не делать публичным. Не создавать static S3 access keys и не помещать секреты в frontend или GitHub.
 
 Перед переключением:
-1. Экспортировать старые фото и файлы.
-2. Загрузить в Yandex Object Storage, сохранив ключи/пути либо таблицу соответствий.
+1. Экспортировать старые R2 фото и файлы.
+2. Скопировать объекты в Yandex Object Storage, сохранив исходные keys.
 3. Проверить counts и SHA-256.
-4. Переключить URL/загрузку на Yandex.
+4. Обновить записи товаров на `photoKey` + `photoStorage: "yandex"` и переключить frontend.
 5. Только после smoke/regression tests отключать legacy Worker/R2.
 
 ## Запуск проверки
 
-Windows: `.deploy.ps1` из каталога `infra/yandex-cloud`.
+Windows: `deploy.ps1` из каталога `infra/yandex-cloud`.
 
 Скрипт выполняет только `terraform init`, `terraform fmt`, `terraform validate`, `terraform plan`. Он не запускает `terraform apply`. Не применять инфраструктуру, пока план и актуальная оценка расходов не показаны пользователю и не получено отдельное согласие.
 
-Документы тарифов:
-- https://yandex.cloud/ru/docs/billing/concepts/serverless-free-tier
-- https://yandex.cloud/ru/docs/storage/pricing
-- https://yandex.cloud/ru/docs/ydb/pricing/serverless
-- https://yandex.cloud/ru/docs/functions/pricing
-- https://yandex.cloud/ru/docs/api-gateway/pricing
-- https://yandex.cloud/ru/docs/storage/api-ref/authentication
+Документы:
+- [Serverless free tier](https://yandex.cloud/ru/docs/billing/concepts/serverless-free-tier)
+- [Object Storage pricing](https://yandex.cloud/ru/docs/storage/pricing)
+- [YDB Serverless pricing](https://yandex.cloud/ru/docs/ydb/pricing/serverless)
+- [Cloud Functions pricing](https://yandex.cloud/ru/docs/functions/pricing)
+- [API Gateway pricing](https://yandex.cloud/ru/docs/api-gateway/pricing)
+- [Ephemeral access keys](https://yandex.cloud/ru/docs/iam/operations/authentication/manage-ephemeral-keys)
+- [TemporaryAccessKey.CreateEphemeral API](https://yandex.cloud/ru/docs/iam/awscompatibility/api-ref/TemporaryAccessKey/createEphemeral)
