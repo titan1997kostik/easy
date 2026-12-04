@@ -40,7 +40,7 @@ Do not create Managed PostgreSQL, VM, NAT Gateway, VPC, Serverless Containers or
 
 ### Latest infrastructure code
 
-- `infra/yandex-cloud/main.tf`: Serverless YDB (1 GB storage cap, no provisioned RCU), runtime service account and narrow YDB/logging IAM bindings. Product photos and files are stored in the private Yandex Object Storage bucket.
+- `infra/yandex-cloud/main.tf`: Serverless YDB (1 GB storage cap, no provisioned RCU), private Yandex Object Storage bucket (1 GiB cap, versioning disabled), runtime service account, scoped YDB IAM and bucket IAM, folder logging writer.
 - `variables.tf` and `outputs.tf`: YDB settings/outputs; no PostgreSQL password input or Yandex photo bucket.
 - `deploy.ps1` and `deploy.sh`: plan-only; run init/fmt/validate/plan and do **not** call terraform apply.
 - `infra/yandex-cloud/README.md`, `WINDOWS.md`: updated budget architecture and instructions.
@@ -50,7 +50,7 @@ The new Terraform configuration passed GitHub Actions run **47300199288** (Terra
 
 ### Backend status — important distinction
 
-The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47299874347** passed JavaScript syntax and all 15 unit tests. Reuse generic helpers only after review.
+The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47300884311** passed JavaScript syntax and unit tests. Reuse generic helpers only after review.
 
 The authoritative YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; Firebase roots and observed method usage are in `docs/EASY2_FIREBASE_INVENTORY.md`. Do not keep the earlier PostgreSQL one-document-per-root design as the production YDB schema. Partition by root/entity key and implement atomic YDB commands for sales, stock, cash, returns, payroll and store shifts. Batch/cursor realtime events to avoid one paid Function invocation per Firebase listener.
 
@@ -125,7 +125,7 @@ Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, o
 - `docs/EASY2_BUDGET_PLAN.md` — authoritative budget, Yandex free-tier allowances, internal usage ceilings, shared billing-account caveat and cost-control gates.
 - `docs/EASY2_BACKEND_CONTRACT.md` — YDB/Cloud Functions target contract.
 - `docs/EASY2_FIREBASE_INVENTORY.md` — RTDB root/path and operation inventory.
-- `infra/yandex-cloud/main.tf` — YDB Serverless with 1 GB storage cap, runtime service account and narrow IAM; no PostgreSQL, VPC, NAT, Yandex bucket, Container Registry or container resources.
+- `infra/yandex-cloud/main.tf` — YDB Serverless with 1 GB storage cap, private Yandex Object Storage bucket capped at 1 GiB, runtime service account and scoped IAM; no PostgreSQL, VPC, NAT, Container Registry or container resources.
 - `infra/yandex-cloud/variables.tf` and `outputs.tf` — YDB settings and outputs only.
 - `infra/yandex-cloud/deploy.ps1` and `deploy.sh` — plan-only; run init/fmt/validate/plan and do not call terraform apply.
 - `infra/yandex-cloud/README.md` and `WINDOWS.md` — current low-cost serverless deployment guidance.
@@ -191,7 +191,7 @@ This is a serious exposure regardless of the user's stated low priority on secur
 7. Run an authenticated terraform plan, show exact resource changes and itemized estimated costs, and obtain a separate approval before any resource creation.
 8. Only after data reconciliation and full visual/business/offline tests, consider switching web/Android clients.
 
-Latest Terraform CI run 47300199288 passed fmt/init/validate after removing the Yandex Object Storage bucket; the active Terraform now creates only YDB Serverless, runtime service account and YDB/logging IAM. Backend CI run 47299874347 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
+After restoring Yandex Object Storage, Terraform CI run 47300662556 passed fmt/init/validate for the YDB + bucket resources and run 47300667793 passed for bucket variables/outputs. The deploy script summary is being checked separately. Backend CI run 47300884311 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
 
 ## First message in a new chat
 
@@ -207,7 +207,7 @@ Added under `backend/`:
 - Health-only HTTP service: `/health/live`, `/health/ready`; all other routes return 404. No public business/data API exists yet.
 - Unit tests for path validation, push IDs and password hash/verify.
 
-CI: GitHub Actions run **Validate Easy 2.0 backend** completed successfully (run 47298904395): syntax check and unit tests passed. Terraform CI run **47299063418** passed fmt, init and validate on the YDB Serverless configuration. No live plan/apply has run.
+CI: GitHub Actions backend run **47300884311** completed successfully: syntax check and unit tests passed. Terraform CI runs **47300662556** and **47300667793** passed fmt/init/validate after the Yandex Object Storage bucket and variables/outputs were restored. No live plan/apply has run.
 
 The production YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; Firebase roots and observed method usage are in `docs/EASY2_FIREBASE_INVENTORY.md`. Do not port the old PostgreSQL one-document-per-root model. Partition by root/entity key and implement atomic YDB commands for sales, stock, cash, returns, payroll and store shifts. Batch/cursor realtime events to reduce Functions and API Gateway invocations.
 
@@ -222,9 +222,9 @@ The hard budget target is <=500 RUB/month. Free-tier quotas are shared at billin
 
 ### Existing photo storage decision — 2026-12-04
 
-The repository contains a Cloudflare R2 Worker photo flow and a wrangler binding for easy-stock-product-photos. Its actual deployment and the user's Cloudflare account plan are not verified. Keep this R2 integration rather than creating a duplicate Yandex Object Storage bucket. R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B and free egress. Workers Free has 100,000 requests/day and 10 ms CPU/invocation; Workers Paid has a $5/month minimum, which may exceed the 500 RUB whole-app budget. Check the actual account plan before rollout and do not upgrade without budget approval.
+The repository contains legacy Cloudflare R2 Worker code and a bucket binding for the previous photo store. It is not part of the target architecture. Inventory and export its objects, migrate them to Yandex Object Storage, verify counts and SHA-256 hashes, switch the app, then retire the old Worker/R2 integration.
 
 The current photo Worker checks raw Easy username/password through Firebase. Before Firebase is retired, replace this with a short-lived signed upload token issued by YDB backend. Worker validates signature, expiry, org/store scope and allowed key prefix. Never send raw Easy passwords to Worker.
 
 
-**Latest photo storage decision:** keep the existing Cloudflare R2 Standard + Worker for photos and do not create a duplicate Yandex bucket. The repository binding exists but actual Worker deployment and current Cloudflare plan are unverified. R2 Standard has 10 GB-month, 1 million Class A, 10 million Class B and free egress. Workers Free has 100,000 requests/day and 10 ms CPU; Workers Paid requires a $5/month minimum and may exceed the whole-app budget. Before Firebase is turned off, migrate Worker auth from raw username/password + Firebase lookup to signed short-lived upload tokens from YDB. Check account plan first.
+**Latest file storage decision:** Yandex Object Storage is the only file store. Move the old photo archive from the legacy R2 source, verify its contents, switch all uploads/downloads to Yandex and retire the old Worker/R2 code after the rollback period.
