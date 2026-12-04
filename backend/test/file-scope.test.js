@@ -4,6 +4,7 @@ import {
   FileScopeError,
   buildStockPhotoKey,
   validateStockPhotoKey,
+  assertPhotoKeyProductScope,
   resolvePhotoOrgScope
 } from "../src/storage/file-scope.js";
 
@@ -70,4 +71,37 @@ test("rejects callers without an app role", async () => {
     resolvePhotoOrgScope({ role: "viewer", org: "org-a" }, { get: async () => "org-a" }),
     FileScopeError
   );
+});
+
+test("allows photo reads only for an existing stock product in the same org", async () => {
+  const store = {
+    get: async (path) => path === "stock_products_data/product_1"
+      ? { id: "product_1", org: "org-a" }
+      : null
+  };
+  const key = "stock-products/org-a/product_1/123e4567-e89b-12d3-a456-426614174000.jpg";
+  assert.equal((await assertPhotoKeyProductScope(store, key, "org-a")).productId, "product_1");
+  await assert.rejects(
+    assertPhotoKeyProductScope(store, key, "org-b"),
+    FileScopeError
+  );
+  await assert.rejects(
+    assertPhotoKeyProductScope({ get: async () => null }, key, "org-a"),
+    FileScopeError
+  );
+});
+
+test("rejects overlong namespace identifiers", () => {
+  assert.throws(() => buildStockPhotoKey({
+    orgId: "o".repeat(65),
+    productId: "product",
+    objectId: "123e4567-e89b-12d3-a456-426614174000",
+    extension: "jpg"
+  }), FileScopeError);
+  assert.throws(() => buildStockPhotoKey({
+    orgId: "org-a",
+    productId: "p".repeat(65),
+    objectId: "123e4567-e89b-12d3-a456-426614174000",
+    extension: "jpg"
+  }), FileScopeError);
 });
