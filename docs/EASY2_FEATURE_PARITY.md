@@ -8,7 +8,7 @@ Only the underlying infrastructure/storage/synchronization is to move to Yandex 
 
 The existing empty-database decision is separate: this exact-copy requirement does not authorize importing old users or business records. Do not change the data-import decision without explicit approval.
 
-**Current assessment: parity is not achieved.** The current clean frontend has a new purple design and navigation structure, while multiple legacy pages and workflows are missing or represented by placeholders. Passing API/unit tests does not establish visual or workflow equivalence.
+**Current assessment: parity is not achieved.** The shared shell/nav has a first implementation pass (17 legacy labels/order, pink theme, legacy-style login, desktop sidebar and mobile bottom nav), but it has not passed browser pixel-diff acceptance. Organization switch/add/delete, full legacy permissions, dynamic achievement medals and most page bodies/workflows remain partial or absent. Passing API/unit tests does not establish visual or workflow equivalence.
 
 ## Required acceptance gates for every migrated block
 
@@ -53,23 +53,23 @@ The dashboard also contains six quick actions: Закупка товара, За
 
 ## Current clean navigation
 
-The new `easy2/index.html` currently exposes eight items: Overview, Sales, Products, Stock, Finance, Cash, Team and Settings. This differs from the 17-entry legacy menu and is **not** a one-to-one copy. The new purple theme, login/workspace layout and some placeholder pages also differ from legacy. Settings has no legacy navigation equivalent.
+The shared shell now defines the same **17 legacy entries, original names and order** in `easy2/app.js`, and renders them into desktop and mobile navigation from one model. It uses a pink legacy palette, centered Easy App Sync login, a legacy-style header, desktop sidebar and fixed bottom mobile navigation. This is a first structural pass, not full visual acceptance: no browser screenshot/pixel-diff has yet been recorded. Several pages remain placeholders or partial; org switch actions, medal data and the complete legacy permission matrix are not yet implemented.
 
 ## Feature mapping
 
 | Legacy area | Current Easy 2.0 | Status | Required work for parity |
 |---|---|---|---|
-| Главная / dashboard | Overview with organization/store setup | Partial | Rebuild sales-plan widgets, quick actions, low-stock alerts, purchase journal and role-specific dashboard summaries |
-| Новая продажа | Multi-product cart, per-line quantities, whole-sale discount, cash with/without receipt, card, SBP, transfer and two-part split payment; atomic YDB checkout | Partial | Receipt detail, payment/receipt printer and acquiring/tax report parity still need review |
-| История продаж | Recent sales list with sold/returned/remaining quantity per item; partial and full returns; proportional split-payment reversal; reverse-order return cancellation; stock and cash ledger changes in one YDB transaction | Partial | Search/filter by date, store, employee and payment; detailed receipt view; export |
-| Расходы | Create one-off expense and finance summary | Partial | Full expense ledger/history, categories and filters, edit/reversal policy, recurring expenses |
-| Касса магазинов | Cash ledger + transactional shift backend/API and frontend: idempotent open/close, one active shift per org/store, counted-vs-expected cash snapshots, variance, owner/admin override audit, scoped current shift, history and cash movement reports. New "Касса" page is available to sellers and admins; seller history is server-filtered to shifts opened by that seller. | Partial (shift open/close/history/report UI exists; no collections, manual adjustments or offline/reopen parity) | Cash collections/deposits/withdrawals and manual adjustments; legacy same-day reopen permission; offline-open queue; legacy close preconditions and payroll accrual rules; live YDB/browser acceptance |
-| Аналитика | No full analytics page | Not implemented | Sales dashboard, period/store comparisons, plans vs actuals, best/worst products, employee and store metrics |
-| Задания | Not present in clean UI/API | Not implemented | Organization-shared and admin-personal tasks, assignment, status, due dates, notices |
-| Достижения | Not present in clean UI/API | Not implemented | Achievement catalog, rules, progress, rewards, notices and history |
-| Перерывы | Not present in clean UI/API | Not implemented | Start/end break, active-break state, history, role restrictions and audit |
-| Журнал действий | Backend writes some audit events; no user-facing audit page | Partial backend only | Scoped audit feed with actor, action, target, filters and permission checks |
-| Сотрудники | List/create user; seller assigned to store; super-admin-gated admin creation | Partial | Edit/disable/reactivate, role changes, store reassignment, employee profile, audit and deletion history |
+| Главная / dashboard | Legacy-style shell exists; page body still clean-start setup | Partial / not equivalent | Restore six quick actions, sales plan widget, cash widget/shift actions, expense form, salary block, operation calendar, role-aware cards and exact navigation transitions |
+| Новая продажа | Legacy menu entry exists; current clean multi-line cart/discount/split-payment logic remains, but it is not a separate legacy screen yet | Partial / not equivalent | Split new-sale form from history, restore stock catalog chooser, size/regular-sale paths, promotion toggle, date override, exact payment labels and full legacy validations/actions |
+| История продаж | Legacy menu entry exists; current clean render flow still shares the same sales view as new sale; partial returns are available | Partial / not equivalent | Dedicated receipt history layout, legacy store/date/name filters, receipt details, exact return/cancel controls, export/print/acquiring/tax behavior |
+| Расходы | Legacy menu entry now maps to current finance/expense surface | Partial / not equivalent | Rebuild exact expense history/filter UI, cash expense quick form placement, recurring-expense manager and legacy payment/category rules |
+| Касса магазинов | Legacy menu label restored; existing clean shift open/close/history/report screen is available | Partial (cash collections/manual adjustments, legacy reopen, offline open queue, close preconditions and payroll accrual absent) | Restore original store cash table and dashboard controls, cash collection/deposit/withdrawal, legacy same-day reopen permission, offline queue and task/payroll rules; browser/live-YDB acceptance |
+| Аналитика | Legacy nav item exists; no full analytics page | Not implemented | Sales dashboard, period/store comparisons, plans vs actuals, best/worst products, employee and store metrics |
+| Задания | Legacy nav item exists; no task page/API | Not implemented | Organization-shared and admin-personal tasks, assignment, status, due dates, notices |
+| Достижения | Legacy nav item exists; header medals slot exists; no clean achievement data/page | Not implemented | Achievement catalog, rules, progress, rewards, notices, history and header medal data |
+| Перерывы | Legacy nav item exists; no clean break page/API | Not implemented | Start/end break, active-break state, history, role restrictions and audit |
+| Журнал действий | Legacy nav item exists; backend writes some audit events; no user-facing page | Partial backend only | Scoped audit feed with actor, action, target, filters and permission checks |
+| Сотрудники | Legacy nav item exists; list/create user; seller assigned to store; super-admin-gated admin creation | Partial | Restore full legacy user admin table, edit/disable/reactivate, role changes, store reassignment, employee profile, audit and deletion history |
 | Магазины | Workspace lists stores; admin can create a store | Partial | Edit/disable/close store, store metadata, stock/cash views and store-level permissions |
 | Зарплата и ставки | Schema has payroll table; no payroll workflow | Not implemented | Rates, accruals, salary ledger, payments, adjustments, periods, reconciliation |
 | План закупки | Product/stock primitives only; no clean purchase workflow | Not implemented | Suppliers, purchase orders, store allocation, purchase budget/journal, receive stock, supplier balance and pending queue |
@@ -97,9 +97,10 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 
 ## Recommended implementation order
 
-0. **Completed first-pass source inventory:** `docs/EASY2_LEGACY_UI_INVENTORY.md` records the 17-section legacy menu, appearance, responsive behavior, top-level workflows and initial differences. Fine-grained dynamic controls/error states remain to be verified within their respective page blocks.
-1. **Next: restore the shared legacy shell/navigation** (login, pink theme, Easy App Sync header/statuses, desktop sidebar, fixed mobile bottom nav, original menu order/groups and legacy role visibility) while keeping clean Yandex API integration. Do this before adding cash collection or other new features.
-2. Finish POS parity: multi-line checkout, discount, split payment and partial/full line returns are implemented; add detailed receipt view and confirm receipt/acquiring/tax reporting rules.
+0. **Completed:** source inventory in `docs/EASY2_LEGACY_UI_INVENTORY.md` plus the first shell/navigation implementation (17 labels/order, pink theme, Easy App Sync login/header, desktop sidebar, fixed mobile nav). Exact browser visual comparison and dynamic controls remain open.
+1. **Next: restore the legacy Главная/dashboard body** (six quick actions, plan widget, cash/shift controls, expense shortcut/form, salary block and operation calendar) with original order, labels, role rules and clean Yandex API data.
+2. Continue POS parity: split the menu into genuinely separate `Новая продажа` and `История продаж` screens; verify stock catalog, size selection, regular sale path, promotions, payment methods, receipt details, returns, print/export and acquiring/tax rules.
+3. Complete inventory/purchasing, shift/cash and remaining sections one bounded legacy screen/workflow at a time.
 2. Finish inventory/purchasing: purchases, suppliers, receive-to-store, transfers, stock thresholds, queue and offline replay.
 3. Finish shift/cash: backend and frontend open/close/current shift/history/report are implemented; add collections/deposits/withdrawals, manual adjustments, offline/reopen parity and live YDB/browser reconciliation.
 4. Finish employee operations: edit/disable, breaks, payroll and salary rates/payments.
@@ -110,3 +111,12 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 ## Release rule
 
 Do not claim feature parity until each legacy page and its important actions, role restrictions, calculations, empty/error states, mobile behavior, offline expectations and data persistence have been checked against Easy 2.0. Keep legacy `main` and production unchanged during this work.
+
+## Shell implementation verification
+
+- Code HEAD: [f5443cf](https://github.com/titan1997kostik/easy/commit/f5443cf2a768d6ce7831a7640f3068cd769321cf).
+- Exact-head CI: [47329900151](https://github.com/titan1997kostik/easy/actions/runs/47329900151) — syntax checks passed; **128 tests passed, 0 failed**.
+- Tests include the 17-entry menu order, desktop/mobile generation from one source, login/header shell elements, pink palette and base seller visibility.
+- Browser screenshots/pixel diff were not run; shell is a source/test-verified first pass only.
+- API remains disabled (blank URL, `apiEnabled=false`); no deploy/cutover or live resource change.
+
