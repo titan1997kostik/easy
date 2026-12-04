@@ -11,6 +11,8 @@ const state = {
   stock: [],
   sales: [],
   finance: null,
+  shifts: [],
+  shiftReport: null,
   selectedStoreId: ""
 };
 
@@ -213,6 +215,8 @@ function closeWorkspace() {
   state.workspace = null;
   state.products = [];
   state.users = [];
+  state.shifts = [];
+  state.shiftReport = null;
   state.selectedStoreId = "";
   workspaceScreen.hidden = true;
   authScreen.hidden = false;
@@ -229,7 +233,8 @@ const pageDetails = {
   sales: ["Продажи", "Продажи", "Продажи и кассовые операции появятся после реализации транзакционного API.", "↗"],
   products: ["Товары", "Каталог товаров", "Создайте каталог товаров своей организации.", "▦"],
   stock: ["Склад", "Склад и остатки", "Остатки и перемещения будут подключены после готовности складских транзакций.", "▤"],
-  finance: ["Финансы", "Финансы", "Касса, расходы и зарплата появятся после реализации финансовых операций.", "₽"],
+  finance: ["Финансы", "Финансы", "Управление расходами и финансовыми показателями организации.", "₽"],
+  cash: ["Касса", "Кассовые смены", "Открытие и закрытие смены, сверка наличных и история кассовых операций.", "▣"],
   team: ["Сотрудники", "Команда", "Добавляйте сотрудников и назначайте им магазины.", "♙"],
   settings: ["Настройки", "Настройки пространства", "Настройки организации и магазинов.", "⚙"]
 };
@@ -1160,6 +1165,355 @@ function renderFinance() {
   }
 }
 
+
+function formatShiftDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit"
+  }).format(date);
+}
+
+function shiftMovementLabel(type) {
+  const labels = {
+    sale_payment: "Наличные продажи",
+    sale_return: "Возвраты",
+    sale_return_cancel: "Отмены возвратов",
+    expense_payment: "Наличные расходы",
+    cash_collection: "Инкассация",
+    cash_adjustment: "Корректировки",
+    opening_balance: "Начальный остаток"
+  };
+  return labels[type] || type;
+}
+
+function renderCashReport(report, titleText = "Отчёт по смене") {
+  const panel = createElement("section", "cash-report-panel");
+  const heading = createElement("div", "cash-report-heading");
+  const title = createElement("div");
+  title.append(
+    createElement("h3", "", titleText),
+    createElement("span", "record-meta", "Смена · " + formatShiftDate(report.openedAt))
+  );
+  const close = createElement("button", "cash-report-close", "Скрыть");
+  close.type = "button";
+  close.addEventListener("click", () => {
+    state.shiftReport = null;
+    renderCashRegister();
+  });
+  heading.append(title, close);
+  panel.append(heading);
+
+  const stats = createElement("div", "cash-report-stats");
+  const rows = [
+    ["Факт при открытии", report.openingCashKopecks],
+    ["Ожидалось при открытии", report.openingExpectedCashKopecks],
+    ["Расхождение при открытии", report.openingVarianceKopecks],
+    ["Ожидается сейчас / при закрытии", report.expectedCashKopecks]
+  ];
+  if (report.status === "closed") {
+    rows.splice(3, 0, ["Факт при закрытии", report.closingCashKopecks]);
+    rows.push(["Расхождение при закрытии", report.varianceKopecks]);
+  }
+  for (const [label, value] of rows) {
+    const item = createElement("div", "cash-report-stat");
+    item.append(
+      createElement("span", "", label),
+      createElement("strong", "", formatKopecks(value, state.workspace?.organization?.currency || "RUB"))
+    );
+    stats.append(item);
+  }
+  panel.append(stats);
+
+  const movementHeading = createElement("h4", "cash-movements-heading", "Движение наличных за смену");
+  panel.append(movementHeading);
+  const list = createElement("div", "cash-movement-list");
+  for (const movement of report.cashMovements || []) {
+    const row = createElement("div", "cash-movement-row");
+    const amount = Number(movement.amountKopecks || 0);
+    row.append(
+      createElement("span", "", shiftMovementLabel(movement.entryType)),
+      createElement("strong", amount < 0 ? "cash-movement-negative" : "cash-movement-positive",
+        formatKopecks(amount, state.workspace?.organization?.currency || "RUB"))
+    );
+    list.append(row);
+  }
+  if (!(report.cashMovements || []).length) {
+    list.append(createElement("p", "empty-copy", "За эту смену пока нет движений наличных."));
+  }
+  panel.append(list);
+  const footer = createElement("div", "cash-report-total");
+  footer.append(
+    createElement("span", "", "Итого движение кассы"),
+    createElement("strong", "", formatKopecks(
+      report.cashMovementTotalKopecks || 0,
+      state.workspace?.organization?.currency || "RUB"
+    ))
+  );
+  panel.append(footer);
+  return panel;
+}
+
+function renderCashRegister() {
+  placeholderPage.classList.remove("placeholder-panel");
+  placeholderPage.replaceChildren();
+
+  const heading = createElement("div", "section-heading");
+  const title = createElement("div");
+  title.append(
+    createElement("h2", "", "Касса и смены"),
+    createElement("p", "", "Пересчитайте наличность при открытии и закрытии. Система покажет ожидаемый остаток и расхождение.")
+  );
+  heading.append(title);
+  placeholderPage.append(heading);
+
+  const stores = state.workspace?.stores || [];
+  if (!stores.length) {
+    placeholderPage.append(createElement("p", "empty-copy", "Для аккаунта пока не назначен магазин."));
+    return;
+  }
+
+  const storeSelect = createElement("select", "form-input");
+  for (const store of stores) {
+    const option = createElement("option", "", store.name);
+    option.value = store.id;
+    storeSelect.append(option);
+  }
+  storeSelect.value = state.selectedStoreId;
+  const storeField = createElement("label", "form-field cash-store-filter");
+  storeField.append(createElement("span", "field-label", "Магазин"), storeSelect);
+  placeholderPage.append(storeField);
+
+  storeSelect.disabled = state.session?.role === "seller" || stores.length < 2;
+  storeSelect.addEventListener("change", async () => {
+    state.selectedStoreId = storeSelect.value;
+    state.shifts = [];
+    state.shiftReport = null;
+    await renderCurrentPage();
+  });
+
+  const selectedStore = stores.find((store) => store.id === state.selectedStoreId);
+  const storeName = selectedStore?.name || "Магазин";
+  const openShift = state.shifts.find((shift) => shift.status === "open") || null;
+  const currency = state.workspace?.organization?.currency || "RUB";
+
+  const currentPanel = createElement("section", "cash-current-panel");
+  const currentHeading = createElement("div", "cash-panel-heading");
+  currentHeading.append(
+    createElement("div", "cash-state-indicator" + (openShift ? " is-open" : ""), ""),
+    createElement("div", "cash-current-title", openShift ? "Смена открыта" : "Смена не открыта")
+  );
+  currentPanel.append(currentHeading);
+
+  if (openShift) {
+    const currentReport = state.shiftReport?.id === openShift.id ? state.shiftReport : null;
+    const info = createElement("div", "cash-current-meta");
+    info.append(
+      createElement("span", "", storeName + " · " + formatShiftDate(openShift.openedAt)),
+      createElement("span", "", "Открыл: " + (
+        String(openShift.openedBy) === String(state.session?.id || state.session?.userId || state.session?.sub)
+          ? (state.session?.displayName || "вы")
+          : String(openShift.openedBy)
+      ))
+    );
+    currentPanel.append(info);
+
+    const values = createElement("div", "cash-current-values");
+    const expected = currentReport?.expectedCashKopecks;
+    const valueRows = [
+      ["Факт при открытии", openShift.openingCashKopecks],
+      ["Учётный остаток при открытии", openShift.openingExpectedCashKopecks],
+      ["Расхождение при открытии", openShift.openingVarianceKopecks]
+    ];
+    if (expected !== undefined) valueRows.push(["Ожидается сейчас", expected]);
+    for (const [label, value] of valueRows) {
+      const item = createElement("div", "cash-current-value");
+      item.append(
+        createElement("span", "", label),
+        createElement("strong", "", formatKopecks(value, currency))
+      );
+      values.append(item);
+    }
+    currentPanel.append(values);
+
+    const closeForm = createElement("form", "cash-operation-form");
+    const amount = createInput({
+      name: "closingCash",
+      type: "number",
+      placeholder: "0,00",
+      required: true
+    });
+    amount.min = "0";
+    amount.step = "0.01";
+    const note = createInput({
+      name: "note", placeholder: "Комментарий (необязательно)", maxLength: 500
+    });
+    const status = createElement("p", "inline-status");
+    const submit = createActionButton("Закрыть смену", "cash-close-button");
+    closeForm.append(
+      createField("Пересчитано в кассе, ₽", amount, "Укажите фактическую сумму наличных на момент закрытия."),
+      createField("Комментарий", note),
+      submit,
+      status
+    );
+    closeForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const closingCashKopecks = parseKopecks(amount.value);
+      if (closingCashKopecks === null) {
+        setStatus(status, "Укажите корректную сумму с точностью до копеек.", "error");
+        return;
+      }
+      submit.disabled = true;
+      setStatus(status, "Закрываем смену…");
+      try {
+        await apiRequest("/api/v1/shifts/close", {
+          method: "POST",
+          body: {
+            shiftId: openShift.id,
+            storeId: state.selectedStoreId,
+            closingCashKopecks,
+            note: note.value.trim()
+          }
+        });
+        state.shiftReport = null;
+        await renderCurrentPage();
+      } catch (error) {
+        setStatus(status, error.message || "Не удалось закрыть смену.", "error");
+        submit.disabled = false;
+      }
+    });
+    currentPanel.append(closeForm);
+    if (currentReport) {
+      currentPanel.append(renderCashReport(currentReport, "Текущая сверка"));
+    } else {
+      const reportButton = createElement("button", "cash-report-button", "Обновить сверку");
+      reportButton.type = "button";
+      reportButton.addEventListener("click", async () => {
+        reportButton.disabled = true;
+        try {
+          state.shiftReport = await apiRequest(
+            "/api/v1/shifts/report?storeId=" + encodeURIComponent(state.selectedStoreId) +
+            "&shiftId=" + encodeURIComponent(openShift.id)
+          );
+          renderCashRegister();
+        } catch (error) {
+          setStatus(currentPanel, error.message || "Не удалось загрузить сверку.", "error");
+        } finally {
+          reportButton.disabled = false;
+        }
+      });
+      currentPanel.append(reportButton);
+    }
+  } else {
+    const openForm = createElement("form", "cash-operation-form");
+    const amount = createInput({
+      name: "openingCash", type: "number", placeholder: "0,00", required: true
+    });
+    amount.min = "0";
+    amount.step = "0.01";
+    const note = createInput({
+      name: "note", placeholder: "Комментарий (необязательно)", maxLength: 500
+    });
+    const status = createElement("p", "inline-status");
+    const submit = createActionButton("Открыть смену", "cash-open-button");
+    openForm.append(
+      createField("Пересчитано в кассе, ₽", amount, "Введите фактический остаток наличных перед началом работы."),
+      createField("Комментарий", note),
+      submit,
+      status
+    );
+    openForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const openingCashKopecks = parseKopecks(amount.value);
+      if (openingCashKopecks === null) {
+        setStatus(status, "Укажите корректную сумму с точностью до копеек.", "error");
+        return;
+      }
+      if (typeof crypto?.randomUUID !== "function") {
+        setStatus(status, "Браузер не поддерживает безопасную генерацию ID смены.", "error");
+        return;
+      }
+      submit.disabled = true;
+      setStatus(status, "Открываем смену…");
+      try {
+        await apiRequest("/api/v1/shifts/open", {
+          method: "POST",
+          body: {
+            shiftId: crypto.randomUUID(),
+            storeId: state.selectedStoreId,
+            openingCashKopecks,
+            note: note.value.trim()
+          }
+        });
+        state.shiftReport = null;
+        await renderCurrentPage();
+      } catch (error) {
+        setStatus(status, error.message || "Не удалось открыть смену.", "error");
+        submit.disabled = false;
+      }
+    });
+    currentPanel.append(openForm);
+  }
+  placeholderPage.append(currentPanel);
+
+  const historyHeading = createElement("div", "section-heading cash-history-heading");
+  historyHeading.append(
+    createElement("h2", "", "История смен"),
+    createElement("span", "record-count", String(state.shifts.length))
+  );
+  placeholderPage.append(historyHeading);
+
+  const history = createElement("div", "record-list cash-history-list");
+  for (const shift of state.shifts) {
+    const card = createElement("article", "record-card cash-history-card");
+    const info = createElement("div", "cash-history-info");
+    const statusLabel = shift.status === "open" ? "Открыта" : "Закрыта";
+    info.append(
+      createElement("strong", "", statusLabel + " · " + formatShiftDate(shift.openedAt)),
+      createElement("span", "record-meta", [
+        "Открыл: " + String(shift.openedBy),
+        shift.closedAt ? "Закрыл: " + String(shift.closedBy) + " · " + formatShiftDate(shift.closedAt) : ""
+      ].filter(Boolean).join(" · ")),
+      createElement("span", "record-meta", "Открытие: " + formatKopecks(shift.openingCashKopecks, currency) +
+        " · Отклонение: " + formatKopecks(shift.openingVarianceKopecks, currency)),
+      shift.status === "closed"
+        ? createElement("span", "record-meta", "Закрытие: " + formatKopecks(shift.closingCashKopecks, currency) +
+          " · Расхождение: " + formatKopecks(shift.varianceKopecks, currency))
+        : createElement("span", "record-meta", "Смена ещё активна")
+    );
+    const actions = createElement("div", "cash-history-actions");
+    const reportButton = createElement("button", "cash-report-button", "Отчёт");
+    reportButton.type = "button";
+    reportButton.addEventListener("click", async () => {
+      reportButton.disabled = true;
+      try {
+        state.shiftReport = await apiRequest(
+          "/api/v1/shifts/report?storeId=" + encodeURIComponent(state.selectedStoreId) +
+          "&shiftId=" + encodeURIComponent(shift.id)
+        );
+        renderCashRegister();
+      } catch (error) {
+        setStatus(card, error.message || "Не удалось загрузить отчёт.", "error");
+      } finally {
+        reportButton.disabled = false;
+      }
+    });
+    actions.append(reportButton);
+    card.append(info, actions);
+    history.append(card);
+  }
+  if (!state.shifts.length) {
+    history.append(createElement("p", "empty-copy", "История смен пока пуста. Откройте первую смену выше."));
+  }
+  placeholderPage.append(history);
+
+  if (state.shiftReport && (!openShift || state.shiftReport.id !== openShift.id)) {
+    placeholderPage.append(renderCashReport(state.shiftReport));
+  }
+}
+
 function renderStock() {
   placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
@@ -1432,6 +1786,32 @@ async function renderCurrentPage() {
       renderFinance();
     } catch (error) {
       renderPlaceholder("finance");
+      placeholderPage.append(createElement("p", "inline-status error", error.message));
+    }
+    return;
+  }
+  if (state.activePage === "cash") {
+    try {
+      const storeId = state.selectedStoreId ||
+        (state.session?.role === "seller" ? state.session.storeId : state.workspace?.stores?.[0]?.id) || "";
+      state.selectedStoreId = storeId;
+      state.shifts = storeId
+        ? (await apiRequest("/api/v1/shifts?storeId=" + encodeURIComponent(storeId) + "&limit=30")).shifts || []
+        : [];
+      const activeShift = state.shifts.find((shift) => shift.status === "open");
+      if (activeShift) {
+        if (state.shiftReport?.id !== activeShift.id) {
+          state.shiftReport = await apiRequest(
+            "/api/v1/shifts/report?storeId=" + encodeURIComponent(storeId) +
+            "&shiftId=" + encodeURIComponent(activeShift.id)
+          );
+        }
+      } else if (state.shiftReport?.status === "open") {
+        state.shiftReport = null;
+      }
+      renderCashRegister();
+    } catch (error) {
+      renderPlaceholder("cash");
       placeholderPage.append(createElement("p", "inline-status error", error.message));
     }
     return;
