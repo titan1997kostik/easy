@@ -6,7 +6,7 @@ const PHOTO_KEY = "stock-products/org-a/product-a/123e4567-e89b-42d3-a456-426614
 
 function makeDb() {
   const state = {
-    organizations: new Map([["org-a", { org_id: "org-a", is_active: true }]),
+    organizations: new Map([["org-a", { org_id: "org-a", is_active: true }]]),
     stores: new Map([["org-a|store-a", {
       org_id: "org-a", store_id: "store-a", is_active: true
     }]]),
