@@ -197,7 +197,7 @@ export class YdbRtdbStore {
         if (entries.length === 0) return this.remove(root);
       }
 
-      await this.#sql.begin(async (tx) => {
+      await this.#sql.begin({ idempotent: true }, async (tx) => {
         const [existingRows] = await tx`SELECT scope_key, revision
           FROM easy_entities WHERE root = ${root};`;
         const existing = new Map((existingRows ?? []).map((row) => [
@@ -263,7 +263,7 @@ export class YdbRtdbStore {
         grouped.get(scopeKey).push({ path: parts, value: entries[index][1] });
       }
 
-      await this.#sql.begin(async (tx) => {
+      await this.#sql.begin({ idempotent: true }, async (tx) => {
         for (const [scopeKey, operations] of grouped) {
           const row = await selectScope(tx, root, scopeKey);
           let next = row ? parsePayload(row.payload) : {};
@@ -302,7 +302,7 @@ export class YdbRtdbStore {
   async remove(inputPath) {
     const { root, segments } = splitFirebasePath(inputPath);
     if (segments.length === 0) {
-      await this.#sql.begin(async (tx) => {
+      await this.#sql.begin({ idempotent: true }, async (tx) => {
         const [existingRows] = await tx`SELECT scope_key, revision
           FROM easy_entities WHERE root = ${root};`;
         await tx`DELETE FROM easy_entities WHERE root = ${root};`;
@@ -327,7 +327,7 @@ export class YdbRtdbStore {
     }
 
     if (segments.length === 1) {
-      await this.#sql.begin(async (tx) => {
+      await this.#sql.begin({ idempotent: true }, async (tx) => {
         const row = await selectScope(tx, root, segments[0]);
         const revision = row ? Number(row.revision) + 1 : 1;
         await tx`DELETE FROM easy_entities
@@ -374,7 +374,7 @@ export class YdbRtdbStore {
   }
 
   async #mutateScope(root, scopeKey, mutate, path, type) {
-    await this.#sql.begin(async (tx) => {
+    await this.#sql.begin({ idempotent: true }, async (tx) => {
       const row = await selectScope(tx, root, scopeKey);
       const current = row ? parsePayload(row.payload) : {};
       const next = mutate(current);
