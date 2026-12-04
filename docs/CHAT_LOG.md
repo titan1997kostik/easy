@@ -156,3 +156,6 @@ Backend подмодуль пока остаётся PostgreSQL prototype (pg po
 
 
 Актуализация миграционной и backend документации: заменена первоначальная PostgreSQL/JSONB модель на YDB Serverless с партиционированием по root/entity key; R2 Worker сохраняется для фото, Firebase-password flow заменяется signed token от YDB backend. Backend CI run 47299874347 passed; Terraform CI 47299507168 passed после удаления Yandex photo bucket. No live plan/apply.
+
+
+Проверка документации: исправлена неточная формулировка про R2, добавлен внутренний порог Worker до 70 000 запросов/день и предупреждение про Workers Paid ($5/month minimum). Текущий тариф Cloudflare и фактический deploy Worker не подтверждены, проверить перед запуском.
