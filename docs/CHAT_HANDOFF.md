@@ -132,7 +132,7 @@ Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, o
 - `backend/` — provisional PostgreSQL prototype and reusable generic helpers; it must be converted to YDB SDK/YQL before production.
 - `.github/workflows/terraform-validate.yml` and `.github/workflows/backend-checks.yml` — CI checks.
 
-Latest Terraform CI run **47299063418** passed formatting, provider initialization and validation on the new serverless configuration. Backend CI run **47298904395** passed syntax and unit tests. CI validation is not a live Terraform plan. The scripts are plan-only and no Yandex resources have been created.
+Terraform CI runs **47300957732** and **47300950263** passed formatting, provider initialization and validation for the YDB + private Object Storage configuration. Backend CI run **47300884311** passed syntax and unit tests. CI validation is not a live Terraform plan. The scripts are plan-only and no Yandex resources have been created.
 
 The 11,882.88 RUB/month PostgreSQL proposal is rejected. Keep the 500 RUB/month budget as a hard project target. Free-tier quotas are shared by the billing account and are not a hard spend cap; verify remaining quota and measure actual traffic before public launch. The old Serverless Containers VPC/zone-b subnet blocker belongs to the rejected PostgreSQL/container design and is no longer a blocker for the chosen Cloud Functions + Serverless YDB architecture.
 
