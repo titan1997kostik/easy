@@ -335,6 +335,7 @@ export function createCleanSalesService(sql) {
   }
 
 
+
   async function createReturn(principal, input) {
     requireMember(principal);
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -346,15 +347,35 @@ export function createCleanSalesService(sql) {
       throw new CleanSalesError("UUID returnId and saleId are required.");
     }
     const reason = String(input.reason || "Возврат товара").trim().slice(0, 200);
+    let requestedItems = null;
+    if (input.items !== undefined) {
+      if (!Array.isArray(input.items) || input.items.length < 1 ||
+          input.items.length > MAX_LINE_ITEMS) {
+        throw new CleanSalesError("A partial return must contain between 1 and 50 product lines.");
+      }
+      const seen = new Set();
+      requestedItems = input.items.map((item) => {
+        const productId = normalizeId(item?.productId, "Product");
+        const quantity = Number(item?.quantity);
+        if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
+          throw new CleanSalesError("Return quantity must be a positive whole number.");
+        }
+        if (seen.has(productId)) {
+          throw new CleanSalesError("A product can appear only once in a return. Combine its quantity into one line.");
+        }
+        seen.add(productId);
+        return { productId, quantity };
+      }).sort((a, b) => a.productId.localeCompare(b.productId));
+    }
     const requestHash = createHash("sha256")
-      .update(JSON.stringify({ saleId, reason }))
+      .update(JSON.stringify({ saleId, reason, items: requestedItems }))
       .digest("hex");
     const orgId = normalizeId(principal.org, "Organization");
     const { storeId } = await getStore(sql, principal, input.storeId);
-    const [previous] = await sql`SELECT sale_id, status, total_kopecks,
+    const [previous] = await sql\`SELECT sale_id, status, total_kopecks,
       request_hash, payment_breakdown_json
       FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
-        AND return_id = ${returnId};`;
+        AND return_id = ${returnId};\`;
     if (previous?.[0]) {
       if (String(previous[0].request_hash) !== requestHash ||
           String(previous[0].sale_id) !== saleId) {
@@ -371,10 +392,10 @@ export function createCleanSalesService(sql) {
     try {
       let result;
       await sql.begin({ idempotent: true }, async (tx) => {
-        const [existingReturn] = await tx`SELECT sale_id, status, total_kopecks,
+        const [existingReturn] = await tx\`SELECT sale_id, status, total_kopecks,
           request_hash, payment_breakdown_json
           FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND return_id = ${returnId};`;
+            AND return_id = ${returnId};\`;
         if (existingReturn?.[0]) {
           if (String(existingReturn[0].request_hash) !== requestHash ||
               String(existingReturn[0].sale_id) !== saleId) {
@@ -389,149 +410,285 @@ export function createCleanSalesService(sql) {
           return;
         }
 
-        const [sales] = await tx`SELECT sale_id, status, subtotal_kopecks,
+        const [sales] = await tx\`SELECT sale_id, status, subtotal_kopecks,
           total_kopecks, currency
           FROM app_sales WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId};`;
+            AND sale_id = ${saleId};\`;
         const sale = sales?.[0];
         if (!sale) throw new CleanSalesError("Sale was not found in this store.", 404, "sale_not_found");
-        if (String(sale.status) !== "paid") {
-          throw new CleanSalesError("Only a paid sale can be returned.", 409, "sale_not_returnable");
+        if (!["paid", "partially_returned"].includes(String(sale.status))) {
+          throw new CleanSalesError("This sale has no remaining items to return.", 409, "sale_not_returnable");
         }
 
-        const [activeReturns] = await tx`SELECT return_id FROM app_returns
-          WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId} AND status = "returned";`;
-        if (activeReturns?.length) {
-          throw new CleanSalesError("This sale already has an active return. Cancel it before creating another return.", 409, "return_already_active");
+        const [activeReturns] = await tx\`SELECT return_id, total_kopecks,
+          payment_breakdown_json
+          FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND sale_id = ${saleId} AND status = "returned";\`;
+        const activeReturnItems = [];
+        const priorRefundByMethod = new Map();
+        let priorReturnedTotal = 0;
+        for (const activeReturn of activeReturns || []) {
+          priorReturnedTotal += Number(activeReturn.total_kopecks || 0);
+          let previousPayments;
+          try {
+            previousPayments = JSON.parse(String(activeReturn.payment_breakdown_json || "[]"));
+          } catch {
+            throw new CleanSalesError("Existing return payment details are invalid.", 409, "return_payment_details_invalid");
+          }
+          if (!Array.isArray(previousPayments)) {
+            throw new CleanSalesError("Existing return payment details are invalid.", 409, "return_payment_details_invalid");
+          }
+          for (const payment of previousPayments) {
+            const method = String(payment?.paymentMethod || "");
+            const amount = Number(payment?.amountKopecks);
+            if (!method || !Number.isSafeInteger(amount) || amount < 0) {
+              throw new CleanSalesError("Existing return payment details are invalid.", 409, "return_payment_details_invalid");
+            }
+            priorRefundByMethod.set(method, (priorRefundByMethod.get(method) || 0) + amount);
+          }
+          const [items] = await tx\`SELECT product_id, quantity
+            FROM app_return_items WHERE org_id = ${orgId} AND store_id = ${storeId}
+              AND return_id = ${String(activeReturn.return_id)};\`;
+          activeReturnItems.push(...(items || []));
         }
 
-        const [saleItems] = await tx`SELECT line_id, product_id,
+        const [saleItems] = await tx\`SELECT line_id, product_id,
           product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks
           FROM app_sale_items WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId} ORDER BY product_id;`;
-        const [salePayments] = await tx`SELECT payment_method, amount_kopecks
+            AND sale_id = ${saleId} ORDER BY product_id;\`;
+        const [salePayments] = await tx\`SELECT payment_method, amount_kopecks
           FROM app_sale_payments WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId};`;
+            AND sale_id = ${saleId};\`;
         const lines = saleItems || [];
-        const payments = (salePayments || []).map((row) => ({
+        const originalPayments = (salePayments || []).map((row) => ({
           paymentMethod: String(row.payment_method),
           amountKopecks: Number(row.amount_kopecks)
         }));
-        if (!lines.length || !payments.length) {
+        if (!lines.length || !originalPayments.length) {
           throw new CleanSalesError("Sale items or payment details are missing; the return cannot be reconciled.", 409, "sale_details_missing");
         }
 
         const subtotalKopecks = lines.reduce((sum, line) => sum + Number(line.line_total_kopecks), 0);
         const totalKopecks = Number(sale.total_kopecks);
-        const paymentTotal = payments.reduce((sum, row) => sum + row.amountKopecks, 0);
+        const originalPaymentTotal = originalPayments.reduce((sum, row) => sum + row.amountKopecks, 0);
         if (!Number.isSafeInteger(totalKopecks) || totalKopecks <= 0 ||
-            !Number.isSafeInteger(paymentTotal) || paymentTotal !== totalKopecks ||
+            !Number.isSafeInteger(originalPaymentTotal) || originalPaymentTotal !== totalKopecks ||
             subtotalKopecks !== Number(sale.subtotal_kopecks)) {
           throw new CleanSalesError("Sale totals do not reconcile; the return was not applied.", 409, "sale_totals_mismatch");
         }
 
+        const soldByProduct = new Map();
+        const returnedBeforeByProduct = new Map();
+        for (const line of lines) {
+          const productId = normalizeId(line.product_id, "Product");
+          const quantity = Number(line.quantity);
+          if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+            throw new CleanSalesError("Sale contains an invalid item quantity.", 409, "sale_items_invalid");
+          }
+          soldByProduct.set(productId, quantity);
+          returnedBeforeByProduct.set(productId, 0);
+        }
+        for (const item of activeReturnItems) {
+          const productId = String(item.product_id);
+          const quantity = Number(item.quantity);
+          if (!soldByProduct.has(productId) || !Number.isSafeInteger(quantity) || quantity <= 0) {
+            throw new CleanSalesError("Existing return item details are invalid.", 409, "return_items_invalid");
+          }
+          returnedBeforeByProduct.set(productId, returnedBeforeByProduct.get(productId) + quantity);
+        }
+        for (const [productId, soldQuantity] of soldByProduct) {
+          if (returnedBeforeByProduct.get(productId) > soldQuantity) {
+            throw new CleanSalesError("Previously returned quantities exceed the original sale.", 409, "return_quantity_mismatch");
+          }
+        }
+
+        const requestedByProduct = new Map((requestedItems || []).map((item) => [item.productId, item.quantity]));
+        if (requestedItems) {
+          for (const productId of requestedByProduct.keys()) {
+            if (!soldByProduct.has(productId)) {
+              throw new CleanSalesError("A returned product is not part of this sale.", 404, "return_product_not_found");
+            }
+          }
+        }
+
         const receiptDiscount = Number(sale.subtotal_kopecks) - totalKopecks;
         let discountRemaining = receiptDiscount;
-        const returnLines = lines.map((line, index) => {
+        let cumulativeReturnedTotal = priorReturnedTotal;
+        const returnLines = [];
+        const stockAfter = [];
+        let returnedAll = true;
+
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index];
+          const productId = String(line.product_id);
+          const soldQuantity = soldByProduct.get(productId);
+          const returnedBefore = returnedBeforeByProduct.get(productId);
+          const remaining = soldQuantity - returnedBefore;
+          const quantity = requestedItems
+            ? (requestedByProduct.get(productId) || 0)
+            : remaining;
+          if (quantity > remaining) {
+            throw new CleanSalesError(
+              "Return quantity for \"" + String(line.product_name_snapshot) +
+                "\" exceeds the remaining sale quantity (" + remaining + ").",
+              409,
+              "return_quantity_exceeded"
+            );
+          }
+
           const grossLineTotal = Number(line.line_total_kopecks);
           const discountShare = index === lines.length - 1
             ? discountRemaining
             : Number((BigInt(receiptDiscount) * BigInt(grossLineTotal)) /
               BigInt(subtotalKopecks));
           discountRemaining -= discountShare;
-          return {
-            ...line,
-            returnLineTotalKopecks: grossLineTotal - discountShare
-          };
-        });
-        const returnLineTotal = returnLines.reduce((sum, line) => sum + line.returnLineTotalKopecks, 0);
-        if (returnLineTotal !== totalKopecks) {
-          throw new CleanSalesError("Return items do not reconcile with the sale total.", 409, "sale_totals_mismatch");
+          const netLineTotal = grossLineTotal - discountShare;
+          const unitBase = Math.floor(netLineTotal / soldQuantity);
+          const unitRemainder = netLineTotal % soldQuantity;
+          const premiumUnitsBefore = Math.min(returnedBefore, unitRemainder);
+          const premiumUnitsAfter = Math.min(returnedBefore + quantity, unitRemainder);
+          const lineReturnTotal = unitBase * quantity + (premiumUnitsAfter - premiumUnitsBefore);
+          if (!Number.isSafeInteger(lineReturnTotal) || lineReturnTotal < 0) {
+            throw new CleanSalesError("Return line amount is invalid.", 409, "return_amount_invalid");
+          }
+
+          if (quantity > 0) {
+            returnLines.push({
+              productId,
+              productName: String(line.product_name_snapshot),
+              quantity,
+              unitPriceKopecks: Number(line.unit_price_kopecks),
+              lineTotalKopecks: lineReturnTotal
+            });
+            const [balances] = await tx\`SELECT quantity FROM app_stock_balances
+              WHERE org_id = ${orgId} AND store_id = ${storeId}
+                AND product_id = ${productId};\`;
+            const before = Number(balances?.[0]?.quantity || 0);
+            const after = before + quantity;
+            if (!Number.isSafeInteger(after) || after > MAX_QUANTITY) {
+              throw new CleanSalesError("Returned stock exceeds the allowed quantity.", 409, "stock_limit");
+            }
+            stockAfter.push({ productId, quantity, before, after, movementId: randomUUID() });
+          }
+
+          cumulativeReturnedTotal += lineReturnTotal;
+          if (returnedBefore + quantity < soldQuantity) returnedAll = false;
         }
 
-        const stockAfter = [];
-        for (const line of returnLines) {
-          const productId = normalizeId(line.product_id, "Product");
-          const quantity = Number(line.quantity);
-          if (!Number.isSafeInteger(quantity) || quantity <= 0) {
-            throw new CleanSalesError("Sale contains an invalid item quantity.", 409, "sale_items_invalid");
-          }
-          const [balances] = await tx`SELECT quantity FROM app_stock_balances
-            WHERE org_id = ${orgId} AND store_id = ${storeId}
-              AND product_id = ${productId};`;
-          const before = Number(balances?.[0]?.quantity || 0);
-          const after = before + quantity;
-          if (!Number.isSafeInteger(after) || after > MAX_QUANTITY) {
-            throw new CleanSalesError("Returned stock exceeds the allowed quantity.", 409, "stock_limit");
-          }
-          stockAfter.push({ line, productId, quantity, before, after, movementId: randomUUID() });
+        if (!returnLines.length) {
+          throw new CleanSalesError("Select at least one quantity to return.", 400, "empty_return");
+        }
+        if (!Number.isSafeInteger(cumulativeReturnedTotal) || cumulativeReturnedTotal > totalKopecks) {
+          throw new CleanSalesError("Cumulative return exceeds the original receipt total.", 409, "return_amount_exceeded");
         }
 
-        const paymentBreakdownJson = JSON.stringify(payments);
-        await tx`INSERT INTO app_returns
+        const groupedOriginalPayments = new Map();
+        for (const payment of originalPayments) {
+          if (!payment.paymentMethod || !Number.isSafeInteger(payment.amountKopecks) || payment.amountKopecks <= 0) {
+            throw new CleanSalesError("Original sale payment details are invalid.", 409, "sale_payment_details_invalid");
+          }
+          groupedOriginalPayments.set(
+            payment.paymentMethod,
+            (groupedOriginalPayments.get(payment.paymentMethod) || 0) + payment.amountKopecks
+          );
+        }
+        const methodEntries = [...groupedOriginalPayments.entries()].sort(([a], [b]) => a.localeCompare(b));
+        let paymentTargetRemaining = cumulativeReturnedTotal;
+        const currentPaymentBreakdown = [];
+        const priorPaymentTotal = [...priorRefundByMethod.values()].reduce((sum, amount) => sum + amount, 0);
+        if (priorPaymentTotal !== priorReturnedTotal) {
+          throw new CleanSalesError("Previously returned payment totals do not reconcile.", 409, "return_payment_totals_mismatch");
+        }
+        for (let index = 0; index < methodEntries.length; index += 1) {
+          const [method, originalAmount] = methodEntries[index];
+          const targetCumulative = index === methodEntries.length - 1
+            ? paymentTargetRemaining
+            : Number((BigInt(originalAmount) * BigInt(cumulativeReturnedTotal)) /
+              BigInt(totalKopecks));
+          paymentTargetRemaining -= targetCumulative;
+          const previousAmount = priorRefundByMethod.get(method) || 0;
+          const amount = targetCumulative - previousAmount;
+          if (!Number.isSafeInteger(amount) || amount < 0) {
+            throw new CleanSalesError("Return payment allocation is invalid.", 409, "return_payment_allocation_invalid");
+          }
+          if (amount > 0) currentPaymentBreakdown.push({ paymentMethod: method, amountKopecks: amount });
+        }
+        const currentPaymentTotal = currentPaymentBreakdown.reduce((sum, payment) => sum + payment.amountKopecks, 0);
+        const currentReturnTotal = returnLines.reduce((sum, line) => sum + line.lineTotalKopecks, 0);
+        if (currentPaymentTotal !== currentReturnTotal) {
+          throw new CleanSalesError("Return payment allocation does not match returned item totals.", 409, "return_payment_totals_mismatch");
+        }
+
+        const returnStatus = returnedAll ? "returned" : "partially_returned";
+        const paymentBreakdownJson = JSON.stringify(currentPaymentBreakdown);
+        await tx\`INSERT INTO app_returns
           (org_id, store_id, return_id, sale_id, status, total_kopecks,
            currency, reason, actor_user_id, request_hash, payment_breakdown_json,
            created_at, updated_at)
           VALUES (${orgId}, ${storeId}, ${returnId}, ${saleId}, "returned",
-            ${totalKopecks}, ${String(sale.currency)}, ${reason}, ${principal.sub},
+            ${currentReturnTotal}, ${String(sale.currency)}, ${reason}, ${principal.sub},
             ${requestHash}, ${paymentBreakdownJson},
-            CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
+            CurrentUtcTimestamp(), CurrentUtcTimestamp());\`;
 
         for (const line of returnLines) {
-          await tx`INSERT INTO app_return_items
+          await tx\`INSERT INTO app_return_items
             (org_id, store_id, return_id, line_id, product_id,
              product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks)
             VALUES (${orgId}, ${storeId}, ${returnId}, ${randomUUID()},
-              ${String(line.product_id)}, ${String(line.product_name_snapshot)},
-              ${Number(line.quantity)}, ${Number(line.unit_price_kopecks)},
-              ${Number(line.returnLineTotalKopecks)});`;
+              ${line.productId}, ${line.productName}, ${line.quantity},
+              ${line.unitPriceKopecks}, ${line.lineTotalKopecks});\`;
         }
 
         for (const row of stockAfter) {
-          await tx`UPSERT INTO app_stock_balances
+          await tx\`UPSERT INTO app_stock_balances
             (org_id, store_id, product_id, quantity, updated_at)
             VALUES (${orgId}, ${storeId}, ${row.productId}, ${row.after},
-              CurrentUtcTimestamp());`;
-          await tx`INSERT INTO app_stock_movements
+              CurrentUtcTimestamp());\`;
+          await tx\`INSERT INTO app_stock_movements
             (org_id, store_id, movement_id, product_id, related_store_id,
              movement_type, quantity_delta, quantity_after, reason,
              actor_user_id, created_at)
             VALUES (${orgId}, ${storeId}, ${row.movementId}, ${row.productId},
               "", "return", ${row.quantity}, ${row.after},
-              ${`Возврат продажи ${saleId}`}, ${principal.sub},
-              CurrentUtcTimestamp());`;
+              ${"Возврат продажи " + saleId}, ${principal.sub},
+              CurrentUtcTimestamp());\`;
         }
 
         const cashMethods = new Set(["cash", "cash_check", "cash_no_check"]);
-        for (const payment of payments.filter((row) => cashMethods.has(row.paymentMethod))) {
-          await tx`INSERT INTO app_cash_entries
+        for (const payment of currentPaymentBreakdown.filter((row) => cashMethods.has(row.paymentMethod))) {
+          await tx\`INSERT INTO app_cash_entries
             (org_id, store_id, entry_id, entry_type, amount_kopecks,
              currency, note, actor_user_id, created_at)
             VALUES (${orgId}, ${storeId}, ${randomUUID()}, "sale_return",
               ${-payment.amountKopecks}, ${String(sale.currency)},
-              ${`Возврат продажи ${saleId} · ${payment.paymentMethod}`},
-              ${principal.sub}, CurrentUtcTimestamp());`;
+              ${"Возврат продажи " + saleId + " · " + payment.paymentMethod},
+              ${principal.sub}, CurrentUtcTimestamp());\`;
         }
 
-        await tx`UPDATE app_sales SET status = "returned",
+        await tx\`UPDATE app_sales SET status = ${returnStatus},
           updated_at = CurrentUtcTimestamp()
-          WHERE org_id = ${orgId} AND store_id = ${storeId} AND sale_id = ${saleId};`;
-        await tx`UPSERT INTO app_audit_events
+          WHERE org_id = ${orgId} AND store_id = ${storeId} AND sale_id = ${saleId};\`;
+        await tx\`UPSERT INTO app_audit_events
           (org_id, event_id, actor_user_id, entity_type, entity_id,
            action, details_json, created_at)
           VALUES (${orgId}, ${randomUUID()}, ${principal.sub}, "sale_return",
             ${returnId}, "created",
-            ${JSON.stringify({ saleId, storeId, totalKopecks, itemCount: lines.length })},
-            CurrentUtcTimestamp());`;
-        result = { returnId, saleId, totalKopecks, status: "returned", replayed: false };
+            ${JSON.stringify({ saleId, storeId, totalKopecks: currentReturnTotal, itemCount: returnLines.length })},
+            CurrentUtcTimestamp());\`;
+        result = {
+          returnId, saleId,
+          totalKopecks: currentReturnTotal,
+          status: returnStatus,
+          items: returnLines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+          replayed: false
+        };
       });
       return result;
     } catch (error) {
       if (error instanceof CleanSalesError) throw error;
-      const [replayed] = await sql`SELECT sale_id, status, total_kopecks,
+      const [replayed] = await sql\`SELECT sale_id, status, total_kopecks,
         request_hash FROM app_returns WHERE org_id = ${orgId}
-          AND store_id = ${storeId} AND return_id = ${returnId};`;
+          AND store_id = ${storeId} AND return_id = ${returnId};\`;
       if (replayed?.[0] &&
           String(replayed[0].sale_id) === saleId &&
           String(replayed[0].request_hash) === requestHash) {
