@@ -1,18 +1,23 @@
 # Easy 2.0 — Yandex Cloud backend
 
-The production target is **Yandex Cloud only**: YDB Serverless for application data and Yandex Object Storage for all files. PostgreSQL is no longer the target architecture.
+Target provider is **Yandex Cloud only**: YDB Serverless for application data and Yandex Object Storage for all files. PostgreSQL is historical prototype material, not the deployment target.
 
-## Current implementation
+## Implemented foundation
 
-- Node.js 22 Cloud Functions entry point: `index.handler`.
-- YDB SDK packages: `@ydbjs/core`, `@ydbjs/query`, `@ydbjs/auth`.
-- YDB access-token authentication. Cloud Functions supplies the token in `context.token.access_token`; local development uses `YDB_ACCESS_TOKEN_CREDENTIALS`.
-- First YDB schema: scoped Firebase-compatible entities, durable per-scope change events, auth users/sessions, idempotency receipts and schema migration bookkeeping.
-- Initial `YdbRtdbStore`: get/set/update/remove/push and cursor event retrieval. It stores one entity payload per original Firebase root + first-level child key to avoid rewriting one huge root document.
-- Private Object Storage transfer helper: backend IAM-token Bearer auth, org/store-prefixed keys, traversal rejection, MIME allowlist and 10 MiB transfer limit.
-- HTTP handler currently exposes only liveness/readiness. Business routes deliberately return 404 until login, role/org/store authorization and domain invariants are implemented.
+- Node.js 22.15+ Cloud Functions handler: `index.handler`.
+- YDB client through `@ydbjs/core`, `@ydbjs/query` and service-account IAM token authentication.
+- Initial YDB schema for Firebase-root/entity payloads, per-entity and per-root change cursors, users, sessions, idempotency and migration records.
+- Initial YDB storage adapter with get/set/update/remove/push/cursor operations. Root-level multipath updates use one YDB transaction; writes preserve root/entity IDs and unknown JSON fields.
+- Login and session service: username normalization, scrypt password verification, short-lived HMAC access tokens, rotating opaque refresh tokens, logout/revocation checks and deletion-ledger checks.
+- User profile sanitization: plaintext password fields are never returned in auth responses.
+- Explicit initial super-admin provisioning utility. It does not import or reuse leaked hard-coded credentials.
+- Guarded HTTP auth routes: `/v1/auth/login`, `/v1/auth/refresh`, `/v1/auth/logout`, `/v1/auth/me`.
+- Yandex Object Storage helper: S3-compatible IAM-token access, org/store key prefix, key traversal checks, MIME allowlist, 10 MiB ceiling.
+- Liveness/readiness endpoints and bounded request-body parsing.
 
-## Local setup
+**This is not a production-complete backend yet.** Auth routes stay disabled unless `EASY_PUBLIC_AUTH_ENABLED=true` and a high-entropy `EASY_ACCESS_TOKEN_SECRET` are configured. Do not enable them publicly until Gateway/WAF or other ingress abuse controls and rate/cost metering are in place. All non-auth data routes currently return 404.
+
+## Local checks
 
 Requirements: Node.js 22.15+ and npm.
 
@@ -22,7 +27,9 @@ npm run check
 npm test
 ```
 
-Set environment variables for the current PowerShell session (do not save real tokens in Git):
+## Connect to YDB from PowerShell
+
+For local development, use a short-lived IAM token. Do not store it in Git, frontend code or logs.
 
 ```powershell
 $env:YDB_CONNECTION_STRING = "grpcs://ydb.serverless.yandexcloud.net:2135/ru-central1/<cloud-id>/<database-id>"
@@ -32,46 +39,93 @@ npm run db:schema
 npm start
 ```
 
-For Cloud Functions, set `YDB_CONNECTION_STRING`, assign the runtime service account and use the Function context token. Do not put IAM tokens or service-account keys into function source, frontend files, GitHub, or logs.
+Inside Cloud Functions, select the runtime service account. The handler reads `context.token.access_token`; the IAM token is never sent to the browser.
 
-## Health endpoints
+## One-time initial administrator
 
-- `GET /health/live` — process liveness.
-- `GET /health/ready` — performs `SELECT 1` using YDB.
+The live legacy app contains hard-coded super-admin credentials. Do not copy them into YDB or reuse any credentials exposed in the public repository. Provision a new administrator credential privately:
 
-Function entry point: `index.handler`.
+```powershell
+$env:YDB_CONNECTION_STRING = "grpcs://ydb.serverless.yandexcloud.net:2135/ru-central1/<cloud-id>/<database-id>"
+$env:YDB_ACCESS_TOKEN_CREDENTIALS = "<short-lived IAM token>"
+$env:EASY_BOOTSTRAP_ADMIN_USERNAME = "<new admin login>"
+$env:EASY_BOOTSTRAP_ADMIN_PASSWORD = "<new password, 12+ characters>"
+$env:EASY_BOOTSTRAP_CONFIRM = "CREATE_INITIAL_EASY_SUPER_ADMIN"
+npm run db:bootstrap-admin -- --apply
+Remove-Item Env:EASY_BOOTSTRAP_ADMIN_PASSWORD
+Remove-Item Env:EASY_BOOTSTRAP_CONFIRM
+```
 
-## YDB data layout
+Use a new secret unique to the YDB deployment. Do not pass passwords in command-line arguments or commit them to files. The utility refuses to run unless the explicit confirmation variable and `--apply` are supplied, and it refuses if a super-admin already exists.
 
-`easy_entities` stores JSON payloads by Firebase root and first-level child key, keeping original keys and unknown fields. A nested update reads and rewrites only that entity scope. Each entity is capped at 512 KiB; larger records must be split at the entity level.
+## One-time Firebase import
 
-`easy_change_events` stores durable change markers and per-scope revisions. Events are invalidation/cursor markers; clients fetch changed entity snapshots. Retention and RU budgets must be set after load tests.
+A fresh live Firebase export is mandatory. The committed repository export is old and contains sensitive information; it is not a production migration source.
 
-Auth/session and idempotency tables are prepared but not yet wired to public routes. The RTDB store is a persistence layer, not yet the complete Firebase SDK compatibility implementation: listener transport, cross-scope atomic multi-location updates and server-side financial/stock commands remain outstanding.
+First run a local dry-run:
+
+```powershell
+npm run db:import -- --input "C:\secure\path\firebase-live-export.json"
+```
+
+Review the source SHA-256, root/entity counts, duplicate usernames and accounts without migratable password values. The importer removes plaintext password fields from `users_data` payloads and hashes eligible legacy passwords into `easy_auth_users`. Hard-coded/super-admin entries are not imported as privileged accounts; provision a new one separately.
+
+Only after taking and verifying a backup of the export and confirming the YDB target is empty, execute the import:
+
+```powershell
+$env:EASY_IMPORT_CONFIRM = "I_HAVE_VERIFIED_THIS_LIVE_EXPORT"
+npm run db:import -- --input "C:\secure\path\firebase-live-export.json" --apply
+Remove-Item Env:EASY_IMPORT_CONFIRM
+```
+
+The importer fingerprints the export by SHA-256, supports resuming the same in-progress import and refuses a new import into a non-empty target. No import has been run yet.
+
+## Auth endpoints
+
+- `POST /v1/auth/login` — username/password; returns access token, refresh token and sanitized user.
+- `POST /v1/auth/refresh` — rotates the refresh token and returns a new access token.
+- `POST /v1/auth/logout` — revokes the session.
+- `GET /v1/auth/me` — checks the token and current session/account state.
+- `GET /health/live`, `GET /health/ready`.
+
+CORS allowlist is controlled by `EASY_ALLOWED_ORIGINS`. Default is the known GitHub Pages origin and local development origins. Set exact HTTPS origins in Function environment variables at deployment.
+
+## Data model limits and outstanding compatibility
+
+`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a Firebase-compatible HTTP API.
+
+The current Firebase app also relies on:
+- realtime `value`, `child_added`, `child_changed` listeners and reconnect semantics;
+- `orderByChild`, `startAt`, `limitToLast` query behavior;
+- atomic cross-root financial / inventory transactions;
+- durable offline outbox replay and stable idempotency;
+- MQTT refresh/presence behavior.
+
+Those paths must be replaced by server-authorized batched/cursor sync and explicit transactional commands, not a generic unrestricted root CRUD endpoint.
 
 ## Object Storage
 
-Use the private Yandex bucket from Terraform. Backend calls the S3-compatible endpoint using the Function service-account IAM token in `Authorization: Bearer`; the browser never receives this token.
-
-Object keys use:
+The private Yandex bucket is the only target file store. Object keys use:
 
 ```text
 orgs/<orgId>/stores/<storeId>/<relative-file-path>
 ```
 
-The helper currently permits JPEG, PNG, WebP and PDF, up to 10 MiB. The caller must get `orgId` and `storeId` from the authenticated server-side principal; never accept scope IDs directly from an untrusted client.
+Use IAM-token Bearer auth from the Cloud Function service account. Never expose the token to the browser. The helper supports JPEG, PNG, WebP and PDF up to 10 MiB; the calling API must derive organization/store IDs from the authenticated server-side principal, not user-supplied request fields.
 
-## Not ready for production
+Legacy R2 objects must be inventoried/exported, copied to Yandex Object Storage, verified by object counts and SHA-256, and only then cut over. The frontend still uses its legacy Firebase/R2 implementation; that migration is not complete.
 
-Do not point the application to this backend or disable Firebase yet. These gates still need to pass:
+## Production blockers
 
-1. Login, access-token signing, refresh-token rotation, account disable/deletion handling and secure user provisioning.
-2. Server-side role/org/store access policy for every root and file operation.
-3. Full RTDB reference/snapshot compatibility, multi-location transactions, query behavior and reconnectable listeners.
-4. Transactional server-side sale, return, expense, cash, stock, payroll and shift operations with idempotent offline replay.
-5. Cloud Function + API Gateway integration, request limits, metering and budget tests.
-6. Fresh live Firebase export and safe data import/reconciliation. Do not use the old public repository export as production migration input.
-7. File inventory, R2 legacy object export, copy to Yandex Object Storage and SHA-256/count verification.
-8. Visual/business/multi-device/offline acceptance tests and an approved authenticated Terraform plan/cost estimate before any cloud resource creation.
+Do not switch the app off Firebase or point production users to this backend until all these gates pass:
 
-The old PostgreSQL files and migration are historical prototype material only; do not run them.
+1. Complete role/org/store authorization for each root, record and object path.
+2. Data API and Firebase-compatible adapter, including listener/query semantics or a tested app-side rewrite.
+3. Server-side transactional sale, return, expense, cash, stock, payroll and shift commands with idempotent offline replay.
+4. Object Storage API integration, virus/content validation as appropriate, frontend upload/download migration and checksum reconciliation.
+5. Cloud Function + API Gateway deployment and abuse/rate controls, metering and budget tests.
+6. Fresh live Firebase export, YDB import, and totals/count reconciliation.
+7. Multiple-user, multi-store, Android/WebView and offline acceptance tests.
+8. A reviewed authenticated Terraform plan, itemized cost estimate, remaining shared free-tier headroom and separate user approval before resource creation.
+
+Current Terraform scripts remain plan-only. No authenticated live plan/apply or Yandex resource creation has been performed. The 500 RUB/month goal remains a target, not a guaranteed spend cap, because free-tier allowances are shared by the billing account.
