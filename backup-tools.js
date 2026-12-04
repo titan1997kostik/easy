@@ -217,6 +217,7 @@ async function restoreBackup(){
   b.textContent='Создаём страховочный архив…';
   var safety=await createArchive(password,function(done,total){status('backupStatus','Страховочная копия: фотографии '+done+' из '+total+'…',false);});
   saveBlob(safety.blob,nowName('EASY-перед-восстановлением-'));
+  if(!confirm('Страховочный архив сформирован и отправлен на скачивание. Проверьте, что файл EASY-перед-восстановлением сохранён в загрузках. Только после проверки нажмите OK для продолжения восстановления.'))return;
   var urlMap=Object.create(null),keyMap=Object.create(null),credentials=currentCredentials();
   for(var i=0;i<photos.length;i++){
    b.textContent='Восстанавливаем фотографии '+(i+1)+' из '+photos.length+'…';
