@@ -113,3 +113,28 @@ Backend CI run 47297260493 завершился успешно: JavaScript synta
 
 
 Составлена инвентаризация Firebase в `docs/EASY2_FIREBASE_INVENTORY.md`: зафиксированы корневые ветки данных, вложенные org/store пути, реальные счётчики `ref/set/update/remove/push/transaction/once/on/off`, query-поля и требования к сверке. Инвентаризация извлечена из `index.html`, `stock.js`, `backup-tools.js`; свежий live export всё ещё нужен для подтверждения полноты и текущего состава данных.
+
+
+## 2026-12-04 — обязательное решение бюджета и смена архитектуры
+
+Пользователь установил целевой потолок регулярных расходов: **не более 500 ₽ в месяц на всё приложение**. Оценка Managed PostgreSQL в консоли Yandex Cloud — 11 882,88 ₽/месяц включая НДС за минимальный стандартный двухузловой кластер — отвергнута. Этот PostgreSQL вариант удалён из активной Terraform-конфигурации и не должен снова предлагаться как базовый.
+
+Выбран serverless-подход:
+- GitHub Pages — оставить frontend.
+- Yandex API Gateway — будущая HTTPS точка входа.
+- Yandex Cloud Functions Node.js 22 — backend on-demand, без prepared/min instances.
+- Yandex Managed Service for YDB Serverless — данные, on-demand RU, без provisioned RCU.
+- Приватный Yandex Object Storage bucket — max 1 GiB.
+- Runtime service account — узкие права на YDB, bucket, logs.
+
+Не создавать Managed PostgreSQL, Compute VM, NAT, VPC, Serverless Containers, Container Registry или always-on compute. Cloud Function и API Gateway будут добавлены после реализации и тестов YDB backend. Новый Terraform создаёт только YDB, private bucket, service account и IAM.
+
+В Terraform YDB выставлен storage_size_limit=1, provisioned_rcu_limit=0, throttling_rcu_limit=0. Бакет закрытый, max_size=1 GiB, versioning выключен. deploy.ps1/deploy.sh переписаны в plan-only режим: init/fmt/validate/plan, без terraform apply. Новый Terraform CI прошёл успешно (run 47298588281). Это fmt/init/validate, не реальный cloud plan. **Облачные ресурсы не создавались.**
+
+Free tier YDB, Functions, API Gateway, Object Storage и Logging общий на уровне billing account; другие облака/проекты могут расходовать эти квоты. Free tier не является hard spend cap, bill под 500 ₽ ещё не гарантирован. До production обязательны измерения API calls, Functions invocations/GB-hour, YDB RU/storage, Object Storage operations/storage, logs; внутренние пороги описаны в docs/EASY2_BUDGET_PLAN.md. Billing alerts не останавливают ресурсы.
+
+Создан docs/EASY2_BUDGET_PLAN.md с тарифными бесплатными объёмами, ориентировочными ставками после превышения, внутренними usage ceilings и обязательными cost gates. docs/CHAT_HANDOFF.md получил приоритетное актуальное состояние для будущих чатов. infra/yandex-cloud/README.md и WINDOWS.md обновлены.
+
+Backend подмодуль пока остаётся PostgreSQL prototype (pg pool, SQL migrations/schema), health-only HTTP service, generic Firebase path/push-ID/scrypt helpers; он не является целевым production backend. Backend CI run 47297260493 прошёл: syntax checks и все 15 unit tests. Нужно заменить PostgreSQL части на YDB SDK/YQL, реализовать auth/role-org-store checks, transactional domain operations, idempotency, batched realtime cursor sync и Cloud Function/API Gateway.
+
+Старое приложение и main не трогать. Все работы вести в easy-v2/yandex-cloud. Повторно не запрашивать уже известные Cloud ID, Folder ID, billing status, Windows setup. Перед любым terraform apply сначала показать точный plan и текущий itemized estimate, получить отдельное согласие пользователя.
