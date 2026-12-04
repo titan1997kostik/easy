@@ -159,3 +159,10 @@ Backend подмодуль пока остаётся PostgreSQL prototype (pg po
 
 
 Проверка документации: исправлена неточная формулировка про R2, добавлен внутренний порог Worker до 70 000 запросов/день и предупреждение про Workers Paid ($5/month minimum). Текущий тариф Cloudflare и фактический deploy Worker не подтверждены, проверить перед запуском.
+
+
+## Финальная CI проверка plan-only скриптов — 2026-12-04
+
+После исправления описаний ожидаемых ресурсов в deploy.ps1/deploy.sh оба последних Terraform CI запуска завершились успешно: 47300199288 и 47300194069. На финальном run 47300199288 все шаги setup, checkout, Terraform setup, fmt-check, init -backend=false и validate завершились success. Backend CI 47299874347 также прошёл syntax and tests.
+
+Активная Terraform-конфигурация создаёт только четыре ресурса: YDB Serverless database, runtime service account, YDB database IAM member и folder logging writer. В ней нет PostgreSQL, Yandex Object Storage, VPC, NAT, Container Registry или Cloud Functions/API Gateway (их добавят после готовности YDB backend). Скрипты только plan, не вызывают apply. Реальный plan/apply не выполнялись, в Yandex Cloud ничего не создавалось. main не изменён.
