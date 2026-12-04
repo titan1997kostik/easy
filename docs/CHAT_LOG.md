@@ -334,3 +334,11 @@ Backend CI [47312370840](https://github.com/titan1997kostik/easy/actions/runs/47
 CI на момент этой записи: исправлен тест clean schema (название таблицы `app_store_shifts`); последняя проверка для commit `8179371ff08ca63bdc3198a79b9df90774e60b0f` выполнялась. Обновить результат CI после завершения.
 
 Yandex target folder всё ещё без YDB database и Object Storage bucket. Authenticated Terraform plan/apply, database schema apply, bootstrap admin, Function/Gateway deployment and production cutover не запускались. 500 RUB/month остаётся целью, не hard cap. `main` и старая production app остаются нетронутыми.
+
+
+## 2026-12-04 — clean start CI confirmed
+
+Clean-start implementation CI run [47313570780](https://github.com/titan1997kostik/easy/actions/runs/47313570780) завершился success на commit `8179371ff08ca63bdc3198a79b9df90774e60b0f`: JS syntax checks (включая `easy2/app.js`) и **75 unit tests passed, 0 failed**.
+
+В clean YDB schema устранены дубли таблиц и синтаксическая ошибка; тесты проверяют, что DDL создаёт только доменные `app_*` таблицы и не содержит Firebase root store. Старая production версия не заменялась.
+
