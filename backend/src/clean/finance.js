@@ -110,6 +110,7 @@ export function createCleanFinanceService(sql) {
     const cashValue = balanceRows?.[0]?.cash_balance_kopecks;
     return {
       storeId: store.storeId,
+      currency: String((await resolveOrganization(sql, orgId)).currency),
       cashBalanceKopecks: cashValue == null ? 0 : Number(cashValue),
       expenses: (expenseRows || []).map((row) => ({
         id: String(row.expense_id),
