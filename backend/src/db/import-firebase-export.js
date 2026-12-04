@@ -142,10 +142,10 @@ async function upsertAuthBatch(sql, batch) {
   await sql.begin(async (tx) => {
     for (const user of hashedUsers) {
       await tx`UPSERT INTO easy_auth_users
-        (username, user_id, password_hash, role, org_id, store_ids_json,
-         profile_json, is_disabled, updated_at)
+        (username, user_id, password_hash, role, is_super_admin, org_id,
+         store_ids_json, profile_json, is_disabled, updated_at)
         VALUES (${user.username}, ${user.userId}, ${user.passwordHash},
-          ${user.role}, ${user.orgId}, ${JSON.stringify(user.storeIds)},
+          ${user.role}, false, ${user.orgId}, ${JSON.stringify(user.storeIds)},
           ${JSON.stringify(user.profile)}, ${user.isDisabled},
           CurrentUtcTimestamp());`;
     }
