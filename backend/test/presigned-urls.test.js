@@ -154,4 +154,4 @@ test("creates read URLs only for keys in the requested organization", async () =
     keys: ["stock-products/org-b/product/123e4567-e89b-12d3-a456-426614174000.jpg"],
     fetchImpl: async () => { throw new Error("must not be called"); }
   }));
-});\n
+});
