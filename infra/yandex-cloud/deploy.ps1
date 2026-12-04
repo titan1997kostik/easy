@@ -17,7 +17,7 @@ Write-Host "Folder ID: $ExpectedFolderId"
 Write-Host ""
 Write-Host "Этот скрипт только проверяет конфигурацию и показывает Terraform plan."
 Write-Host "Он НЕ создаёт ресурсы и НЕ выполняет terraform apply."
-Write-Host "Ожидаемый набор: Serverless YDB (лимит 1 ГБ), runtime service account и права YDB/logging. Фото остаются в существующем Cloudflare R2; Yandex bucket не создаётся."
+Write-Host "Ожидаемый набор: Serverless YDB (лимит 1 ГБ), private Yandex Object Storage (лимит 1 ГБ), runtime service account и права YDB/Storage/logging. R2 в целевой архитектуре не используется."
 Write-Host ""
 
 Require-Command "yc" "Установите Yandex Cloud CLI: https://yandex.cloud/ru/docs/cli/quickstart"
