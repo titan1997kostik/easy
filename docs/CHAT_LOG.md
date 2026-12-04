@@ -375,3 +375,34 @@ Clean-start implementation CI run [47313570780](https://github.com/titan1997kost
 Backend CI [47314703097](https://github.com/titan1997kostik/easy/actions/runs/47314703097) — success: syntax checks (включая clean frontend app/config/service worker) и **78 tests passed, 0 failed**. `main` остался `0eb7932064cd8f105d5f43969d303ae050b04d01`.
 
 Ограничения: это начальная административная часть, а не готовая полная бизнес-система. Ещё не реализованы продажи/оплаты/возвраты, движения склада, касса/расходы/зарплата/смены/закупки, offline/realtime sync, clean Object Storage photo endpoints, update/delete workflows, live YDB integration and Cloud Function/Gateway deployment. YDB database и bucket в target folder отсутствуют; authenticated plan/apply не проводились; ни одна новая учётная запись не создана. Old app/data untouched.
+
+
+## 2026-12-04 — clean app: inventory, checkout and finance foundation
+
+Продолжена greenfield-версия только в easy2/ и backend/src/clean/. Старый production app, Firebase база/аккаунты, root index.html, Android WebView, legacy R2 Worker и старые фото не менялись.
+
+Добавлен чистый склад:
+- GET /api/v1/stock возвращает остатки организации в выбранном магазине;
+- POST /api/v1/stock/movements — admin-only корректировка целого количества с UUID idempotency key;
+- движение, остаток и audit записываются в одной YDB transaction; отрицательный итоговый остаток запрещён; повтор того же operation ID не применяет количество второй раз;
+- seller видит только остатки назначенного магазина.
+
+Добавлен initial checkout:
+- GET/POST /api/v1/sales;
+- frontend пока проводит одну товарную позицию за раз, выбирает cash/card/transfer и показывает историю чеков;
+- backend сам читает цену из чистого каталога, проверяет количество, товар, точную сумму payment lines и доступный остаток;
+- одна YDB transaction создаёт sale, line item, payment, stock deduction/movement, cash ledger entry для наличной оплаты и audit;
+- UUID saleId + SHA-256 request fingerprint защищают повтор запроса от двойного чека/списания.
+
+Добавлен initial finance:
+- GET /api/v1/finance — кассовый баланс из signed cash ledger и последние расходы;
+- POST /api/v1/expenses — admin-only расход с категорией/суммой/payment method/note;
+- cash expense создаёт отрицательную запись cash ledger в той же транзакции; card/transfer расход не меняет наличную кассу;
+- UUID expenseId + request hash защищают от повторного списания.
+- В чистой схеме app_expenses добавлены payment_method и request_hash; для уникальности SKU есть отдельная таблица app_product_skus.
+
+Обновлены easy2/app.js и CSS для экранов Sales/Stock/Finance; интерфейс не содержит fake/demo data. Часть кассовых сценариев (начальный остаток, открытие/закрытие смены, сверка наличности, возвраты) ещё не реализована.
+
+Backend CI 47317181845 — success на commit 669dc7c5cec3d9511d6e1a1fd4b712e1ebc04a1f: syntax checks включая последнюю clean frontend проверку и **97 tests passed, 0 failed**. Проверки используют fake YDB executor; live YDB integration пока нет.
+
+YDB/bucket/API Gateway/Function в target folder не созданы; schema не применялась live; initial admin не provisioned; API flags остаются off, easy2/config.js URL пустой. Authenticated Terraform plan/apply и cutover не выполнялись. main и production остаются нетронутыми.
