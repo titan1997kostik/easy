@@ -148,3 +148,8 @@ Backend подмодуль пока остаётся PostgreSQL prototype (pg po
 Дополнительно проверены официальные цены Cloudflare. Принято не создавать Yandex Object Storage bucket на первом этапе: сохранить существующий код Worker/R2 и использовать R2 Standard free tier (10 GB-month, 1 млн Class A, 10 млн Class B, бесплатный egress). Workers Free предоставляет 100 000 запросов/день и 10 ms CPU на вызов; Workers Paid имеет минимум $5/месяц и может нарушить бюджет 500 ₽. Deployment Worker и фактический план пользователя не подтверждены — это нужно проверить.
 
 Текущий Worker проверяет Easy username/password через Firebase. Перед отключением Firebase его необходимо обновить: YDB backend выдаёт короткоживущий подписанный upload token; Worker проверяет подпись, expiry, org/store scope и key prefix. Raw password не передавать. Terraform упрощён до YDB Serverless + runtime service account + YDB/logging IAM. Yandex Object Storage resource, bucket IAM, variables и outputs удалены. CI должен повторно проверить новую конфигурацию.
+
+
+## Финальная проверка CI после удаления Yandex photo bucket — 2026-12-04
+
+Новая Terraform-конфигурация без Yandex Object Storage прошла run 47299507168: setup, checkout, Terraform setup, fmt-check, init, validate — success. Backend run 47299658292: install, syntax, tests — success. Live terraform plan/apply не запускались. Cloud resources не создавались. `main` не менялся.
