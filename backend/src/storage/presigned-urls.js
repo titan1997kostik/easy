@@ -1,9 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import {
-  S3Client,
-  DeleteObjectCommand,
-  GetObjectCommand
-} from "@aws-sdk/client-s3";
+import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { buildStockPhotoKey, validateStockPhotoKey } from "./file-scope.js";
@@ -42,7 +38,7 @@ export function buildEphemeralStoragePolicy({ bucket, keys, action }) {
   if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_PHOTO_BATCH) {
     throw new RangeError(`A photo policy must contain between 1 and ${MAX_PHOTO_BATCH} object keys.`);
   }
-  const allowedActions = new Set(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]);
+  const allowedActions = new Set(["s3:GetObject", "s3:PutObject"]);
   if (!allowedActions.has(action)) throw new TypeError("Object Storage action is not allowed.");
   const resources = [...new Set(keys.map((key) => {
     if (typeof key !== "string" || key.length > 256) {
@@ -237,43 +233,6 @@ export async function createStockPhotoDownloadUrls({
     }
     return {
       urls,
-      expiresIn: PRESIGNED_READ_TTL_SECONDS,
-      credentialExpiresAt: credentials.expiresAt
-    };
-  } finally {
-    s3.destroy();
-  }
-}
-
-export async function createStockPhotoDeleteUrl({
-  iamToken,
-  signerServiceAccountId,
-  bucket = process.env.ASSETS_BUCKET_NAME,
-  orgId,
-  key,
-  fetchImpl = fetch,
-  signUrl = getSignedUrl,
-  s3ClientFactory = createS3Client
-}) {
-  const safeBucket = validateBucket(bucket);
-  const safeKey = validateStockPhotoKey(key, orgId).key;
-  const credentials = await issueEphemeralStorageCredentials({
-    iamToken,
-    subjectId: signerServiceAccountId,
-    bucket: safeBucket,
-    keys: [safeKey],
-    action: "s3:DeleteObject",
-    fetchImpl
-  });
-  const s3 = s3ClientFactory(credentials);
-  try {
-    const command = new DeleteObjectCommand({ Bucket: safeBucket, Key: safeKey });
-    return {
-      key: safeKey,
-      url: await signUrl(s3, command, {
-        expiresIn: PRESIGNED_READ_TTL_SECONDS
-      }),
-      method: "DELETE",
       expiresIn: PRESIGNED_READ_TTL_SECONDS,
       credentialExpiresAt: credentials.expiresAt
     };
