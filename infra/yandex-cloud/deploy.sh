@@ -25,7 +25,7 @@ printf '\nEasy 2.0 — проверка бюджетной serverless-инфра
 printf 'Cloud ID : %s\nFolder ID: %s\n\n' "$CLOUD_ID" "$FOLDER_ID"
 printf 'Скрипт только проверит конфигурацию и покажет terraform plan.\n'
 printf 'Он НЕ создаёт ресурсы и НЕ запускает terraform apply.\n'
-printf 'Ожидаемый набор: Serverless YDB (лимит 1 ГБ), приватный Object Storage (лимит 1 ГБ), сервисный аккаунт.\n\n'
+printf 'Ожидаемый набор: Serverless YDB (лимит 1 ГБ), runtime service account и права YDB/logging. Фото остаются в существующем Cloudflare R2; Yandex bucket не создаётся.\n\n'
 
 require_command yc "Установите Yandex Cloud CLI: https://yandex.cloud/ru/docs/cli/quickstart"
 require_command terraform "Установите Terraform 1.11+: https://developer.hashicorp.com/terraform/install"
