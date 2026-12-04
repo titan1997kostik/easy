@@ -187,6 +187,40 @@ test("creates a paid sale, deducts stock and records cash/payment atomically", a
   assert.equal(db.state.audits.length, 1);
 });
 
+test("creates a multi-line sale with a discount and updates every product balance", async () => {
+  const db = makeDb();
+  db.state.products.set("product-b", {
+    org_id: "org-a", product_id: "product-b", name: "Кофе",
+    price_kopecks: 5000, is_active: true
+  });
+  db.state.balances.set("org-a|store-a|product-b", {
+    org_id: "org-a", store_id: "store-a",
+    product_id: "product-b", quantity: 4
+  });
+
+  const service = createCleanSalesService(db.sql);
+  const result = await service.createSale(admin, {
+    saleId: "223e4567-e89b-42d3-a456-426614174000",
+    storeId: "store-a",
+    items: [
+      { productId: "product-a", quantity: 2 },
+      { productId: "product-b", quantity: 1 }
+    ],
+    discountKopecks: 1000,
+    payments: [{ paymentMethod: "card", amountKopecks: 29000 }]
+  });
+
+  assert.equal(result.subtotalKopecks, 30000);
+  assert.equal(result.discountKopecks, 1000);
+  assert.equal(result.totalKopecks, 29000);
+  assert.equal(db.state.saleItems.size, 2);
+  assert.equal(db.state.movements.size, 2);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 3);
+  assert.equal(db.state.balances.get("org-a|store-a|product-b").quantity, 3);
+  assert.equal(db.state.payments.size, 1);
+  assert.equal(db.state.cash.size, 0);
+});
+
 test("repeating the same sale ID returns the original sale without a second stock deduction", async () => {
   const db = makeDb();
   const service = createCleanSalesService(db.sql);
