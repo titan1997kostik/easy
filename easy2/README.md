@@ -12,10 +12,10 @@ This is the separate, empty-start application. It does not load the legacy root 
 - The Team page lists new users and lets an administrator create seller accounts assigned to a selected store. Only the initial super-administrator may create another administrator.
 - The Stock page reads balances by store and lets administrators post idempotent quantity corrections; negative results are rejected server-side.
 - The Sales page supports multi-product carts, per-line quantities, whole-receipt discounts and payment by cash with/without receipt, card, SBP or transfer. Two payment methods can be combined in one split payment. The backend takes product prices from YDB and commits sale, payment rows, stock deductions, cash-only entries and audit together.
-- Sales history lets an admin or seller return an entire receipt and cancel that return. Return/cancel updates sale status, stock movements, cash ledger and audit in one YDB transaction. Returns currently apply to the whole receipt; individual line returns are not yet available.
+- Sales history shows each line’s sold, returned and remaining quantities. An admin or seller can return selected products/quantities or all remaining items. The backend allocates receipt discounts and split-payment refunds to the kopeck, updates stock/cash and writes audit in one YDB transaction. Return cancellation is LIFO (newest active return first) so previous refund allocations remain stable.
 - The Finance page shows cash-ledger balance and recent expenses; administrators can record cash/card/transfer expenses.
 - The service worker caches only static frontend files. API requests and user data are never cached.
-- The Products page supports private Yandex Object Storage photo upload and signed photo rendering. Partial line returns, purchases, suppliers, stock transfers, shifts, payroll, recurring expenses, analytics, full settings and offline/realtime sync remain future stages. The UI does not show fake/demo figures.
+- The Products page supports private Yandex Object Storage photo upload and signed photo rendering. Purchases, suppliers, stock transfers, shifts, payroll, recurring expenses, analytics, full settings and offline/realtime sync remain future stages. The UI does not show fake/demo figures.
 
 ## API routes used
 
