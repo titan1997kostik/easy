@@ -8,6 +8,7 @@ const state = {
   products: [],
   users: [],
   stock: [],
+  sales: [],
   selectedStoreId: ""
 };
 
@@ -419,6 +420,171 @@ function renderProducts() {
   placeholderPage.append(list);
 }
 
+function formatKopecks(amount, currency = "RUB") {
+  return new Intl.NumberFormat("ru-RU", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(Number(amount || 0) / 100);
+}
+
+function renderSales() {
+  placeholderPage.classList.remove("placeholder-panel");
+  placeholderPage.replaceChildren();
+
+  const heading = createElement("div", "section-heading");
+  const title = createElement("div");
+  title.append(
+    createElement("h2", "", "Новая продажа"),
+    createElement("p", "", "Чек, оплата и списание товара сохраняются одной транзакцией.")
+  );
+  heading.append(title);
+  placeholderPage.append(heading);
+
+  const form = createElement("form", "inline-create-form sale-form");
+  const storeSelect = createElement("select", "form-input");
+  for (const store of state.workspace?.stores || []) {
+    const option = createElement("option", "", store.name);
+    option.value = store.id;
+    storeSelect.append(option);
+  }
+  storeSelect.value = state.selectedStoreId;
+
+  const stockByProduct = new Map(state.stock.map((item) => [item.productId, item]));
+  const productSelect = createElement("select", "form-input");
+  for (const product of state.products) {
+    const stock = stockByProduct.get(product.id)?.quantity ?? 0;
+    const label = `${product.name} · ${formatKopecks(product.priceKopecks)} · остаток ${stock}`;
+    const option = createElement("option", "", label);
+    option.value = product.id;
+    option.disabled = stock < 1;
+    productSelect.append(option);
+  }
+  const quantity = createInput({ name: "quantity", type: "number", value: "1", required: true });
+  quantity.min = "1";
+  quantity.step = "1";
+  quantity.max = String(stockByProduct.get(productSelect.value)?.quantity ?? 0);
+
+  const paymentMethod = createElement("select", "form-input");
+  for (const [value, label] of [
+    ["cash", "Наличные"],
+    ["card", "Банковская карта"],
+    ["transfer", "Перевод"]
+  ]) {
+    const option = createElement("option", "", label);
+    option.value = value;
+    paymentMethod.append(option);
+  }
+
+  const totalLabel = createElement("div", "sale-total", "Итого: —");
+  const status = createElement("p", "inline-status");
+  const submit = createActionButton("Провести продажу");
+
+  const currentTotal = () => {
+    const product = state.products.find((item) => item.id === productSelect.value);
+    const qty = Number(quantity.value);
+    if (!product || !Number.isSafeInteger(qty) || qty < 1) return null;
+    return product.priceKopecks * qty;
+  };
+  const updateTotal = () => {
+    const total = currentTotal();
+    totalLabel.textContent = total === null
+      ? "Итого: —"
+      : `Итого: ${formatKopecks(total)}`;
+  };
+  productSelect.addEventListener("change", () => {
+    quantity.max = String(stockByProduct.get(productSelect.value)?.quantity ?? 0);
+    updateTotal();
+  });
+  quantity.addEventListener("input", updateTotal);
+  storeSelect.addEventListener("change", async () => {
+    state.selectedStoreId = storeSelect.value;
+    await renderCurrentPage();
+  });
+
+  form.append(
+    createField("Магазин", storeSelect),
+    createField("Товар", productSelect),
+    createField("Количество", quantity),
+    createField("Способ оплаты", paymentMethod),
+    totalLabel,
+    submit,
+    status
+  );
+  updateTotal();
+
+  if (!state.products.length) {
+    setStatus(status, "Сначала добавьте товары в каталог.");
+    submit.disabled = true;
+  } else if (!state.stock.some((item) => item.quantity > 0)) {
+    setStatus(status, "На складе пока нет товаров. Сначала внесите начальные остатки.");
+    submit.disabled = true;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const product = state.products.find((item) => item.id === productSelect.value);
+    const qty = Number(quantity.value);
+    const available = stockByProduct.get(productSelect.value)?.quantity ?? 0;
+    const total = currentTotal();
+    if (!product || !Number.isSafeInteger(qty) || qty < 1 || qty > available || total === null) {
+      setStatus(status, "Проверьте товар, количество и доступный остаток.", "error");
+      return;
+    }
+    if (typeof crypto?.randomUUID !== "function") {
+      setStatus(status, "Браузер не поддерживает безопасный ID продажи.", "error");
+      return;
+    }
+
+    submit.disabled = true;
+    setStatus(status, "Проводим продажу…");
+    try {
+      await apiRequest("/api/v1/sales", {
+        method: "POST",
+        body: {
+          saleId: crypto.randomUUID(),
+          storeId: storeSelect.value,
+          items: [{ productId: product.id, quantity: qty }],
+          discountKopecks: 0,
+          payments: [{ paymentMethod: paymentMethod.value, amountKopecks: total }]
+        }
+      });
+      await renderCurrentPage();
+    } catch (error) {
+      setStatus(status, error.message || "Не удалось провести продажу.", "error");
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  placeholderPage.append(form);
+
+  const historyHeading = createElement("div", "section-heading sale-history-heading");
+  historyHeading.append(createElement("h2", "", "Последние продажи"));
+  placeholderPage.append(historyHeading);
+
+  const salesList = createElement("div", "record-list sales-list");
+  for (const sale of state.sales) {
+    const card = createElement("article", "record-card sale-record");
+    const info = createElement("div");
+    info.append(
+      createElement("strong", "", `Чек ${sale.id.slice(0, 8)}`),
+      createElement("span", "record-meta", sale.createdAt
+        ? new Date(sale.createdAt).toLocaleString("ru-RU")
+        : "Дата сохранения")
+    );
+    card.append(info,
+      createElement("b", "record-price", formatKopecks(sale.totalKopecks, sale.currency)),
+      createElement("span", "record-meta", sale.status === "paid" ? "Оплачен" : sale.status)
+    );
+    salesList.append(card);
+  }
+  if (!state.sales.length) {
+    salesList.append(createElement("p", "empty-copy", "Продаж пока нет. Первый чек появится здесь после успешного проведения."));
+  }
+  placeholderPage.append(salesList);
+}
+
 function renderStock() {
   placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
@@ -656,6 +822,25 @@ async function renderCurrentPage() {
       renderProducts();
     } catch (error) {
       renderPlaceholder("products");
+      placeholderPage.append(createElement("p", "inline-status error", error.message));
+    }
+    return;
+  }
+  if (state.activePage === "sales") {
+    try {
+      state.products = (await apiRequest("/api/v1/products")).products || [];
+      const storeId = state.selectedStoreId ||
+        (state.session?.role === "seller" ? state.session.storeId : state.workspace?.stores?.[0]?.id) || "";
+      state.selectedStoreId = storeId;
+      state.stock = storeId
+        ? (await apiRequest(`/api/v1/stock?storeId=${encodeURIComponent(storeId)}`)).items || []
+        : [];
+      state.sales = storeId
+        ? (await apiRequest(`/api/v1/sales?storeId=${encodeURIComponent(storeId)}`)).sales || []
+        : [];
+      renderSales();
+    } catch (error) {
+      renderPlaceholder("sales");
       placeholderPage.append(createElement("p", "inline-status error", error.message));
     }
     return;
