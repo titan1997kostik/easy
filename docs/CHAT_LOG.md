@@ -406,3 +406,22 @@ Backend CI [47314703097](https://github.com/titan1997kostik/easy/actions/runs/47
 Backend CI 47317181845 — success на commit 669dc7c5cec3d9511d6e1a1fd4b712e1ebc04a1f: syntax checks включая последнюю clean frontend проверку и **97 tests passed, 0 failed**. Проверки используют fake YDB executor; live YDB integration пока нет.
 
 YDB/bucket/API Gateway/Function в target folder не созданы; schema не применялась live; initial admin не provisioned; API flags остаются off, easy2/config.js URL пустой. Authenticated Terraform plan/apply и cutover не выполнялись. main и production остаются нетронутыми.
+
+
+---
+
+## 2026-12-04 — repository audit and handoff refresh
+
+Проверен репозиторий `titan1997kostik/easy` через GitHub, активная ветка `easy-v2/yandex-cloud`, HEAD `6b29e68563bef2d9686468806936134701df4374`. `main` остаётся на `0eb7932064cd8f105d5f43969d303ae050b04d01`; compare: новая ветка ahead by 404, behind by 0. Production files / Android URL не менялись.
+
+Проверена структура ветки: отдельные `easy2/`, clean backend в `backend/src/clean/`, YDB SDK в `backend/src/db/ydb.js`, clean YDB schema `001`, photo signing в `backend/src/storage/`, Terraform в `infra/yandex-cloud/`, workflows backend/terraform. Active Function entry point — `backend/index.js` → `handleCleanRequest` из `backend/src/clean/handler.js`. Для clean schema использовать `npm run db:clean-schema`; не путать со старыми compatibility/prototype scripts.
+
+Подтверждены реализованные возможности: clean auth/session, workspace/stores, products/SKU, users/roles, stock reads/admin adjustments, single-line sales, initial finance/expenses; добавлены private Yandex Object Storage upload/download/link endpoints и frontend product photo controls. API config остаётся пустым, `apiEnabled=false`.
+
+Последний backend CI run [47318278550](https://github.com/titan1997kostik/easy/actions/runs/47318278550): syntax checks success; 105 tests, 102 pass, 3 fail. Два падения — ожидали `CleanFilesError`, получили `FileScopeError` при проверке доступа к photo key для другой организации. Третье — mock транзакции в `backend/test/clean-files.test.js:72` падает с `Assignment to constant variable`. Подробности и места исправления записаны в актуальном блоке `docs/CHAT_HANDOFF.md`.
+
+В старой документации есть устаревшие утверждения: некоторые блоки ещё называют backend PostgreSQL prototype и говорят, что photo endpoints/UI не реализованы. Актуальное состояние — см. последний раздел `docs/CHAT_HANDOFF.md`; старые записи не удалять, так как они отражают исторические этапы.
+
+По актуальным deployment notes live YDB/bucket/schema/admin/API не созданы/не включены; Terraform validate не является live plan/apply. Не выполнять apply, не переключать GitHub Pages/Android и не трогать `main` без проверки плана, бюджета и отдельного согласия. Новый проект остаётся empty-start: старые Firebase users/data/R2 не переносить и не удалять. Репозиторий публичный и содержит исторический Firebase export/риск exposure — не копировать credentials; рекомендовано закрыть repo и ротировать exposed secrets.
+
+В этой сессии изменена только документация передачи контекста; код приложения, старые данные и инфраструктура не менялись.
