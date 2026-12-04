@@ -147,7 +147,7 @@ function collectPhotoRefs(data){
    if(typeof value==='string'&&/^https?:\/\//i.test(value)&&/(photo|image)/i.test(k)){
     var u;try{u=new URL(value);}catch(e){throw Error('Невозможно разобрать адрес изображения в поле '+k+'.');}
     var key=String(node.photoKey||'')||photoRefKey(value),parts=key.split('/'),org=String(node.org||node.productOrg||node.stockOrg||node.organization||''),productId=String(node.id||node.productId||node.stockProductId||'');
-    if(u.hostname===bucketHost&&parts[0]==='stock-products'){org=org||parts[1]||'';productId=productId||parts[2]||'';}
+    if(u.hostname===bucketHost&&parts[0]==='stock-products'){org=parts[1]||org;productId=parts[2]||productId;}
     var id=value+'|'+org;
     if(!refs[id])refs[id]={url:value,key:key,org:org,productId:productId,field:k};
    }else if(value&&typeof value==='object')walk(value);
