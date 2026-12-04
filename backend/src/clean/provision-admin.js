@@ -50,6 +50,10 @@ try {
       (org_id, name, currency, is_active, created_at, updated_at)
       VALUES ("default", ${organization.name}, "RUB", true,
         CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
+    await tx`UPSERT INTO app_stores
+      (org_id, store_id, name, address, is_active, created_at, updated_at)
+      VALUES ("default", "main-store", "Основной магазин", "", true,
+        CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
     await tx`UPSERT INTO app_users
       (username, user_id, password_hash, display_name, role, is_super_admin,
        org_id, store_id, is_disabled, created_at, updated_at)
