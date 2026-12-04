@@ -619,7 +619,7 @@ function renderOverview() {
 
   const quickActions = createElement("div", "quick-actions");
   const actions = [
-    { target: "purchaseJournal", icon: "📦", label: "Закупка товара" },
+    { target: "purchaseJournal", icon: "📦", label: "Закупка товара", restricted: true },
     { target: "sale", icon: "＋", label: "Записать продажу" },
     { target: "expense", icon: "↘", label: "Записать расход" },
     { target: "cash", icon: "▤", label: "Проверить кассу" },
@@ -649,13 +649,19 @@ function renderOverview() {
       if (action.target === "sale") {
         state.activePage = "sale";
         await renderCurrentPage();
-        const firstSelect = placeholderPage.querySelector("select");
-        firstSelect?.focus();
+        const productSelect = $("#sale-product-select");
+        productSelect?.focus();
         return;
       }
       if (action.target === "purchaseJournal") {
         if (!isSuperAdmin) return;
-        state.activePage = "purchase";
+        const status = $("#dashboard-quick-action-status");
+        if (status) {
+          status.textContent = "Журнал закупок по магазинам ещё не подключён к новой базе.";
+          status.hidden = false;
+          status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        return;
       } else if (action.target === "costs") {
         if (!isSuperAdmin) return;
         state.activePage = "costs";
@@ -667,6 +673,11 @@ function renderOverview() {
     quickActions.append(button);
   }
   overviewPage.append(quickActions);
+  const quickActionStatus = createElement("p", "inline-status warning dashboard-quick-action-status");
+  quickActionStatus.id = "dashboard-quick-action-status";
+  quickActionStatus.hidden = true;
+  quickActionStatus.setAttribute("role", "status");
+  overviewPage.append(quickActionStatus);
 
   if (isSeller) {
     const monthLabel = new Intl.DateTimeFormat("ru-RU", {
@@ -1173,6 +1184,7 @@ function renderSales() {
   const cart = new Map();
 
   const productSelect = createElement("select", "form-input");
+  productSelect.id = "sale-product-select";
   for (const product of state.products) {
     const stock = Number(stockByProduct.get(product.id)?.quantity ?? 0);
     const label = product.name + " · " + formatKopecks(product.priceKopecks) +
