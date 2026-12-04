@@ -128,6 +128,14 @@ function createElement(tag, className = "", text = "") {
   return element;
 }
 
+function parseKopecks(value) {
+  const text = String(value ?? "").trim().replace(",", ".");
+  if (!/^\\d+(?:\\.\\d{1,2})?$/u.test(text)) return null;
+  const [rubles, kopecks = ""] = text.split(".");
+  const result = Number(rubles) * 100 + Number(kopecks.padEnd(2, "0"));
+  return Number.isSafeInteger(result) && result >= 0 ? result : null;
+}
+
 function createField(labelText, input, helpText = "") {
   const wrapper = createElement("label", "form-field");
   wrapper.append(createElement("span", "field-label", labelText), input);
@@ -170,6 +178,12 @@ function formatToday() {
 function openWorkspace(user, workspace) {
   state.session = user;
   state.workspace = workspace;
+  const validStores = (workspace?.stores || []).map((store) => store.id);
+  if (user.role === "seller") {
+    state.selectedStoreId = user.storeId || "";
+  } else if (!validStores.includes(state.selectedStoreId)) {
+    state.selectedStoreId = validStores[0] || "";
+  }
   authScreen.hidden = true;
   workspaceScreen.hidden = false;
   const displayName = user.displayName || user.username || "Пользователь";
@@ -196,6 +210,7 @@ function closeWorkspace() {
   state.workspace = null;
   state.products = [];
   state.users = [];
+  state.selectedStoreId = "";
   workspaceScreen.hidden = true;
   authScreen.hidden = false;
   $("#password").value = "";
@@ -356,9 +371,9 @@ function renderProducts() {
     );
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const amount = Number(price.value);
-      if (!Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) !== amount * 100) {
-        setStatus(status, "Цена должна быть указана с точностью до копеек.", "error");
+      const priceKopecks = parseKopecks(price.value);
+      if (priceKopecks === null) {
+        setStatus(status, "Цена должна быть неотрицательной и указана с точностью до копеек.", "error");
         return;
       }
       submit.disabled = true;
@@ -372,7 +387,7 @@ function renderProducts() {
             category: category.value.trim() || "Без категории",
             unit: unit.value.trim() || "шт",
             description: description.value.trim(),
-            priceKopecks: Math.round(amount * 100)
+            priceKopecks
           }
         });
         state.products = (await apiRequest("/api/v1/products")).products || [];
