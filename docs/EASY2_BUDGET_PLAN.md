@@ -16,9 +16,9 @@
 | HTTPS API | Yandex API Gateway | По запросам |
 | Backend | Yandex Cloud Functions, Node.js 22 | По вызовам, без prepared instances |
 | Транзакционные данные | Yandex Managed Service for YDB, Serverless | On-demand RU |
-| Фото/файлы | Yandex Object Storage Standard | Private bucket, capped at 1 GiB |
+| Фото товаров | Существующий Cloudflare R2 Standard + Worker | Существующий bucket; 10 GB-month free, 1 млн Class A, 10 млн Class B, egress free |
 | Логи | Yandex Cloud Logging | Использовать free tier |
-| Runtime IAM | Один сервисный аккаунт | Только YDB, Storage и Logs |
+| Runtime IAM | Один сервисный аккаунт | YDB и Cloud Logging; фото обслуживает текущий Cloudflare Worker |
 
 Не создавать Managed PostgreSQL, Compute VM, NAT Gateway, VPC, Serverless Containers, Container Registry и постоянные compute-ресурсы. В этой архитектуре Cloud Functions подключается к YDB через сервисную учётную запись и metadata authentication; отдельная пользовательская VPC для этого пути не нужна.
 
@@ -31,7 +31,7 @@ Node.js 22 поддерживается Cloud Functions. API Gateway вызыв�
 | API Gateway | 100 000 запросов | 142,30 ₽ за 1 млн запросов |
 | Cloud Functions | 1 000 000 вызовов + 10 ГБ×час | 18,97 ₽ за 1 млн вызовов + 6,48 ₽ за ГБ×час |
 | YDB Serverless | 1 000 000 RU + 1 ГБ хранения | 24,64 ₽ за 1 млн RU; хранение — дополнительно |
-| Object Storage Standard | 1 ГБ + 10 000 PUT/POST/PATCH/LIST + 100 000 GET/HEAD/OPTIONS | 2,376 ₽ за ГБ/мес; операции тарифицируются отдельно |
+| Cloudflare R2 Standard | 10 GB-month + 1 млн Class A + 10 млн Class B; egress free | $0.015/GB-month, $4.50/млн Class A, $0.36/млн Class B |
 | Cloud Logging | 5 ГБ записи + 1 ГБ хранения | по тарифу |
 | Исходящий трафик | первые 100 ГБ для этих serverless-сервисов | по тарифу |
 
@@ -47,8 +47,8 @@ YDB автоматически хранит две полные резервны
 - Cloud Functions — до 700 000 вызовов в месяц.
 - YDB — до 700 000 RU в месяц.
 - Хранение YDB — до 0,7 ГБ.
-- Object Storage — до 0,7 ГБ.
-- Object Storage операции — до 7 000 записей и 70 000 чтений в месяц.
+- Cloudflare R2 — до 7 GB-month.
+- Cloudflare R2 — до 700 000 Class A and 7 млн Class B operations per month.
 - Logging — до 3,5 ГБ записи и 0,7 ГБ хранения в месяц.
 
 Если реальная нагрузка останется в этих пределах и другие проекты не используют free tier, переменные расходы этих компонентов должны укладываться в бесплатные квоты. Это **плановая цель, а не подтверждённый счёт**: до измерения запросов нельзя гарантировать ежемесячную сумму.
