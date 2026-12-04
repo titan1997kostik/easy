@@ -23,7 +23,7 @@ The chosen approach is a greenfield app with empty data:
 - `backend/index.js` and local `backend/src/server.js` now point at the clean handler. Older RTDB compatibility modules remain in the repository as historical/prototype work and are not used by the clean Function entry point.
 - `docs/EASY2_CLEAN_START.md`: authoritative clean-start rules, schema model, Windows local preview and provisioning gates.
 
-CI backend run [47313570780](https://github.com/titan1997kostik/easy/actions/runs/47313570780) passed at commit `8179371ff08ca63bdc3198a79b9df90774e60b0f`: JavaScript syntax checks (including `easy2/app.js`) and **75 unit tests passed, 0 failed**.
+Latest clean app CI [47313837598](https://github.com/titan1997kostik/easy/actions/runs/47313837598) passed at commit `a9f4a066c0365a485783ab7014b0fcff9b4c1b22`: JavaScript syntax checks (including `easy2/app.js`) and **70 unit tests passed, 0 failed**. Earlier run 47313570780 passed 75 tests before five duplicate tests were removed with redundant files; 70 is the final suite count.
 
 ### Current clean app status
 
@@ -35,7 +35,9 @@ The clean frontend intentionally contains no fake/demo records. API URL is blank
 
 First admin bootstrap is only to run **after** YDB exists, its clean schema is applied, a dry run is reviewed and separate user approval to initialize the cloud/database has been obtained. Generate a new password; never reuse old Easy credentials.
 
-## Legacy Firebase-compatibility backend prototype (not the clean app target)\n\n## Latest YDB persistence work
+## Legacy Firebase-compatibility backend prototype (not the clean app target)
+
+## Latest YDB persistence work
 
 The YDB compatibility foundation now includes schema version **007**:
 
