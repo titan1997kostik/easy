@@ -341,6 +341,88 @@ test("cash with receipt is also added to the cash ledger", async () => {
   assert.match([...db.state.cash.values()][0].note, /cash_check/u);
 });
 
+test("full sale return restores stock and reverses cash in one transaction", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, saleInput);
+
+  const result = await service.createReturn(admin, {
+    returnId: "523e4567-e89b-42d3-a456-426614174000",
+    saleId: SALE_ID,
+    storeId: "store-a",
+    reason: "Покупатель вернул товар"
+  });
+
+  assert.equal(result.status, "returned");
+  assert.equal(result.totalKopecks, 12000);
+  assert.equal(db.state.returns.size, 1);
+  assert.equal(db.state.returnItems.size, 1);
+  assert.equal(db.state.sales.get("org-a|store-a|" + SALE_ID).status, "returned");
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
+  assert.equal(db.state.movements.size, 2);
+  assert.equal(db.state.cash.size, 2);
+  assert.equal([...db.state.cash.values()].reduce((sum, row) => sum + row.amount_kopecks, 0), 0);
+  assert.equal(db.state.audits.length, 2);
+});
+
+test("repeating the same return ID does not restore stock or reverse cash twice", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, saleInput);
+  const input = {
+    returnId: "623e4567-e89b-42d3-a456-426614174000",
+    saleId: SALE_ID,
+    storeId: "store-a"
+  };
+  const first = await service.createReturn(admin, input);
+  const second = await service.createReturn(admin, input);
+
+  assert.equal(first.replayed, false);
+  assert.equal(second.replayed, true);
+  assert.equal(db.state.returns.size, 1);
+  assert.equal(db.state.movements.size, 2);
+  assert.equal(db.state.cash.size, 2);
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 5);
+});
+
+test("cancelling a return reverses its stock and cash movements", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, saleInput);
+  const returnId = "723e4567-e89b-42d3-a456-426614174000";
+  await service.createReturn(admin, { returnId, saleId: SALE_ID, storeId: "store-a" });
+
+  const result = await service.cancelReturn(admin, { returnId, storeId: "store-a" });
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(db.state.returns.get("org-a|store-a|" + returnId).status, "cancelled");
+  assert.equal(db.state.sales.get("org-a|store-a|" + SALE_ID).status, "paid");
+  assert.equal(db.state.balances.get("org-a|store-a|product-a").quantity, 4);
+  assert.equal(db.state.movements.size, 3);
+  assert.equal(db.state.cash.size, 3);
+  assert.equal([...db.state.cash.values()].reduce((sum, row) => sum + row.amount_kopecks, 0), 12000);
+});
+
+test("return cancellation refuses to make stock negative and leaves return active", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  await service.createSale(admin, saleInput);
+  const returnId = "823e4567-e89b-42d3-a456-426614174000";
+  await service.createReturn(admin, { returnId, saleId: SALE_ID, storeId: "store-a" });
+  db.state.balances.get("org-a|store-a|product-a").quantity = 0;
+
+  await assert.rejects(
+    service.cancelReturn(admin, { returnId, storeId: "store-a" }),
+    (error) => error instanceof CleanSalesError &&
+      error.statusCode === 409 && error.code === "return_stock_unavailable"
+  );
+
+  assert.equal(db.state.returns.get("org-a|store-a|" + returnId).status, "returned");
+  assert.equal(db.state.sales.get("org-a|store-a|" + SALE_ID).status, "returned");
+  assert.equal(db.state.movements.size, 2);
+  assert.equal(db.state.cash.size, 2);
+});
+
 test("repeating the same sale ID returns the original sale without a second stock deduction", async () => {
   const db = makeDb();
   const service = createCleanSalesService(db.sql);
