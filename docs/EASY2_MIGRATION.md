@@ -28,15 +28,20 @@
 
 `admin_personal_tasks_data`, `admins`, `audit_log_data`, `breaks_data`, `cash_collections_data`, `deleted_expenses_data`, `deleted_sales_data`, `deleted_stores_data`, `deleted_user_ids_data`, `expenses_data`, `orgs_data`, `products_catalog_data`, `purchase_journal_data`, `recurring_expenses_data`, `return_events_data`, `revenue`, `salary_expenses_data`, `salary_ledger_data`, `salary_payments_data`, `sale_purchase_costs_data`, `sales`, `sales_data`, `sales_plans_data`, `store_orgs_data`, `store_plans`, `store_reset_data`, `store_shifts_data`, `store_shifts_history`, `stores_data`, `system_settings`, `tasks_data`, `users_data`.
 
-## Целевая инфраструктура
+## Целевая инфраструктура (бюджетное решение 2026-12-04)
 
-- **Yandex Object Storage** — статические файлы веб-приложения, фотографии товаров, выгрузки и архивы. Для публичного сайта публикуются только клиентские файлы; пользовательские данные и резервные копии хранятся в закрытом бакете.
-- **Yandex Managed Service for PostgreSQL** — рабочие данные приложения и транзакции.
-- **Backend Node.js** в Yandex Serverless Containers — API, бизнес-операции и серверная запись/чтение из БД.
-- **Yandex API Gateway** — единая точка входа для веб- и Android-клиентов.
-- **Синхронизация** — на первом этапе сохранить сценарии уведомлений и присутствия; не считать WebSocket в API Gateway обязательной частью первой поставки, поскольку документация Yandex Cloud помечает поддержку WebSocket как Preview.
+- **GitHub Pages** — оставить текущий статический frontend.
+- **Yandex API Gateway** — HTTPS точка входа.
+- **Yandex Cloud Functions, Node.js 22** — backend on-demand, без prepared/minimum instances.
+- **Yandex Managed Service for YDB, Serverless** — транзакционная БД, on-demand RU, без provisioned RCU.
+- **Существующий Cloudflare R2 Standard + Worker** — фотографии товаров; не создавать дубликат фотоархива в Yandex Object Storage.
+- **Один runtime service account** — узкие YDB/logging IAM права.
 
-Object Storage не используется как единственная база данных: он хранит объекты и файлы, а согласованные рабочие записи и транзакции находятся в PostgreSQL.
+Не использовать Managed PostgreSQL, Compute VM, NAT Gateway, пользовательскую VPC, Serverless Containers, Container Registry, постоянно работающие экземпляры или отдельный Yandex Object Storage bucket для фото.
+
+В существующем репозитории есть Worker/R2 integration с binding на bucket `easy-stock-product-photos`. Фактическое развёртывание Worker и текущий тариф Cloudflare пока не подтверждены. R2 Standard free tier: 10 GB-month, 1 млн Class A, 10 млн Class B и бесплатный egress. Workers Free: 100 000 запросов/день, 10 ms CPU на вызов. Workers Paid имеет минимальную стоимость $5/мес и может нарушить бюджет 500 ₽; не апгрейдить без согласования.
+
+Текущий Worker проверяет логин/пароль через Firebase. До отключения Firebase необходимо заменить это на short-lived signed token от YDB backend, проверяемый Worker-ом (signature, expiry, org/store scope, key prefix, MIME/size). Не передавать raw Easy password Worker-у.
 
 ## Стратегия совместимости без потери функций
 
@@ -44,9 +49,9 @@ Object Storage не используется как единственная б�
 2. Добавить единый клиентский адаптер данных. Он должен закрыть реально используемый в проекте поднабор Firebase RTDB API: чтение/запись, multi-location update, push IDs, транзакции, запросы и подписки.
 3. На сервере реализовать эквивалентные атомарные операции средствами SQL-транзакций и версионирования.
 4. На первом этапе хранить полный переносимый payload каждой записи в PostgreSQL JSONB с сохранением исходного пути/ключа. Не терять неизвестные поля. Для горячих сценариев постепенно добавлять колонки и индексы.
-5. Для фотографий заменить Cloudflare R2 Worker на backend-выдачу краткоживущих upload/download URL для Yandex Object Storage.
+5. Сохранить существующий Cloudflare R2 Worker/bucket для фото. Заменить только Firebase-based password check на short-lived signed upload token от YDB backend.
 6. Сохранить офлайн-outbox. Подтверждать операцию на устройстве только после серверного ACK; повторная отправка должна быть идемпотентной.
-7. Заменить Firebase backup/restore на экспорт/восстановление из PostgreSQL и резервные копии Object Storage.
+7. Заменить Firebase backup/restore на YDB export/reconciliation; автоматически доступные YDB backups использовать для короткого восстановления, долгосрочные архивы согласовать отдельно.
 8. Обновить Android WebView URL и список доверенных доменов после появления рабочего домена Easy 2.0.
 
 ## Этапы выполнения
@@ -61,8 +66,8 @@ Object Storage не используется как единственная б�
 - Реализовать адаптер/контракт API, чтение, запись, транзакции, запросы и подписки.
 - Добавить журнал операций и идемпотентную обработку повторов.
 
-### Этап C — Object Storage и файлы
-- Перенести фотографии товаров.
+### Этап C — фотографии и файлы
+- Сохранить фото в текущем R2 bucket; обновить авторизацию Worker на signed tokens от YDB backend.
 - Перенести/заменить механизм резервных копий.
 - Опубликовать статику и проверить PWA/service worker.
 
@@ -100,7 +105,7 @@ Object Storage не используется как единственная б�
 
 The user explicitly requires total recurring cloud costs to remain at or below 500 RUB/month. The earlier PostgreSQL + Serverless Containers target described in this document is superseded. Managed PostgreSQL was checked in the target folder and shown at 11,882.88 RUB/month including VAT for the smallest standard two-host configuration; it is rejected and must not be reintroduced as the default.
 
-New target: keep GitHub Pages frontend; API Gateway; Node.js 22 Cloud Functions without prepared instances; YDB Serverless without provisioned RCU; private Object Storage bucket capped at 1 GiB; one runtime service account. No Managed PostgreSQL, VM, NAT, VPC, Serverless Containers or Container Registry. The new Terraform contains only YDB, private Object Storage and IAM foundation; functions and gateway follow after the YDB backend code is tested.
+New target: keep GitHub Pages frontend; API Gateway; Node.js 22 Cloud Functions without prepared instances; YDB Serverless without provisioned RCU; existing Cloudflare R2 for photos; one runtime service account. No Managed PostgreSQL, VM, NAT, VPC, Serverless Containers, Yandex bucket or Container Registry. The new Terraform contains only YDB and IAM foundation; functions and gateway follow after the YDB backend code is tested.
 
 Free-tier allowances are shared by all clouds attached to the billing account and are not a hard spend cap. Do not claim a guaranteed <=500 RUB invoice until actual Easy request/RU/storage usage is measured and remaining billing-account quotas are checked. The new Windows and shell scripts only run init/fmt/validate/plan; they do not apply infrastructure. Details: docs/EASY2_BUDGET_PLAN.md.
 
