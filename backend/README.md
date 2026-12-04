@@ -1,89 +1,77 @@
-# Easy 2.0 backend foundation
+# Easy 2.0 — Yandex Cloud backend
 
-This directory is the first Node.js/PostgreSQL scaffold for the Yandex Cloud migration. It is intentionally **not a production API yet**.
+The production target is **Yandex Cloud only**: YDB Serverless for application data and Yandex Object Storage for all files. PostgreSQL is no longer the target architecture.
 
-## Current contents
+## Current implementation
 
-- A PostgreSQL migration runner with checksum protection.
-- An initial schema for password-hash-based accounts, revocable refresh sessions, Firebase-compatible JSONB root documents, durable change events, idempotency receipts, and import/reconciliation runs.
-- Firebase RTDB path validation and a Firebase-compatible 20-character push-ID generator.
-- Scrypt password hashing helpers.
-- A minimal HTTP service exposing only liveness/readiness checks. All other paths return 404.
+- Node.js 22 Cloud Functions entry point: `index.handler`.
+- YDB SDK packages: `@ydbjs/core`, `@ydbjs/query`, `@ydbjs/auth`.
+- YDB access-token authentication. Cloud Functions supplies the token in `context.token.access_token`; local development uses `YDB_ACCESS_TOKEN_CREDENTIALS`.
+- First YDB schema: scoped Firebase-compatible entities, durable per-scope change events, auth users/sessions, idempotency receipts and schema migration bookkeeping.
+- Initial `YdbRtdbStore`: get/set/update/remove/push and cursor event retrieval. It stores one entity payload per original Firebase root + first-level child key to avoid rewriting one huge root document.
+- Private Object Storage transfer helper: backend IAM-token Bearer auth, org/store-prefixed keys, traversal rejection, MIME allowlist and 10 MiB transfer limit.
+- HTTP handler currently exposes only liveness/readiness. Business routes deliberately return 404 until login, role/org/store authorization and domain invariants are implemented.
 
-No business-data endpoint is exposed. Authentication, role/path authorization, migration/import and the RTDB adapter must be implemented and tested before the service is connected to the frontend or deployed publicly.
+## Local setup
 
-## Requirements
-
-- Node.js 22 or newer.
-- PostgreSQL 15+ for local integration tests; the selected Yandex Cloud wizard supports PostgreSQL 17.
-- npm.
-- A database connection string in `DATABASE_URL`.
-
-Install and test locally:
+Requirements: Node.js 22.15+ and npm.
 
 ```powershell
 npm install
-npm test
 npm run check
+npm test
 ```
 
-Apply schema migrations only to a dedicated development database:
+Set environment variables for the current PowerShell session (do not save real tokens in Git):
 
 ```powershell
-$env:DATABASE_URL = "postgresql://..."
-$env:PGSSL_CA_FILE = "C:\path\to\YandexInternalRootCA.crt"
-npm run migrate
+$env:YDB_CONNECTION_STRING = "grpcs://ydb.serverless.yandexcloud.net:2135/ru-central1/<cloud-id>/<database-id>"
+$env:YDB_ACCESS_TOKEN_CREDENTIALS = "<short-lived IAM token>"
+$env:ASSETS_BUCKET_NAME = "easy-v2-assets-b1gqbp89r7p9jt0khnf4"
+npm run db:schema
+npm start
 ```
 
-In production, `PGSSL_CA_FILE` is mandatory and certificate verification remains enabled. Do not set `NODE_TLS_REJECT_UNAUTHORIZED=0` or disable TLS verification.
+For Cloud Functions, set `YDB_CONNECTION_STRING`, assign the runtime service account and use the Function context token. Do not put IAM tokens or service-account keys into function source, frontend files, GitHub, or logs.
 
-## Important data/authentication rules
+## Health endpoints
 
-1. Never store raw passwords in the new schema, migration artifacts, logs or API responses. Imported legacy user passwords must be converted to scrypt hashes during a controlled import, and the `password` field must be removed from the compatibility payload.
-2. The old source contains hardcoded super-admin login checks. Do not copy those credentials. Super-admin access must be provisioned through a controlled password reset/invitation flow after account ownership is confirmed.
-3. Every API route must enforce the server-side role, organization and store scope. UI-only checks are not authorization.
-4. User-facing records must be redacted before being returned; do not serialize `auth_users.password_hash` or session hashes.
-5. A request retry must reuse its idempotency key. The server stores its request hash and committed result in the same transaction as the business change.
-6. Offline operations are acknowledged on the client only after the server commit; replay must not double-apply a sale, payment, stock movement or return.
-7. Never run a production data import from the old committed JSON export. Obtain a fresh live Firebase export and reconcile all counts/totals before switching clients.
+- `GET /health/live` — process liveness.
+- `GET /health/ready` — performs `SELECT 1` using YDB.
 
-## Source inventory
+Function entry point: `index.handler`.
 
-See [`docs/EASY2_FIREBASE_INVENTORY.md`](../docs/EASY2_FIREBASE_INVENTORY.md) for the current root/path catalogue and observed Firebase method counts, generated from `index.html`, `stock.js` and `backup-tools.js`.
+## YDB data layout
 
-## Firebase compatibility design
+`easy_entities` stores JSON payloads by Firebase root and first-level child key, keeping original keys and unknown fields. A nested update reads and rewrites only that entity scope. Each entity is capped at 512 KiB; larger records must be split at the entity level.
 
-The initial persistence model stores one JSONB document per original top-level Firebase RTDB root. This preserves original child keys and unknown fields while the adapter is implemented. Each root has a monotonically increasing revision. Root-level row locking provides an initially simple, correct transaction boundary; contention must be measured under multi-store load before production. If it is too high, shard hot roots without changing client-visible semantics.
+`easy_change_events` stores durable change markers and per-scope revisions. Events are invalidation/cursor markers; clients fetch changed entity snapshots. Retention and RU budgets must be set after load tests.
 
-The adapter must preserve:
-- `ref`, `set`, `update`, `remove`, `push`, `transaction`;
-- atomic multi-location updates (one PostgreSQL transaction, sorted root lock order);
-- `once`/snapshot semantics and query operations in the subset used by the app;
-- `value`, `child_added` and `child_changed` listeners through durable event IDs/SSE or an equivalent mechanism;
-- existing IndexedDB/localStorage outbox behavior and idempotent replay.
+Auth/session and idempotency tables are prepared but not yet wired to public routes. The RTDB store is a persistence layer, not yet the complete Firebase SDK compatibility implementation: listener transport, cross-scope atomic multi-location updates and server-side financial/stock commands remain outstanding.
 
-A Firebase transaction callback is client code; the adapter must implement compare-and-swap with the root revision and retry policy, and move operations with important financial/stock invariants to explicit server-side domain commands rather than trusting client-supplied results.
+## Object Storage
 
-## Do not deploy yet
+Use the private Yandex bucket from Terraform. Backend calls the S3-compatible endpoint using the Function service-account IAM token in `Authorization: Bearer`; the browser never receives this token.
 
-The current Yandex Cloud VPC plan has a known networking blocker: the console currently disables subnet creation in `ru-central1-b`, while Yandex Cloud documentation says Serverless Containers custom-network integration requires subnets in all availability zones. Resolve that with Yandex Cloud before deploying the backend to a user VPC.
+Object keys use:
 
-Managed PostgreSQL is paid; the console's observed default 2-host Standard estimate was 11,882.88 ₽/month including VAT. Review the live cost breakdown and Terraform plan with the user before any resource creation.
+```text
+orgs/<orgId>/stores/<storeId>/<relative-file-path>
+```
 
-The production Easy app and `main` branch must remain unchanged until the new version passes visual, business, multi-device and offline acceptance tests.
+The helper currently permits JPEG, PNG, WebP and PDF, up to 10 MiB. The caller must get `orgId` and `storeId` from the authenticated server-side principal; never accept scope IDs directly from an untrusted client.
 
+## Not ready for production
 
-## Authoritative deployment target — updated 2026-12-04
+Do not point the application to this backend or disable Firebase yet. These gates still need to pass:
 
-The PostgreSQL scaffold described earlier in this README is now a **provisional prototype only**, not the production architecture. The user has set a strict recurring budget target of no more than 500 RUB/month. The previous Managed PostgreSQL proposal (11,882.88 RUB/month for the smallest standard two-host cluster) was rejected and removed from active Terraform.
+1. Login, access-token signing, refresh-token rotation, account disable/deletion handling and secure user provisioning.
+2. Server-side role/org/store access policy for every root and file operation.
+3. Full RTDB reference/snapshot compatibility, multi-location transactions, query behavior and reconnectable listeners.
+4. Transactional server-side sale, return, expense, cash, stock, payroll and shift operations with idempotent offline replay.
+5. Cloud Function + API Gateway integration, request limits, metering and budget tests.
+6. Fresh live Firebase export and safe data import/reconciliation. Do not use the old public repository export as production migration input.
+7. File inventory, R2 legacy object export, copy to Yandex Object Storage and SHA-256/count verification.
+8. Visual/business/multi-device/offline acceptance tests and an approved authenticated Terraform plan/cost estimate before any cloud resource creation.
 
-Production target is Yandex Cloud Functions (Node.js 22) + API Gateway + YDB Serverless + private Yandex Object Storage for all product photos, attachments and files. The current PostgreSQL pool, SQL migration runner and SQL schema must be replaced with YDB Node.js SDK/YQL before deployment. Generic Firebase path, push-ID and scrypt helpers may be reused after review. The current HTTP server is health-only and is not a production API.
-
-See docs/EASY2_BUDGET_PLAN.md, docs/EASY2_BACKEND_CONTRACT.md and infra/yandex-cloud/README.md for the authoritative architecture, free-tier limits, budget controls and deployment gates. Free tier is shared at billing-account level and is not a hard spending cap. Do not promise an actual bill <=500 RUB until load tests and headroom checks are complete.
-
-
-## Photo storage cost decision — 2026-12-04
-
-Use the Yandex Object Storage bucket defined in Terraform for every Easy 2.0 file. The old Cloudflare R2 Worker is legacy only; export its current objects, upload to Yandex, verify counts and SHA-256 and then switch the app. Do not keep R2 as a second active storage provider.
-
-Object Storage is private. Backend calls the Yandex S3 API using the runtime service-account IAM token; never expose that token to the browser. The Yandex docs recommend IAM-token authentication. Pre-signed URLs require static access keys, so use them only after a secure Lockbox/rotation design is approved; otherwise proxy files through the backend. Validate user/org/store scope, allowed object-key prefix, MIME type and size.
+The old PostgreSQL files and migration are historical prototype material only; do not run them.
