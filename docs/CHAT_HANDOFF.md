@@ -811,3 +811,37 @@ Implement a clean `backend/src/clean/shifts.js` service and tests first, then ex
 6. Decide whether legacy offline shift-open and salary accrual-on-close are to be migrated in separate explicit steps.
 
 Keep `docs/CHAT_HANDOFF.md` and `docs/CHAT_LOG.md` updated on every significant commit. Read this recovery audit first in the next chat.
+
+
+---
+
+# Current checkpoint — 2026-12-04: backend shifts block
+
+This checkpoint supersedes the older recovery-audit statements above that described shift service/routes/tests as not implemented.
+
+## Verified code state
+- Repository: `titan1997kostik/easy`
+- Branch: `easy-v2/yandex-cloud`
+- Code commit for this block: [52dea7b](https://github.com/titan1997kostik/easy/commit/52dea7b5d97070fbfa944824eca9d6e6196b0464)
+- CI for that code commit: [run 47325699681](https://github.com/titan1997kostik/easy/actions/runs/47325699681) — success, **122/122 tests**, no failures; syntax checks passed.
+- New files: `backend/src/clean/shifts.js`, `backend/test/clean-shifts.test.js`.
+- Modified: `backend/src/clean/handler.js` (four shift routes and typed error mapping), `backend/package.json` (syntax checks).
+
+## What the shifts backend now does
+1. `POST /api/v1/shifts/open`: accepts `shiftId` UUID, `storeId`, `openingCashKopecks`, optional note; snapshots current cash-ledger balance, saves the counted opening cash and variance, creates the shift and active-store pointer in one transaction.
+2. `POST /api/v1/shifts/close`: accepts `shiftId`, `storeId`, counted `closingCashKopecks`, optional note; calculates expected closing cash as opening counted cash plus signed cash-ledger movements since opening; stores counted/expected/variance/close user/time and removes active pointer atomically.
+3. `GET /api/v1/shifts?storeId=...&limit=...`: scoped shift history. Sellers automatically resolve to their assigned store; an all-store administrator must name a store.
+4. `GET /api/v1/shifts/report?storeId=...&shiftId=...`: shift snapshot and cash movements grouped by ledger entry type. Closed reports cap movements at `closed_at`.
+
+Authorization: seller can work only in the assigned store and close/read their own shifts. Admin can close another employee's shift; this is audited as an override. One active shift per org/store is enforced by `app_active_shifts` primary key in the same YDB transaction. Open/close use request hashes and UUID IDs for idempotency/conflict protection.
+
+## Tests and limitations
+The new tests cover open snapshot/variance/replay, active-shift uniqueness, reconciliation of cash sale + return + cash expense, report end-time bound, close replay/conflict, seller ownership, admin override and audit, validation and store scope. CI uses fake YDB executors; it does not prove production YDB serializability or end-to-end API behavior.
+
+**Still not implemented for shift parity:** frontend controls/screens, collection/deposit and manual till adjustment workflows, legacy same-day reopen one-time admin permission, offline open queue/replay, close preconditions involving outstanding tasks, payroll accrual on close, live YDB concurrency tests. Do not describe the full shift feature as complete.
+
+## Next discrete implementation block
+Build the frontend shift UI only: current shift state, opening cash count form, closing cash count form, shift history and per-shift cash report/variance. Use the existing four API routes and selected store. Keep API disabled in configuration and do not deploy. Treat cash collections/adjustments, offline reopen queue, legacy task checks and salary accrual as later separate blocks.
+
+## Release boundary
+Branch remains `easy-v2/yandex-cloud`. API feature gate stays disabled; no live YDB acceptance or deployment. Legacy `main`, production Firebase, Android production URL and live Yandex Cloud resources remain unchanged.
