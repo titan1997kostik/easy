@@ -22,34 +22,31 @@ function createFakeYdb() {
     transactionCount: 0
   };
 
-  function bind(state) {
+  function bind(getState, onCommit = null) {
     const sql = async (strings, ...values) => {
-      const query = strings.join(" ").replace(/\s+/gu, " ").trim();
+      const state = getState();
+      const query = strings.join(" ").replace(/\\s+/gu, " ").trim();
 
       if (query.includes("SELECT next_event_id FROM easy_root_state")) {
         const value = state.rootState.get(values[0]);
         return [value === undefined ? [] : [{ next_event_id: value }]];
       }
-
       if (query.includes("SELECT payload, revision FROM easy_entities")) {
         const row = state.entities.get(JSON.stringify([values[0], values[1]]));
         return [row ? [{ ...row }] : []];
       }
-
       if (query.includes("SELECT scope_key, revision FROM easy_entities")) {
         const root = values[0];
         return [Array.from(state.entities.values())
           .filter((row) => row.root === root)
           .map((row) => ({ scope_key: row.scope_key, revision: row.revision }))];
       }
-
       if (query.includes("SELECT scope_key, payload FROM easy_entities")) {
         const root = values[0];
         return [Array.from(state.entities.values())
           .filter((row) => row.root === root)
           .map((row) => ({ scope_key: row.scope_key, payload: row.payload }))];
       }
-
       if (query.includes("SELECT event_id, scope_key, path")) {
         const [root, cursor, limit] = values;
         const rows = (state.rootEvents.get(root) || [])
@@ -58,7 +55,6 @@ function createFakeYdb() {
           .slice(0, Number(limit));
         return [rows.map((row) => ({ ...row }))];
       }
-
       if (query.includes("SELECT event_id, path, change_type")) {
         const [root, scopeKey, cursor, limit] = values;
         const rows = (state.scopeEvents.get(JSON.stringify([root, scopeKey])) || [])
@@ -67,12 +63,10 @@ function createFakeYdb() {
           .slice(0, Number(limit));
         return [rows.map((row) => ({ ...row }))];
       }
-
       if (query.startsWith("UPSERT INTO easy_root_state")) {
         state.rootState.set(values[0], BigInt(values[1]));
         return [[]];
       }
-
       if (query.startsWith("UPSERT INTO easy_entities")) {
         const [root, scopeKey, payload, revision] = values;
         state.entities.set(JSON.stringify([root, scopeKey]), {
@@ -80,7 +74,6 @@ function createFakeYdb() {
         });
         return [[]];
       }
-
       if (query.startsWith("UPSERT INTO easy_change_events")) {
         const [root, scopeKey, eventId, path, changeType, revision] = values;
         const key = JSON.stringify([root, scopeKey]);
@@ -92,7 +85,6 @@ function createFakeYdb() {
         state.scopeEvents.set(key, rows);
         return [[]];
       }
-
       if (query.startsWith("UPSERT INTO easy_root_change_events")) {
         const [root, eventId, scopeKey, path, changeType, revision] = values;
         const rows = state.rootEvents.get(root) || [];
@@ -103,36 +95,38 @@ function createFakeYdb() {
         state.rootEvents.set(root, rows);
         return [[]];
       }
-
       if (query.startsWith("DELETE FROM easy_entities WHERE root =") &&
           query.includes("AND scope_key =")) {
         state.entities.delete(JSON.stringify([values[0], values[1]]));
         return [[]];
       }
-
       if (query.startsWith("DELETE FROM easy_entities WHERE root =")) {
         for (const [key, row] of state.entities) {
           if (row.root === values[0]) state.entities.delete(key);
         }
         return [[]];
       }
-
       throw new Error("Unexpected fake YDB statement: " + query);
     };
 
     sql.begin = async (callback) => {
-      const draft = cloneState(state);
-      const tx = bind(draft);
+      const draft = cloneState(getState());
+      const tx = bind(() => draft);
       const result = await callback(tx);
-      context.state = draft;
-      context.transactionCount += 1;
+      if (onCommit) onCommit(draft);
       return result;
     };
-
     return sql;
   }
 
-  return { sql: bind(context.state), context };
+  const sql = bind(
+    () => context.state,
+    (draft) => {
+      context.state = draft;
+      context.transactionCount += 1;
+    }
+  );
+  return { sql, context };
 }
 
 test("stores Firebase root children as separate YDB entities and reconstructs root reads", async () => {
