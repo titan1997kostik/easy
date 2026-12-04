@@ -11,6 +11,11 @@ const statements = [
     AUTO_PARTITIONING_BY_SIZE = ENABLED,
     AUTO_PARTITIONING_PARTITION_SIZE_MB = 256
   );`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS easy_root_state (
+    root Utf8 NOT NULL,
+    next_event_id Int64 NOT NULL,
+    PRIMARY KEY (root)
+  );`,
   (sql) => sql`CREATE TABLE IF NOT EXISTS easy_change_events (
     root Utf8 NOT NULL,
     scope_key Utf8 NOT NULL,
@@ -84,4 +89,4 @@ export async function ensureYdbSchema(sql) {
   for (const execute of statements) await execute(sql);
 }
 
-export const YDB_SCHEMA_VERSION = "006";
+export const YDB_SCHEMA_VERSION = "007";
