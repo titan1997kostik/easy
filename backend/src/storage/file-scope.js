@@ -1,5 +1,5 @@
-const ORG_ID_RE = /^[A-Za-z0-9_-]{1,128}$/u;
-const PRODUCT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/u;
+const ORG_ID_RE = /^[A-Za-z0-9_-]{1,64}$/u;
+const PRODUCT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/u;
 const PHOTO_KEY_RE = /^stock-products\/([A-Za-z0-9_-]{1,128})\/([A-Za-z0-9_-]{1,128})\/([0-9a-f-]{36})\.(jpg|png|webp)$/iu;
 
 export class FileScopeError extends Error {
@@ -12,7 +12,7 @@ export class FileScopeError extends Error {
 
 export function normalizeOrgId(value) {
   if (typeof value !== "string" || !ORG_ID_RE.test(value)) {
-    throw new FileScopeError("Organization scope is invalid.");
+    throw new FileScopeError("Organization or store scope is invalid.");
   }
   return value;
 }
