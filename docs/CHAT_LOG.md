@@ -453,3 +453,8 @@ YDB/bucket/API Gateway/Function в target folder не созданы; schema н�
 Изменены backend photo error handling/tests, multi-item sales UI/CSS, multi-item backend test и backend-check workflow. Legacy `main`, root production UI, Firebase, Android URL и Yandex Cloud resources не менялись. YDB integration test/live deployment всё ещё нет; API URL пустой и флаги выключены.
 
 Следующий этап: составить screen/feature parity matrix по старому Easy; затем продолжить POS-сценарии (проверить split payment), returns/refunds, shifts/cash reconciliation, purchases/suppliers, stock transfers, payroll/recurring expenses/analytics, offline/realtime sync. Не считать Easy 2.0 полным clone: несколько важных сценариев ещё отсутствуют.
+
+
+## 2026-12-04 — feature parity inventory added
+
+В legacy `main/index.html` подтверждены 16 главных разделов меню: dashboard, sale, sales history, expenses, cash, analytics, tasks, achievements, breaks, audit, staff, stores, salary, purchase plan, costs, organizations. У нового clean frontend пока 7 разделов: overview, sales, products, stock, finance, team, settings. Чтобы планировать миграцию по реальным страницам, создана таблица `docs/EASY2_FEATURE_PARITY.md`: сопоставление legacy/clean, статусы partial/not implemented, cross-cutting offline/realtime/permissions и этапы реализации. Отдельно отмечено: таблицы YDB для returns/payroll/shifts/purchases/tasks не означают, что соответствующие UI/API/workflows уже реализованы.
