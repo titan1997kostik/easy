@@ -38,6 +38,12 @@ Upload `index.js` from `yandex-cloud-function/index.js` into the existing functi
 
 The Cloud Function must be callable by the application. Enable **Public function** (or grant `functions.functionInvoker` to `system:allUsers`) so browsers can invoke it. The handler restricts CORS to the EASY GitHub Pages origin and checks the user's EASY credentials before storing a file.
 
+## Portable backup photo reads
+
+The existing `easy-photo-api` function also supports an authenticated `POST` request with `action: "download"`. The request contains the current EASY administrator credentials, target organization, and exact object key. The function checks the user's organization and limits reads to the corresponding `stock-products/<org>/...` prefix, then returns the image bytes as Base64.
+
+This endpoint is used only by the encrypted EASY backup archive. The browser places every downloaded image file into the archive itself. Restore uploads those bytes back through the existing photo upload route and rewrites the saved photo URLs before replacing Firebase data. Deploy the current `yandex-cloud-function/index.js` from the backup branch to the same existing function before using the new archive tools.
+
 ## Request-size limit
 
 Yandex Cloud Functions limits the HTTPS request JSON structure to 3.5 MB. EASY compresses photos to a target of 450 KB and the client/server additionally reject prepared images larger than 2 MB. The original selected photo may be up to 8 MB before client-side compression.
