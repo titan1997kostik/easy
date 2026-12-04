@@ -27,7 +27,7 @@ test("clean schema contains explicit domain tables and no Firebase root tables",
   assert.ok(all.includes("app_expenses"));
   assert.ok(all.includes("app_payroll_entries"));
   assert.ok(all.includes("app_returns"));
-  assert.ok(all.includes("app_shifts"));
+  assert.ok(all.includes("app_store_shifts"));
   assert.ok(all.includes("app_recurring_expenses"));
   assert.ok(!all.includes("easy_entities"));
   assert.ok(!all.includes("firebase"));
