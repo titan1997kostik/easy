@@ -372,10 +372,10 @@ export function createCleanSalesService(sql) {
       .digest("hex");
     const orgId = normalizeId(principal.org, "Organization");
     const { storeId } = await getStore(sql, principal, input.storeId);
-    const [previous] = await sql\`SELECT sale_id, status, total_kopecks,
+    const [previous] = await sql`SELECT sale_id, status, total_kopecks,
       request_hash, payment_breakdown_json
       FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
-        AND return_id = ${returnId};\`;
+        AND return_id = ${returnId};`;
     if (previous?.[0]) {
       if (String(previous[0].request_hash) !== requestHash ||
           String(previous[0].sale_id) !== saleId) {
@@ -392,10 +392,10 @@ export function createCleanSalesService(sql) {
     try {
       let result;
       await sql.begin({ idempotent: true }, async (tx) => {
-        const [existingReturn] = await tx\`SELECT sale_id, status, total_kopecks,
+        const [existingReturn] = await tx`SELECT sale_id, status, total_kopecks,
           request_hash, payment_breakdown_json
           FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND return_id = ${returnId};\`;
+            AND return_id = ${returnId};`;
         if (existingReturn?.[0]) {
           if (String(existingReturn[0].request_hash) !== requestHash ||
               String(existingReturn[0].sale_id) !== saleId) {
@@ -410,20 +410,20 @@ export function createCleanSalesService(sql) {
           return;
         }
 
-        const [sales] = await tx\`SELECT sale_id, status, subtotal_kopecks,
+        const [sales] = await tx`SELECT sale_id, status, subtotal_kopecks,
           total_kopecks, currency
           FROM app_sales WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId};\`;
+            AND sale_id = ${saleId};`;
         const sale = sales?.[0];
         if (!sale) throw new CleanSalesError("Sale was not found in this store.", 404, "sale_not_found");
         if (!["paid", "partially_returned"].includes(String(sale.status))) {
           throw new CleanSalesError("This sale has no remaining items to return.", 409, "sale_not_returnable");
         }
 
-        const [activeReturns] = await tx\`SELECT return_id, total_kopecks,
+        const [activeReturns] = await tx`SELECT return_id, total_kopecks,
           payment_breakdown_json
           FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId} AND status = "returned";\`;
+            AND sale_id = ${saleId} AND status = "returned";`;
         const activeReturnItems = [];
         const priorRefundByMethod = new Map();
         let priorReturnedTotal = 0;
@@ -446,19 +446,19 @@ export function createCleanSalesService(sql) {
             }
             priorRefundByMethod.set(method, (priorRefundByMethod.get(method) || 0) + amount);
           }
-          const [items] = await tx\`SELECT product_id, quantity
+          const [items] = await tx`SELECT product_id, quantity
             FROM app_return_items WHERE org_id = ${orgId} AND store_id = ${storeId}
-              AND return_id = ${String(activeReturn.return_id)};\`;
+              AND return_id = ${String(activeReturn.return_id)};`;
           activeReturnItems.push(...(items || []));
         }
 
-        const [saleItems] = await tx\`SELECT line_id, product_id,
+        const [saleItems] = await tx`SELECT line_id, product_id,
           product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks
           FROM app_sale_items WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId} ORDER BY product_id;\`;
-        const [salePayments] = await tx\`SELECT payment_method, amount_kopecks
+            AND sale_id = ${saleId} ORDER BY product_id;`;
+        const [salePayments] = await tx`SELECT payment_method, amount_kopecks
           FROM app_sale_payments WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId};\`;
+            AND sale_id = ${saleId};`;
         const lines = saleItems || [];
         const originalPayments = (salePayments || []).map((row) => ({
           paymentMethod: String(row.payment_method),
@@ -560,9 +560,9 @@ export function createCleanSalesService(sql) {
               unitPriceKopecks: Number(line.unit_price_kopecks),
               lineTotalKopecks: lineReturnTotal
             });
-            const [balances] = await tx\`SELECT quantity FROM app_stock_balances
+            const [balances] = await tx`SELECT quantity FROM app_stock_balances
               WHERE org_id = ${orgId} AND store_id = ${storeId}
-                AND product_id = ${productId};\`;
+                AND product_id = ${productId};`;
             const before = Number(balances?.[0]?.quantity || 0);
             const after = before + quantity;
             if (!Number.isSafeInteger(after) || after > MAX_QUANTITY) {
@@ -621,60 +621,60 @@ export function createCleanSalesService(sql) {
 
         const returnStatus = returnedAll ? "returned" : "partially_returned";
         const paymentBreakdownJson = JSON.stringify(currentPaymentBreakdown);
-        await tx\`INSERT INTO app_returns
+        await tx`INSERT INTO app_returns
           (org_id, store_id, return_id, sale_id, status, total_kopecks,
            currency, reason, actor_user_id, request_hash, payment_breakdown_json,
            created_at, updated_at)
           VALUES (${orgId}, ${storeId}, ${returnId}, ${saleId}, "returned",
             ${currentReturnTotal}, ${String(sale.currency)}, ${reason}, ${principal.sub},
             ${requestHash}, ${paymentBreakdownJson},
-            CurrentUtcTimestamp(), CurrentUtcTimestamp());\`;
+            CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
 
         for (const line of returnLines) {
-          await tx\`INSERT INTO app_return_items
+          await tx`INSERT INTO app_return_items
             (org_id, store_id, return_id, line_id, product_id,
              product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks)
             VALUES (${orgId}, ${storeId}, ${returnId}, ${randomUUID()},
               ${line.productId}, ${line.productName}, ${line.quantity},
-              ${line.unitPriceKopecks}, ${line.lineTotalKopecks});\`;
+              ${line.unitPriceKopecks}, ${line.lineTotalKopecks});`;
         }
 
         for (const row of stockAfter) {
-          await tx\`UPSERT INTO app_stock_balances
+          await tx`UPSERT INTO app_stock_balances
             (org_id, store_id, product_id, quantity, updated_at)
             VALUES (${orgId}, ${storeId}, ${row.productId}, ${row.after},
-              CurrentUtcTimestamp());\`;
-          await tx\`INSERT INTO app_stock_movements
+              CurrentUtcTimestamp());`;
+          await tx`INSERT INTO app_stock_movements
             (org_id, store_id, movement_id, product_id, related_store_id,
              movement_type, quantity_delta, quantity_after, reason,
              actor_user_id, created_at)
             VALUES (${orgId}, ${storeId}, ${row.movementId}, ${row.productId},
               "", "return", ${row.quantity}, ${row.after},
               ${"Возврат продажи " + saleId}, ${principal.sub},
-              CurrentUtcTimestamp());\`;
+              CurrentUtcTimestamp());`;
         }
 
         const cashMethods = new Set(["cash", "cash_check", "cash_no_check"]);
         for (const payment of currentPaymentBreakdown.filter((row) => cashMethods.has(row.paymentMethod))) {
-          await tx\`INSERT INTO app_cash_entries
+          await tx`INSERT INTO app_cash_entries
             (org_id, store_id, entry_id, entry_type, amount_kopecks,
              currency, note, actor_user_id, created_at)
             VALUES (${orgId}, ${storeId}, ${randomUUID()}, "sale_return",
               ${-payment.amountKopecks}, ${String(sale.currency)},
               ${"Возврат продажи " + saleId + " · " + payment.paymentMethod},
-              ${principal.sub}, CurrentUtcTimestamp());\`;
+              ${principal.sub}, CurrentUtcTimestamp());`;
         }
 
-        await tx\`UPDATE app_sales SET status = ${returnStatus},
+        await tx`UPDATE app_sales SET status = ${returnStatus},
           updated_at = CurrentUtcTimestamp()
-          WHERE org_id = ${orgId} AND store_id = ${storeId} AND sale_id = ${saleId};\`;
-        await tx\`UPSERT INTO app_audit_events
+          WHERE org_id = ${orgId} AND store_id = ${storeId} AND sale_id = ${saleId};`;
+        await tx`UPSERT INTO app_audit_events
           (org_id, event_id, actor_user_id, entity_type, entity_id,
            action, details_json, created_at)
           VALUES (${orgId}, ${randomUUID()}, ${principal.sub}, "sale_return",
             ${returnId}, "created",
             ${JSON.stringify({ saleId, storeId, totalKopecks: currentReturnTotal, itemCount: returnLines.length })},
-            CurrentUtcTimestamp());\`;
+            CurrentUtcTimestamp());`;
         result = {
           returnId, saleId,
           totalKopecks: currentReturnTotal,
@@ -686,9 +686,9 @@ export function createCleanSalesService(sql) {
       return result;
     } catch (error) {
       if (error instanceof CleanSalesError) throw error;
-      const [replayed] = await sql\`SELECT sale_id, status, total_kopecks,
+      const [replayed] = await sql`SELECT sale_id, status, total_kopecks,
         request_hash FROM app_returns WHERE org_id = ${orgId}
-          AND store_id = ${storeId} AND return_id = ${returnId};\`;
+          AND store_id = ${storeId} AND return_id = ${returnId};`;
       if (replayed?.[0] &&
           String(replayed[0].sale_id) === saleId &&
           String(replayed[0].request_hash) === requestHash) {
