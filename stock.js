@@ -2651,13 +2651,22 @@
     window.stockPrepareForBackup=function(){
       return Promise.all([flushStockOps(),flushMoveQueuePendingOps()]).then(function(){
         var scope=String(org());
-        var stockItems=Object.keys(stockOfflineOps).map(function(k){return stockOfflineOps[k];}).filter(function(op){return op&&String(op.org||'')===scope;});
+        var stockItems=Object.keys(stockOfflineOps).map(function(k){return stockOfflineOps[k];}).filter(Boolean);
         loadMoveQueueLocal(scope);
-        var moveItems=moveQueuePendingOps.filter(function(op){return op&&String(op.org||'')===scope;});
+        var moveIds=Object.create(null);
+        moveQueuePendingOps.forEach(function(op){if(op&&op.id)moveIds[String(op.id)]=true;});
+        try{
+          for(var i=0;i<localStorage.length;i++){
+            var storageKey=localStorage.key(i);
+            if(!storageKey||storageKey.indexOf('easy_stock_move_queue_outbox_v1_')!==0)continue;
+            var queued=JSON.parse(localStorage.getItem(storageKey)||'[]');
+            if(Array.isArray(queued))queued.forEach(function(op){if(op&&op.id)moveIds[String(op.id)]=true;});
+          }
+        }catch(storageError){}
         return {
           stockPending:stockItems.length,
           stockConflicts:stockItems.filter(function(op){return op.state==='conflict';}).length,
-          movePending:moveItems.length
+          movePending:Object.keys(moveIds).length
         };
       });
     };
