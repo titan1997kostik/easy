@@ -19,6 +19,10 @@ import {
   CleanFilesError,
   createCleanFilesService
 } from "./files.js";
+import {
+  CleanShiftsError,
+  createCleanShiftsService
+} from "./shifts.js";
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_CLEAN_ALLOWED_ORIGINS ||
@@ -172,6 +176,10 @@ export async function handleCleanRequest(event = {}, context = {}) {
     "POST /api/v1/sales/returns/cancel",
     "GET /api/v1/finance",
     "POST /api/v1/expenses",
+    "GET /api/v1/shifts",
+    "GET /api/v1/shifts/report",
+    "POST /api/v1/shifts/open",
+    "POST /api/v1/shifts/close",
     "GET /api/v1/users",
     "POST /api/v1/users",
     "POST /api/v1/files/upload-policy",
@@ -284,6 +292,26 @@ export async function handleCleanRequest(event = {}, context = {}) {
       const finance = createCleanFinanceService(client.sql);
       return response(201, await finance.createExpense(principal, body), cors.headers);
     }
+
+    const shifts = createCleanShiftsService(client.sql);
+    if (method === "GET" && path === "/api/v1/shifts") {
+      const storeId = event.queryStringParameters?.storeId;
+      const limit = event.queryStringParameters?.limit;
+      return response(200, {
+        shifts: await shifts.listShifts(principal, { storeId, limit })
+      }, cors.headers);
+    }
+    if (method === "GET" && path === "/api/v1/shifts/report") {
+      const storeId = event.queryStringParameters?.storeId;
+      const shiftId = event.queryStringParameters?.shiftId;
+      return response(200, await shifts.getShiftReport(principal, { storeId, shiftId }), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/shifts/open") {
+      return response(201, await shifts.openShift(principal, body), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/shifts/close") {
+      return response(200, await shifts.closeShift(principal, body), cors.headers);
+    }
     const files = createCleanFilesService(client.sql, {
       iamToken: contextIamToken(context),
       signerServiceAccountId: process.env.OBJECT_STORAGE_SIGNER_SERVICE_ACCOUNT_ID || "",
@@ -310,7 +338,8 @@ export async function handleCleanRequest(event = {}, context = {}) {
     if (error instanceof CleanWorkspaceError ||
         error instanceof CleanSalesError ||
         error instanceof CleanFinanceError ||
-        error instanceof CleanFilesError) {
+        error instanceof CleanFilesError ||
+        error instanceof CleanShiftsError) {
       return response(error.statusCode, { error: error.code }, cors.headers);
     }
     if (error instanceof CleanAuthenticationError) {
