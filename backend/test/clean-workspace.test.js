@@ -53,19 +53,19 @@ function makeDb() {
           .map((row) => ({ ...row }))];
       }
       if (query.startsWith("UPSERT INTO app_stores")) {
-        const [orgId, storeId, name, address, isActive] = values;
+        const [orgId, storeId, name, address] = values;
         state.stores.set(`${orgId}|${storeId}`, {
-          org_id: orgId, store_id: storeId, name, address, is_active: isActive
+          org_id: orgId, store_id: storeId, name, address, is_active: true
         });
         return [[]];
       }
       if (query.startsWith("UPSERT INTO app_products")) {
         const [orgId, productId, sku, name, description, category, unit,
-          priceKopecks, photoKey, isActive, createdBy] = values;
+          priceKopecks, createdBy] = values;
         state.products.set(productId, {
           org_id: orgId, product_id: productId, sku, name, description,
-          category, unit, price_kopecks: priceKopecks, photo_key: photoKey,
-          is_active: isActive, created_by: createdBy
+          category, unit, price_kopecks: priceKopecks, photo_key: null,
+          is_active: true, created_by: createdBy
         });
         return [[]];
       }
