@@ -452,11 +452,12 @@ export function createCleanSalesService(sql) {
         const paymentBreakdownJson = JSON.stringify(payments);
         await tx`INSERT INTO app_returns
           (org_id, store_id, return_id, sale_id, status, total_kopecks,
-           reason, actor_user_id, request_hash, payment_breakdown_json,
+           currency, reason, actor_user_id, request_hash, payment_breakdown_json,
            created_at, updated_at)
           VALUES (${orgId}, ${storeId}, ${returnId}, ${saleId}, "returned",
-            ${totalKopecks}, ${reason}, ${principal.sub}, ${requestHash},
-            ${paymentBreakdownJson}, CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
+            ${totalKopecks}, ${String(sale.currency)}, ${reason}, ${principal.sub},
+            ${requestHash}, ${paymentBreakdownJson},
+            CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
 
         for (const line of lines) {
           await tx`INSERT INTO app_return_items
