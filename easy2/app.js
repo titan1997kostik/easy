@@ -1,11 +1,21 @@
 const config = window.EASY2_CONFIG || { apiBaseUrl: "", apiEnabled: false };
-const state = { session: null, activePage: "overview" };
+const state = {
+  session: null,
+  activePage: "overview",
+  accessToken: "",
+  refreshToken: "",
+  workspace: null,
+  products: [],
+  users: []
+};
 
 const $ = (selector) => document.querySelector(selector);
 const authScreen = $("#auth-screen");
 const workspaceScreen = $("#workspace-screen");
 const authStatus = $("#auth-status");
 const loginButton = $("#login-button");
+const overviewPage = $("#overview-page");
+const placeholderPage = $("#placeholder-page");
 
 function setAuthMessage(message, type = "") {
   authStatus.textContent = message;
@@ -23,10 +33,32 @@ function apiUrl(path) {
   return `${config.apiBaseUrl.replace(/\/+$/u, "")}${path}`;
 }
 
-async function apiRequest(path, { method = "GET", body, token } = {}) {
+async function readResponse(response) {
+  try {
+    return await response.json();
+  } catch {
+    throw new Error("Сервер вернул некорректный ответ.");
+  }
+}
+
+function messageForStatus(status, payload) {
+  const messages = {
+    400: "Проверьте введённые данные.",
+    401: "Сессия завершена. Войдите ещё раз.",
+    403: "У этого аккаунта нет доступа к выбранному разделу.",
+    404: "Запрошенный раздел не найден.",
+    409: "Такая запись уже существует.",
+    413: "Слишком большой запрос.",
+    503: "Сервис Yandex Cloud ещё не включён или временно недоступен."
+  };
+  return messages[status] || payload?.error || "Не удалось выполнить запрос.";
+}
+
+async function sendApi(path, { method = "GET", body, token = "", auth = true } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const bearer = token || (auth ? state.accessToken : "");
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
 
   let response;
   try {
@@ -35,27 +67,88 @@ async function apiRequest(path, { method = "GET", body, token } = {}) {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: "omit",
-      cache: "no-store"
+      cache: "no-store",
+      redirect: "error"
     });
   } catch {
     throw new Error("Не удалось связаться с сервером. Проверьте подключение.");
   }
+  const payload = await readResponse(response);
+  return { response, payload };
+}
 
-  let payload;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new Error("Сервер вернул некорректный ответ.");
+async function refreshSession() {
+  if (!state.refreshToken) throw new Error("Сессия завершена. Войдите ещё раз.");
+  const { response, payload } = await sendApi("/api/v1/auth/refresh", {
+    method: "POST",
+    body: { refreshToken: state.refreshToken },
+    auth: false
+  });
+  if (!response.ok || !payload.accessToken || !payload.refreshToken) {
+    state.accessToken = "";
+    state.refreshToken = "";
+    state.session = null;
+    throw new Error("Сессия завершена. Войдите ещё раз.");
+  }
+  state.accessToken = payload.accessToken;
+  state.refreshToken = payload.refreshToken;
+  return payload;
+}
+
+async function apiRequest(path, { method = "GET", body, auth = true, retry = true } = {}) {
+  const { response, payload } = await sendApi(path, { method, body, auth });
+  if (response.status === 401 && auth && retry &&
+      state.refreshToken && path !== "/api/v1/auth/refresh" &&
+      path !== "/api/v1/auth/login") {
+    await refreshSession();
+    return apiRequest(path, { method, body, auth, retry: false });
   }
   if (!response.ok) {
-    const messages = {
-      401: "Неверный логин или пароль.",
-      403: "У этого аккаунта нет доступа.",
-      503: "Сервис ещё не включён или временно недоступен."
-    };
-    throw new Error(messages[response.status] || payload.error || "Ошибка запроса.");
+    if (response.status === 401) {
+      state.accessToken = "";
+      state.refreshToken = "";
+      state.session = null;
+    }
+    throw new Error(messageForStatus(response.status, payload));
   }
   return payload;
+}
+
+function createElement(tag, className = "", text = "") {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined && text !== null) element.textContent = String(text);
+  return element;
+}
+
+function createField(labelText, input, helpText = "") {
+  const wrapper = createElement("label", "form-field");
+  wrapper.append(createElement("span", "field-label", labelText), input);
+  if (helpText) wrapper.append(createElement("small", "field-help", helpText));
+  return wrapper;
+}
+
+function createInput({ name, type = "text", placeholder = "", required = false, maxLength, value = "" }) {
+  const input = createElement("input", "form-input");
+  input.name = name;
+  input.type = type;
+  input.placeholder = placeholder;
+  input.required = required;
+  if (maxLength) input.maxLength = maxLength;
+  if (value !== undefined) input.value = value;
+  if (type === "password") input.autocomplete = "new-password";
+  return input;
+}
+
+function createActionButton(text, variant = "primary") {
+  const button = createElement("button", `action-button ${variant}`, text);
+  button.type = "submit";
+  return button;
+}
+
+function setStatus(target, text, type = "") {
+  target.textContent = text || "";
+  target.className = `inline-status ${type}`.trim();
 }
 
 function formatToday() {
@@ -67,26 +160,33 @@ function formatToday() {
   }).format(new Date());
 }
 
-function openWorkspace(user) {
+function openWorkspace(user, workspace) {
   state.session = user;
+  state.workspace = workspace;
   authScreen.hidden = true;
   workspaceScreen.hidden = false;
   const displayName = user.displayName || user.username || "Пользователь";
   $("#user-name").textContent = displayName;
   $("#user-role").textContent = user.isSuperAdmin ? "Главный администратор"
-    : user.role === "admin" ? "Администратор" : "Сотрудник";
+    : user.role === "admin" ? "Администратор" : "Продавец";
   $("#user-avatar").textContent = displayName.slice(0, 1).toUpperCase();
   $("#welcome-heading").textContent = `Здравствуйте, ${displayName}!`;
   $("#current-date").textContent = formatToday();
   $("#cloud-status-text").textContent = "Сессия активна";
   $("#cloud-status-text").previousElementSibling.classList.add("connected");
+  renderCurrentPage();
 }
 
 function closeWorkspace() {
   state.session = null;
+  state.workspace = null;
+  state.products = [];
+  state.users = [];
   workspaceScreen.hidden = true;
   authScreen.hidden = false;
   $("#password").value = "";
+  $("#cloud-status-text").textContent = "Ожидает подключения";
+  $("#cloud-status-text").previousElementSibling.classList.remove("connected");
   setAuthMessage(apiReady()
     ? "Введите данные учётной записи."
     : "Подключение к новой базе Yandex Cloud ещё не включено.");
@@ -94,31 +194,345 @@ function closeWorkspace() {
 
 const pageDetails = {
   overview: ["Обзор", "Добро пожаловать!", "Начните с настройки своей организации и первого магазина.", "✦"],
-  sales: ["Продажи", "Продажи", "После настройки магазина здесь появятся продажи и история операций.", "↗"],
-  products: ["Товары", "Каталог товаров", "Создайте каталог товаров для новой организации.", "▦"],
-  stock: ["Склад", "Склад и остатки", "Добавьте магазины и внесите начальные остатки.", "▤"],
-  finance: ["Финансы", "Финансы", "Доходы, расходы, касса и отчёты будут в этом разделе.", "₽"],
-  team: ["Сотрудники", "Команда", "Создайте учётные записи и настройте доступ сотрудников.", "♙"],
-  settings: ["Настройки", "Настройки пространства", "Здесь появятся настройки организации, магазинов и прав пользователей.", "⚙"]
+  sales: ["Продажи", "Продажи", "Продажи и кассовые операции появятся после реализации транзакционного API.", "↗"],
+  products: ["Товары", "Каталог товаров", "Создайте каталог товаров своей организации.", "▦"],
+  stock: ["Склад", "Склад и остатки", "Остатки и перемещения будут подключены после готовности складских транзакций.", "▤"],
+  finance: ["Финансы", "Финансы", "Касса, расходы и зарплата появятся после реализации финансовых операций.", "₽"],
+  team: ["Сотрудники", "Команда", "Добавляйте сотрудников и назначайте им магазины.", "♙"],
+  settings: ["Настройки", "Настройки пространства", "Настройки организации и магазинов.", "⚙"]
 };
 
-function selectPage(page) {
-  if (!pageDetails[page]) return;
+function selectNavigation(page) {
   state.activePage = page;
-  const [heading, title, description, icon] = pageDetails[page];
-  $("#page-heading").textContent = heading;
-  $("#welcome-heading").textContent = page === "overview"
-    ? `Здравствуйте, ${state.session?.displayName || "администратор"}!`
-    : title;
-  $("#welcome-description").textContent = description;
+  $("#page-heading").textContent = pageDetails[page][0];
   $("#main-nav").querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.page === page);
   });
-  $("#overview-page").hidden = page !== "overview";
-  $("#placeholder-page").hidden = page === "overview";
-  $("#placeholder-title").textContent = title;
-  $("#placeholder-description").textContent = description;
-  $("#placeholder-icon").textContent = icon;
+}
+
+function renderStoreCard(store) {
+  const card = createElement("article", "record-card");
+  card.append(
+    createElement("strong", "", store.name),
+    createElement("span", "record-meta", store.address || "Адрес не указан")
+  );
+  return card;
+}
+
+function renderOverview() {
+  overviewPage.replaceChildren();
+  const banner = createElement("div", "setup-banner");
+  banner.append(
+    createElement("div", "setup-icon", "✦"),
+    (() => {
+      const copy = createElement("div");
+      copy.append(
+        createElement("b", "", "Чистое рабочее пространство"),
+        createElement("p", "", "Это новая база без старых записей и аккаунтов. Всё, что вы создадите здесь, будет храниться отдельно в Yandex Cloud.")
+      );
+      return copy;
+    })(),
+    createElement("span", "setup-step", "НОВАЯ БАЗА")
+  );
+  overviewPage.append(banner);
+
+  const organization = state.workspace?.organization;
+  const section = createElement("div", "section-heading");
+  const heading = createElement("div");
+  heading.append(
+    createElement("h2", "", organization?.name || "Моя организация"),
+    createElement("p", "", `Валюта: ${organization?.currency || "RUB"} · ${state.workspace?.stores?.length || 0} магазинов`)
+  );
+  section.append(heading);
+  overviewPage.append(section);
+
+  const storesPanel = createElement("section", "module-data-card");
+  const storesHeader = createElement("div", "module-card-header");
+  storesHeader.append(
+    createElement("h3", "", "Магазины"),
+    createElement("span", "record-count", String(state.workspace?.stores?.length || 0))
+  );
+  storesPanel.append(storesHeader);
+
+  const storeList = createElement("div", "record-list");
+  for (const store of state.workspace?.stores || []) storeList.append(renderStoreCard(store));
+  if (!storeList.children.length) {
+    storeList.append(createElement("p", "empty-copy", "Пока нет магазинов. Добавьте первый магазин, чтобы настроить рабочее пространство."));
+  }
+  storesPanel.append(storeList);
+
+  if (state.session?.role === "admin") {
+    const form = createElement("form", "inline-create-form");
+    const storeName = createInput({ name: "name", placeholder: "Название магазина", required: true, maxLength: 100 });
+    const address = createInput({ name: "address", placeholder: "Адрес (необязательно)", maxLength: 200 });
+    const status = createElement("p", "inline-status");
+    const submit = createActionButton("Добавить магазин");
+    form.append(
+      createField("Новый магазин", storeName),
+      createField("Адрес", address),
+      submit,
+      status
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      setStatus(status, "Сохраняем магазин…");
+      try {
+        await apiRequest("/api/v1/stores", {
+          method: "POST",
+          body: { name: storeName.value.trim(), address: address.value.trim() }
+        });
+        state.workspace = await apiRequest("/api/v1/workspace");
+        renderCurrentPage();
+      } catch (error) {
+        setStatus(status, error.message || "Не удалось добавить магазин.", "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    storesPanel.append(form);
+  }
+  overviewPage.append(storesPanel);
+
+  const guide = createElement("div", "empty-info");
+  guide.append(
+    createElement("span", "empty-info-icon", "i"),
+    createElement("span", "", "Сначала настройте магазины, затем добавьте товары и сотрудников. Старые данные сюда не переносятся.")
+  );
+  overviewPage.append(guide);
+}
+
+function renderProducts() {
+  placeholderPage.replaceChildren();
+  const heading = createElement("div", "section-heading");
+  const title = createElement("div");
+  title.append(
+    createElement("h2", "", "Каталог товаров"),
+    createElement("p", "", "Новые товары сохраняются отдельно от старого приложения.")
+  );
+  heading.append(title, createElement("span", "record-count", String(state.products.length)));
+  placeholderPage.append(heading);
+
+  if (state.session?.role === "admin") {
+    const form = createElement("form", "inline-create-form product-form");
+    const sku = createInput({ name: "sku", placeholder: "Артикул (необязательно)", maxLength: 64 });
+    const name = createInput({ name: "name", placeholder: "Название товара", required: true, maxLength: 160 });
+    const category = createInput({ name: "category", placeholder: "Категория", maxLength: 80, value: "Без категории" });
+    const unit = createInput({ name: "unit", placeholder: "Единица измерения", maxLength: 16, value: "шт" });
+    const price = createInput({ name: "price", type: "number", placeholder: "0,00", required: true });
+    price.min = "0";
+    price.step = "0.01";
+    const description = createElement("textarea", "form-input");
+    description.name = "description";
+    description.placeholder = "Описание";
+    description.maxLength = 1000;
+    description.rows = 2;
+    const status = createElement("p", "inline-status");
+    const submit = createActionButton("Сохранить товар");
+    form.append(
+      createField("Артикул", sku),
+      createField("Название", name),
+      createField("Категория", category),
+      createField("Единица", unit),
+      createField("Цена, ₽", price),
+      createField("Описание", description),
+      submit,
+      status
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const amount = Number(price.value);
+      if (!Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) !== amount * 100) {
+        setStatus(status, "Цена должна быть указана с точностью до копеек.", "error");
+        return;
+      }
+      submit.disabled = true;
+      setStatus(status, "Сохраняем товар…");
+      try {
+        await apiRequest("/api/v1/products", {
+          method: "POST",
+          body: {
+            sku: sku.value.trim(),
+            name: name.value.trim(),
+            category: category.value.trim() || "Без категории",
+            unit: unit.value.trim() || "шт",
+            description: description.value.trim(),
+            priceKopecks: Math.round(amount * 100)
+          }
+        });
+        state.products = (await apiRequest("/api/v1/products")).products || [];
+        renderCurrentPage();
+      } catch (error) {
+        setStatus(status, error.message || "Не удалось сохранить товар.", "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    placeholderPage.append(form);
+  }
+
+  const list = createElement("div", "record-list product-list");
+  for (const product of state.products) {
+    const card = createElement("article", "record-card product-record");
+    const amount = (product.priceKopecks / 100).toLocaleString("ru-RU", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+    card.append(
+      createElement("strong", "", product.name),
+      createElement("span", "record-meta", [product.sku, product.category, product.unit].filter(Boolean).join(" · ")),
+      createElement("b", "record-price", `${amount} ₽`)
+    );
+    list.append(card);
+  }
+  if (!state.products.length) list.append(createElement("p", "empty-copy", "Каталог пока пуст. Здесь появятся только товары, добавленные в новую систему."));
+  placeholderPage.append(list);
+}
+
+function renderTeam() {
+  placeholderPage.replaceChildren();
+  const heading = createElement("div", "section-heading");
+  const title = createElement("div");
+  title.append(
+    createElement("h2", "", "Сотрудники"),
+    createElement("p", "", "Каждому сотруднику назначается отдельный логин и один магазин.")
+  );
+  heading.append(title, createElement("span", "record-count", String(state.users.length)));
+  placeholderPage.append(heading);
+
+  if (state.session?.role === "admin") {
+    const form = createElement("form", "inline-create-form team-form");
+    const username = createInput({ name: "username", placeholder: "Логин", required: true, maxLength: 128 });
+    username.autocapitalize = "none";
+    const displayName = createInput({ name: "displayName", placeholder: "Имя сотрудника", required: true, maxLength: 100 });
+    const password = createInput({ name: "password", type: "password", placeholder: "Не менее 12 символов", required: true, maxLength: 1024 });
+    const role = createElement("select", "form-input");
+    const sellerOption = createElement("option", "", "Продавец");
+    sellerOption.value = "seller";
+    role.append(sellerOption);
+    if (state.session.isSuperAdmin) {
+      const adminOption = createElement("option", "", "Администратор");
+      adminOption.value = "admin";
+      role.append(adminOption);
+    }
+    const store = createElement("select", "form-input");
+    store.required = true;
+    for (const item of state.workspace?.stores || []) {
+      const option = createElement("option", "", item.name);
+      option.value = item.id;
+      store.append(option);
+    }
+    const status = createElement("p", "inline-status");
+    const submit = createActionButton("Создать учётную запись");
+    form.append(
+      createField("Логин", username),
+      createField("Имя", displayName),
+      createField("Пароль", password, "Минимум 12 символов. Пароль не будет показан в списке сотрудников."),
+      createField("Роль", role),
+      createField("Магазин", store),
+      submit,
+      status
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!store.value) {
+        setStatus(status, "Сначала добавьте магазин.", "error");
+        return;
+      }
+      submit.disabled = true;
+      setStatus(status, "Создаём учётную запись…");
+      try {
+        await apiRequest("/api/v1/users", {
+          method: "POST",
+          body: {
+            username: username.value.trim(),
+            displayName: displayName.value.trim(),
+            password: password.value,
+            role: role.value,
+            storeId: store.value
+          }
+        });
+        state.users = (await apiRequest("/api/v1/users")).users || [];
+        renderCurrentPage();
+      } catch (error) {
+        setStatus(status, error.message || "Не удалось создать учётную запись.", "error");
+      } finally {
+        submit.disabled = false;
+        password.value = "";
+      }
+    });
+    placeholderPage.append(form);
+  }
+
+  const list = createElement("div", "record-list");
+  for (const user of state.users) {
+    const card = createElement("article", "record-card");
+    card.append(
+      createElement("strong", "", user.displayName),
+      createElement("span", "record-meta", `${user.username} · ${user.role === "admin" ? "Администратор" : "Продавец"} · ${user.storeId}`)
+    );
+    list.append(card);
+  }
+  if (!state.users.length) list.append(createElement("p", "empty-copy", "Пока кроме вас нет сотрудников новой системы."));
+  placeholderPage.append(list);
+}
+
+function renderPlaceholder(page) {
+  placeholderPage.replaceChildren();
+  const [heading, title, description, icon] = pageDetails[page];
+  const iconNode = createElement("div", "placeholder-icon", icon);
+  const titleNode = createElement("h2", "", title);
+  const descriptionNode = createElement("p", "", description);
+  placeholderPage.classList.add("placeholder-panel");
+  placeholderPage.append(iconNode, titleNode, descriptionNode,
+    createElement("span", "coming-soon", "ЭТАП РАЗРАБОТКИ"));
+}
+
+async function renderCurrentPage() {
+  selectNavigation(state.activePage);
+  overviewPage.hidden = state.activePage !== "overview";
+  placeholderPage.hidden = state.activePage === "overview";
+  if (state.activePage === "overview") {
+    renderOverview();
+    $("#welcome-heading").textContent = `Здравствуйте, ${state.session?.displayName || "администратор"}!`;
+    $("#welcome-description").textContent = "Организация и магазины новой системы.";
+    return;
+  }
+  if (state.activePage === "products") {
+    try {
+      state.products = (await apiRequest("/api/v1/products")).products || [];
+      renderProducts();
+    } catch (error) {
+      renderPlaceholder("products");
+      placeholderPage.append(createElement("p", "inline-status error", error.message));
+    }
+    return;
+  }
+  if (state.activePage === "team") {
+    try {
+      state.users = (await apiRequest("/api/v1/users")).users || [];
+      renderTeam();
+    } catch (error) {
+      renderPlaceholder("team");
+      placeholderPage.append(createElement("p", "inline-status error", error.message));
+    }
+    return;
+  }
+  renderPlaceholder(state.activePage);
+  $("#welcome-heading").textContent = pageDetails[state.activePage][1];
+  $("#welcome-description").textContent = pageDetails[state.activePage][2];
+}
+
+async function login(username, password) {
+  const result = await apiRequest("/api/v1/auth/login", {
+    method: "POST",
+    body: { username, password },
+    auth: false
+  });
+  state.accessToken = result.accessToken;
+  state.refreshToken = result.refreshToken;
+  const workspace = await apiRequest("/api/v1/workspace");
+  openWorkspace(result.user, workspace);
 }
 
 $("#login-form").addEventListener("submit", async (event) => {
@@ -132,20 +546,13 @@ $("#login-form").addEventListener("submit", async (event) => {
   loginButton.textContent = "Проверяем данные…";
   setAuthMessage("Подключаемся к новой базе…");
   try {
-    const result = await apiRequest("/api/v1/auth/login", {
-      method: "POST",
-      body: {
-        username: $("#username").value.trim(),
-        password: $("#password").value
-      }
-    });
-    // Tokens are held in memory only in this initial shell. Do not persist them in localStorage.
-    state.accessToken = result.accessToken;
-    state.refreshToken = result.refreshToken;
-    openWorkspace(result.user);
+    await login($("#username").value.trim(), $("#password").value);
   } catch (error) {
+    state.accessToken = "";
+    state.refreshToken = "";
     setAuthMessage(error.message || "Не удалось войти.", "error");
   } finally {
+    $("#password").value = "";
     loginButton.disabled = false;
     loginButton.innerHTML = 'Войти <span aria-hidden="true">→</span>';
   }
@@ -153,19 +560,18 @@ $("#login-form").addEventListener("submit", async (event) => {
 
 $("#main-nav").addEventListener("click", (event) => {
   const button = event.target.closest("[data-page]");
-  if (button) selectPage(button.dataset.page);
+  if (!button || !pageDetails[button.dataset.page]) return;
+  state.activePage = button.dataset.page;
+  renderCurrentPage();
 });
 
 $("#logout-button").addEventListener("click", async () => {
   try {
     if (state.accessToken) {
-      await apiRequest("/api/v1/auth/logout", {
-        method: "POST",
-        token: state.accessToken
-      });
+      await apiRequest("/api/v1/auth/logout", { method: "POST" });
     }
   } catch {
-    // Clear the local session even when the network is unavailable.
+    // Clear in-memory session even if the network is unavailable.
   }
   state.accessToken = "";
   state.refreshToken = "";
@@ -182,5 +588,5 @@ if (!apiReady()) {
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./service-worker.js").catch(() => {});
-  });
+  }, { once: true });
 }
