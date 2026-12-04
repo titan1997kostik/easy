@@ -121,7 +121,8 @@ async function uploadPhoto(payload, context) {
 
   const auth = await authenticateUpload(payload);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
-  const iamToken = context && context.token;
+  // Yandex Cloud Functions passes the service-account token as context.token.access_token.
+  const iamToken = context && context.token && context.token.access_token;
   if (!iamToken || typeof iamToken !== 'string') {
     return { status: 503, body: { error: 'В Cloud Function не выдан IAM-токен сервисного аккаунта.' } };
   }
