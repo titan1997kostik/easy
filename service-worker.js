@@ -90,7 +90,7 @@ function handleProductImage(request) {
       // downloading it again on every card re-render or screen revisit.
       if (cached) return cached;
       return fetch(request).then(function(response) {
-        if (response && response.ok && response.type !== 'opaque') {
+        if (response && (response.ok || response.type === 'opaque')) {
           return cache.put(request, response.clone()).then(function() {
             return trimProductImageCache(cache);
           }).then(function() { return response; });
