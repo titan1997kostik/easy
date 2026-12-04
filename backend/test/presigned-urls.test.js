@@ -180,3 +180,47 @@ test("creates a scoped delete URL", async () => {
   assert.equal(policyAction, "s3:DeleteObject");
   assert.equal(result.method, "DELETE");
 });
+
+test("AWS SDK generates an actual private Yandex presigned POST form without network access", async () => {
+  const result = await createStockPhotoUploadPost({
+    iamToken: "t1.test-iam-token-value-long-enough",
+    signerServiceAccountId: "aje-file-signer",
+    bucket: "easy-assets",
+    orgId: "org-a",
+    productId: "product-1",
+    contentType: "image/jpeg",
+    objectId: "123e4567-e89b-12d3-a456-426614174000",
+    fetchImpl: async () => fakeResponse({
+      accessKeyId: credentials.accessKeyId,
+      secret: credentials.secretAccessKey,
+      sessionToken: credentials.sessionToken,
+      expiresAt: credentials.expiresAt
+    })
+  });
+
+  assert.match(result.url, /^https:\/\/storage\.yandexcloud\.net\//u);
+  assert.equal(result.fields.key, key);
+  assert.ok(result.fields["x-amz-security-token"]);
+  assert.equal(result.maxBytes, 8 * 1024 * 1024);
+});
+
+test("AWS SDK generates an actual short-lived read URL using ephemeral credentials", async () => {
+  const result = await createStockPhotoDownloadUrls({
+    iamToken: "t1.test-iam-token-value-long-enough",
+    signerServiceAccountId: "aje-file-signer",
+    bucket: "easy-assets",
+    orgId: "org-a",
+    keys: [key],
+    fetchImpl: async () => fakeResponse({
+      accessKeyId: credentials.accessKeyId,
+      secret: credentials.secretAccessKey,
+      sessionToken: credentials.sessionToken,
+      expiresAt: credentials.expiresAt
+    })
+  });
+
+  const signed = new URL(result.urls[key]);
+  assert.equal(signed.hostname, "storage.yandexcloud.net");
+  assert.equal(signed.searchParams.get("X-Amz-Expires"), String(PRESIGNED_READ_TTL_SECONDS));
+  assert.ok(signed.searchParams.has("X-Amz-Security-Token"));
+});
