@@ -4699,6 +4699,7 @@ function doLogout() {
         try { saveAppDraftNow(); } catch (error) {}
         addAudit('logout', 'Выход из системы');
     }
+    if (typeof closeStockSaleCatalog === 'function') closeStockSaleCatalog(false);
     if (typeof stopSalePurchaseCostsSync === 'function') stopSalePurchaseCostsSync();
     if (typeof stopAdminPersonalTasksListener === 'function') stopAdminPersonalTasksListener();
     if (typeof stopPurchaseQueueSync === 'function') stopPurchaseQueueSync();
@@ -6544,7 +6545,18 @@ function renderStockSalePicker(){
         grid.appendChild(button);
     });
 }
-function openStockSaleCatalog(){var overlay=document.getElementById('stockSaleCatalogOverlay');if(!overlay)return;overlay.classList.add('active');document.body.style.overflow='hidden';}
+function openStockSaleCatalog() {
+    var overlay = document.getElementById('stockSaleCatalogOverlay');
+    if (!overlay) return;
+
+    // The sale form is moved into a workspace page that may be display:none
+    // during navigation. Keep the modal directly under <body> so a hidden
+    // page ancestor cannot hide the product picker after startup.
+    if (overlay.parentNode !== document.body) document.body.appendChild(overlay);
+
+    overlay.classList.add('active');
+    document.body.style.overflow = 'hidden';
+}
 function closeStockSaleCatalog(cancelIfEmpty){var overlay=document.getElementById('stockSaleCatalogOverlay');if(overlay)overlay.classList.remove('active');document.body.style.overflow='';var select=document.getElementById('stockSaleProduct');if(cancelIfEmpty&&(!select||!select.value)){var enabled=document.getElementById('stockSaleEnabled');if(enabled)enabled.checked=false;var panel=document.getElementById('stockSaleFields');if(panel)panel.style.display='none';var gender=document.getElementById('saleGenderField'),details=document.getElementById('prodDetailName'),chooser=document.getElementById('chooseProductButton');if(gender)gender.style.display='';if(details&&details.closest('.form-group'))details.closest('.form-group').style.display='';if(chooser&&chooser.closest('.form-group'))chooser.closest('.form-group').style.display='';}}
 function selectStockSaleProduct(id){
     var select=document.getElementById('stockSaleProduct');
