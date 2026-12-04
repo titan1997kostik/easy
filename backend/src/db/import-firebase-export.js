@@ -38,7 +38,14 @@ function legacyAuthRecord(user, userId) {
   if (!user || typeof user !== "object" || Array.isArray(user)) return null;
   if (user.isSuperAdmin === true || String(userId).startsWith("super_")) return null;
 
-  const username = typeof user.username === "string" ? normalizeUsername(user.username) : "";
+  let username = "";
+  try {
+    if (typeof user.username === "string" && user.username.trim()) {
+      username = normalizeUsername(user.username);
+    }
+  } catch {
+    return null;
+  }
   const password = typeof user.password === "string" ? user.password : "";
   const role = String(user.role || "");
   if (!username || password.length < 4 || password.length > 1024 ||
@@ -137,7 +144,7 @@ async function upsertAuthBatch(sql, batch) {
       await tx`UPSERT INTO easy_auth_users
         (username, user_id, password_hash, role, org_id, store_ids_json,
          profile_json, is_disabled, updated_at)
-        VALUES (${user.username}, ${user.userId}, ${passwordHash},
+        VALUES (${user.username}, ${user.userId}, ${user.passwordHash},
           ${user.role}, ${user.orgId}, ${JSON.stringify(user.storeIds)},
           ${JSON.stringify(user.profile)}, ${user.isDisabled},
           CurrentUtcTimestamp());`;
