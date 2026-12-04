@@ -3,6 +3,10 @@ import {
   CleanAuthenticationError,
   createCleanAuthService
 } from "./auth.js";
+import {
+  CleanWorkspaceError,
+  createCleanWorkspaceService
+} from "./workspace.js";
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_CLEAN_ALLOWED_ORIGINS ||
@@ -137,10 +141,24 @@ export async function handleCleanRequest(event = {}, context = {}) {
     return response(503, { error: "clean_api_not_enabled" }, cors.headers);
   }
 
-  if (!path.startsWith("/api/v1/auth/")) {
+  const authRoutes = new Set([
+    "POST /api/v1/auth/login",
+    "POST /api/v1/auth/refresh",
+    "POST /api/v1/auth/logout",
+    "GET /api/v1/auth/me"
+  ]);
+  const workspaceRoutes = new Set([
+    "GET /api/v1/workspace",
+    "POST /api/v1/stores",
+    "GET /api/v1/products",
+    "POST /api/v1/products",
+    "GET /api/v1/users",
+    "POST /api/v1/users"
+  ]);
+  const route = `${method} ${path}`;
+  if (!authRoutes.has(route) && !workspaceRoutes.has(route)) {
     return response(404, { error: "not_found" }, cors.headers);
   }
-
   if (!["POST", "GET"].includes(method)) {
     return response(405, { error: "method_not_allowed" }, cors.headers);
   }
@@ -187,8 +205,37 @@ export async function handleCleanRequest(event = {}, context = {}) {
       }, cors.headers);
     }
 
+    if (path.startsWith("/api/v1/auth/")) {
+      return response(404, { error: "not_found" }, cors.headers);
+    }
+
+    const principal = await auth.resolveAccessToken(bearerToken(event));
+    const workspace = createCleanWorkspaceService(client.sql);
+    if (method === "GET" && path === "/api/v1/workspace") {
+      return response(200, await workspace.getWorkspace(principal), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/stores") {
+      return response(201, await workspace.createStore(principal, body), cors.headers);
+    }
+    if (method === "GET" && path === "/api/v1/products") {
+      const storeId = event.queryStringParameters?.storeId;
+      return response(200, { products: await workspace.listProducts(principal, { storeId }) }, cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/products") {
+      return response(201, await workspace.createProduct(principal, body), cors.headers);
+    }
+    if (method === "GET" && path === "/api/v1/users") {
+      return response(200, { users: await workspace.listUsers(principal) }, cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/users") {
+      return response(201, await workspace.createUser(principal, body), cors.headers);
+    }
+
     return response(404, { error: "not_found" }, cors.headers);
   } catch (error) {
+    if (error instanceof CleanWorkspaceError) {
+      return response(error.statusCode, { error: error.code }, cors.headers);
+    }
     if (error instanceof CleanAuthenticationError) {
       return response(401, { error: "unauthorized" }, cors.headers);
     }
