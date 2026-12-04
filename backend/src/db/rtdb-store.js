@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { normalizeFirebasePath, splitFirebasePath } from "../lib/firebase-path.js";
 import { PushIdGenerator } from "../lib/push-id.js";
 
@@ -49,23 +48,8 @@ function applyUpdate(value, patch) {
   return result;
 }
 
-let lastEventTime = -1;
-let lastEventSuffix = 0n;
-
-function makeEventId() {
-  const now = Date.now();
-  if (now > lastEventTime) {
-    lastEventTime = now;
-    lastEventSuffix = BigInt(`0x${randomBytes(8).toString("hex")}`);
-  } else {
-    lastEventSuffix += 1n;
-    if (lastEventSuffix > 0xffffffffffffffffn) {
-      lastEventTime += 1;
-      lastEventSuffix = 0n;
-    }
-  }
-  return String(lastEventTime).padStart(13, "0") +
-    lastEventSuffix.toString(16).padStart(16, "0");
+function formatEventId(sequence) {
+  return BigInt(sequence).toString().padStart(20, "0");
 }
 
 function serializePayload(value) {
@@ -90,8 +74,17 @@ async function selectScope(executor, root, scopeKey) {
   return rows?.[0] ?? null;
 }
 
+async function allocateEventId(executor, root) {
+  const [rows] = await executor`SELECT next_event_id
+    FROM easy_root_state WHERE root = ${root};`;
+  const next = BigInt(rows?.[0]?.next_event_id ?? 0) + 1n;
+  await executor`UPSERT INTO easy_root_state (root, next_event_id)
+    VALUES (${root}, ${next});`;
+  return formatEventId(next);
+}
+
 async function appendChange(executor, { root, scopeKey, path, type, revision }) {
-  const eventId = makeEventId();
+  const eventId = await allocateEventId(executor, root);
   await executor`UPSERT INTO easy_change_events
     (root, scope_key, event_id, path, change_type, revision, created_at)
     VALUES (${root}, ${scopeKey}, ${eventId}, ${path}, ${type},
