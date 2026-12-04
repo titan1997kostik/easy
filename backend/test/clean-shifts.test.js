@@ -103,7 +103,7 @@ function makeDb() {
           opening_variance_kopecks: openingVariance,
           closing_cash_kopecks: 0, expected_cash_kopecks: 0, variance_kopecks: 0,
           opening_request_hash: openingHash, closing_request_hash: "",
-          opened_at: new Date(), closed_at: null, note
+          opened_at: new Date(Date.now() - 10000), closed_at: null, note
         });
         return [[]];
       }
