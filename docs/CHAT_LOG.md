@@ -425,3 +425,31 @@ YDB/bucket/API Gateway/Function в target folder не созданы; schema н�
 По актуальным deployment notes live YDB/bucket/schema/admin/API не созданы/не включены; Terraform validate не является live plan/apply. Не выполнять apply, не переключать GitHub Pages/Android и не трогать `main` без проверки плана, бюджета и отдельного согласия. Новый проект остаётся empty-start: старые Firebase users/data/R2 не переносить и не удалять. Репозиторий публичный и содержит исторический Firebase export/риск exposure — не копировать credentials; рекомендовано закрыть repo и ротировать exposed secrets.
 
 В этой сессии изменена только документация передачи контекста; код приложения, старые данные и инфраструктура не менялись.
+
+
+---
+
+## 2026-12-04 — clean photo CI repaired; multi-item checkout started
+
+Продолжил только в `easy-v2/yandex-cloud`.
+
+### Исправлены ошибки CI по фото
+- В `backend/src/clean/files.js` добавлен перевод `FileScopeError` из общей проверки storage-key в `CleanFilesError` clean API. Чужой org scope по-прежнему отклоняется; ошибка остаётся 403/forbidden.
+- В `backend/test/clean-files.test.js` исправлен mock YDB transaction: состояние корректно обновляется после commit; audit mock читает только реальные SQL bind-параметры, а литералы `"product"` и `"photo_linked"` задаются как литералы.
+- Последняя проверка фото fixes: [47320376932](https://github.com/titan1997kostik/easy/actions/runs/47320376932) — success.
+
+### Реализована корзина многотоварной продажи
+- `easy2/app.js`: форма продаж поддерживает несколько разных товаров в одном чеке; изменение количества по каждой строке, удаление строки, скидка на весь чек, пересчёт subtotal/итога; проверка наличия по выбранному магазину на frontend.
+- Продажа отправляет массив `items`, `discountKopecks`, платеж и уникальный UUID на существующий транзакционный endpoint.
+- `easy2/styles.css`: добавлены стили корзины и мобильной компоновки.
+- `backend/test/clean-sales.test.js`: добавлен сценарий двух строк, общей скидки, card payment и атомарного списания двух товарных остатков.
+
+### Улучшен CI coverage frontend
+- `.github/workflows/backend-checks.yml` теперь запускает проверки при push/pull_request с изменениями `easy2/**`. Скрипт `npm run check` проверяет синтаксис clean frontend и backend.
+- CI run [47320594945](https://github.com/titan1997kostik/easy/actions/runs/47320594945) — success.
+- Самый новый полный CI run [47320664443](https://github.com/titan1997kostik/easy/actions/runs/47320664443) — success: **106 tests passed, 0 failed**, syntax checks success.
+
+### Состояние после работы
+Изменены backend photo error handling/tests, multi-item sales UI/CSS, multi-item backend test и backend-check workflow. Legacy `main`, root production UI, Firebase, Android URL и Yandex Cloud resources не менялись. YDB integration test/live deployment всё ещё нет; API URL пустой и флаги выключены.
+
+Следующий этап: составить screen/feature parity matrix по старому Easy; затем продолжить POS-сценарии (проверить split payment), returns/refunds, shifts/cash reconciliation, purchases/suppliers, stock transfers, payroll/recurring expenses/analytics, offline/realtime sync. Не считать Easy 2.0 полным clone: несколько важных сценариев ещё отсутствуют.
