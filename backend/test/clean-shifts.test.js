@@ -59,10 +59,13 @@ function makeDb() {
         return [row ? [{ ...row }] : []];
       }
       if (query.includes("from app_store_shifts")) {
-        const rows = [...current.shifts.values()]
-          .filter((row) => row.org_id === String(values[0]) && row.store_id === String(values[1]))
-          .sort((a, b) => b.opened_at - a.opened_at)
-          .slice(0, Number(values[2]));
+        let rows = [...current.shifts.values()]
+          .filter((row) => row.org_id === String(values[0]) && row.store_id === String(values[1]));
+        if (query.includes("and opened_by =")) {
+          rows = rows.filter((row) => row.opened_by === String(values[2]));
+        }
+        const limit = Number(values[query.includes("and opened_by =") ? 3 : 2]);
+        rows = rows.sort((a, b) => b.opened_at - a.opened_at).slice(0, limit);
         return [rows.map((row) => ({ ...row }))];
       }
       if (query.includes("from app_cash_entries") && query.includes("group by entry_type")) {
@@ -323,6 +326,26 @@ test("shift identifiers, store boundaries and cash amounts are validated", async
     CleanShiftsError
   );
   assert.equal(db.state.shifts.size, 0);
+});
+
+
+test("seller shift history contains only shifts opened by that seller", async () => {
+  const db = makeDb();
+  const service = createCleanShiftsService(db.sql);
+  await service.openShift(seller, {
+    shiftId: SHIFT_A, storeId: "store-a", openingCashKopecks: 50000
+  });
+  await service.closeShift(seller, {
+    shiftId: SHIFT_A, storeId: "store-a", closingCashKopecks: 50000
+  });
+  await service.openShift(admin, {
+    shiftId: SHIFT_B, storeId: "store-a", openingCashKopecks: 50000
+  });
+
+  const sellerHistory = await service.listShifts(seller, { limit: 10 });
+  const adminHistory = await service.listShifts(admin, { storeId: "store-a", limit: 10 });
+  assert.deepEqual(sellerHistory.map((row) => row.id), [SHIFT_A]);
+  assert.deepEqual(adminHistory.map((row) => row.id).sort(), [SHIFT_A, SHIFT_B].sort());
 });
 
 test("shift history is limited to the caller's store", async () => {
