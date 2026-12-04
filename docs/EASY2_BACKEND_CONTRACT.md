@@ -15,9 +15,9 @@ The observed Firebase roots, nested path conventions, operation counts, query fi
 
 ## Data model
 
-The first compatibility release stores one JSONB document per original top-level RTDB root in `easy2.rtdb_roots`. The document keeps Firebase child keys and nested object structure. A revision number changes atomically with every committed mutation.
+The production compatibility layer uses YDB Serverless and stores entities partitioned by original RTDB root plus entity key. Each record preserves the original root/path/key and a JSON payload for unknown fields, with revision/updated metadata. Do not store a whole hot RTDB root in one YDB row.
 
-This is a compatibility-first model, not the final normalized domain schema. It simplifies preserving unknown fields and existing reads, but operations against one hot root serialize on a PostgreSQL row lock. Load tests will determine whether hot roots such as sales/stock need a sharded persistence layout later.
+This is a compatibility-first model, not the final normalized domain schema. Choose partition keys to avoid hot partitions for sales, stock balances, cash, payroll and store shifts. Measure RU cost and transaction contention under concurrent store/device load.
 
 Auxiliary tables:
 
@@ -51,7 +51,7 @@ The browser-facing adapter should present the subset of Firebase RTDB methods th
 - Queries: `orderByChild`, `startAt`, `limitToLast` (currently observed ordering keys include `syncUpdatedAt`, `createdAt`, and `lastModified`).
 - Listeners: `value`, `child_added`, `child_changed` backed by a durable event cursor; reconnects must resume after the last acknowledged event ID.
 
-Multi-location updates spanning different roots must run in one SQL transaction. Lock affected roots in stable lexical order to prevent deadlocks, validate the full operation, persist the updated JSONB roots, write the event records and idempotency receipt, then commit.
+Multi-location updates spanning related entities must run in one YDB transaction. Validate the full operation, write the affected records, event cursor and idempotency receipt atomically, and preserve ordering across dependent operations.
 
 A transaction callback runs in the client and cannot be trusted as a server-side business invariant. The generic adapter may use optimistic compare-and-swap, but money, stock, payroll, return and cash invariants must move into explicit server-side domain commands with validation and SQL locking.
 
@@ -110,7 +110,7 @@ Before migration cut-over, build integration tests for:
 
 No API Gateway or Serverless Container should be deployed until all of these are true:
 
-- VPC routing from Serverless Containers to PostgreSQL is confirmed with Yandex Cloud. The target folder currently disables subnet creation in `ru-central1-b`, while the Serverless Containers custom-network documentation requires a subnet in every availability zone.
+- YDB Serverless from Cloud Functions with metadata authentication is verified in a development environment; do not use Serverless Containers or custom VPC for the budget target.
 - Auth and per-root role/path policy tests pass.
 - The backend migration/import tools pass on a sanitized test snapshot.
 - TLS, secrets and service-account permissions are validated.
