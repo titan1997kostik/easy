@@ -29,7 +29,7 @@ Do not create Managed PostgreSQL, VM, NAT Gateway, VPC, Serverless Containers or
 - `infra/yandex-cloud/README.md`, `WINDOWS.md`: updated budget architecture and instructions.
 - `docs/EASY2_BUDGET_PLAN.md`: authoritative free-tier data, internal usage ceilings, budget risks and next steps.
 
-The new Terraform configuration passed GitHub Actions run **47299507168** (Terraform fmt, provider init and validate all successful). This is schema/syntax validation only; there is no authenticated terraform plan and nothing has been created in Yandex Cloud.
+The new Terraform configuration passed GitHub Actions run **47300199288** (Terraform fmt, provider init and validate all successful). This is schema/syntax validation only; there is no authenticated terraform plan and nothing has been created in Yandex Cloud.
 
 ### Backend status — important distinction
 
@@ -174,7 +174,7 @@ This is a serious exposure regardless of the user's stated low priority on secur
 7. Run an authenticated terraform plan, show exact resource changes and itemized estimated costs, and obtain a separate approval before any resource creation.
 8. Only after data reconciliation and full visual/business/offline tests, consider switching web/Android clients.
 
-Latest Terraform CI run 47299507168 passed fmt/init/validate after removing the Yandex Object Storage bucket; the active Terraform now creates only YDB Serverless, runtime service account and YDB/logging IAM. Backend CI run 47299874347 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
+Latest Terraform CI run 47300199288 passed fmt/init/validate after removing the Yandex Object Storage bucket; the active Terraform now creates only YDB Serverless, runtime service account and YDB/logging IAM. Backend CI run 47299874347 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
 
 ## First message in a new chat
 
