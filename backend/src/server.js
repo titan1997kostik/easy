@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { handleRequest } from "./handler.js";
+import { handleCleanRequest } from "./clean/handler.js";
 
 const port = Number(process.env.PORT || 8080);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -32,7 +32,7 @@ const server = createServer(async (request, response) => {
       }
     }
 
-    const result = await handleRequest({
+    const result = await handleCleanRequest({
       httpMethod: request.method,
       path: request.url,
       headers: request.headers,
@@ -50,5 +50,5 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  process.stdout.write(`Easy 2.0 YDB backend listening on 127.0.0.1:${port}\n`);
+  process.stdout.write(`Clean Easy 2.0 backend listening on 127.0.0.1:${port}\n`);
 });
