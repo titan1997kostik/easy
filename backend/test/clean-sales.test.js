@@ -221,6 +221,29 @@ test("creates a multi-line sale with a discount and updates every product balanc
   assert.equal(db.state.cash.size, 0);
 });
 
+test("split payments preserve the chosen methods and record only cash portions in the till", async () => {
+  const db = makeDb();
+  const service = createCleanSalesService(db.sql);
+  const result = await service.createSale(admin, {
+    ...saleInput,
+    saleId: "323e4567-e89b-42d3-a456-426614174000",
+    payments: [
+      { paymentMethod: "cash_no_check", amountKopecks: 7000 },
+      { paymentMethod: "sbp", amountKopecks: 5000 }
+    ]
+  });
+
+  assert.equal(result.totalKopecks, 12000);
+  assert.equal(db.state.payments.size, 2);
+  assert.deepEqual(
+    [...db.state.payments.values()].map((row) => row.payment_method).sort(),
+    ["cash_no_check", "sbp"]
+  );
+  assert.equal(db.state.cash.size, 1);
+  assert.equal([...db.state.cash.values()][0].amount_kopecks, 7000);
+  assert.match([...db.state.cash.values()][0].note, /cash_no_check/u);
+});
+
 test("repeating the same sale ID returns the original sale without a second stock deduction", async () => {
   const db = makeDb();
   const service = createCleanSalesService(db.sql);
