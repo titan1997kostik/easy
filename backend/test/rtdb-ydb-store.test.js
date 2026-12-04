@@ -25,7 +25,7 @@ function createFakeYdb() {
   function bind(getState, onCommit = null) {
     const sql = async (strings, ...values) => {
       const state = getState();
-      const query = strings.join(" ").replace(/\\s+/gu, " ").trim();
+      const query = strings.join(" ").replace(/\s+/gu, " ").trim();
 
       if (query.includes("SELECT next_event_id FROM easy_root_state")) {
         const value = state.rootState.get(values[0]);
