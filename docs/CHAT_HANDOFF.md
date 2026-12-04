@@ -655,3 +655,10 @@ The repository is public and contains a legacy Firebase RTDB export with employe
 8. Keep API disabled and app local-preview-only until live deployment and acceptance testing are separately approved.
 
 The application is still not a complete functional clone. Multi-line checkout is now implemented in the clean frontend, but visual/business parity with the full legacy Easy remains a multi-stage task. The backend tests use fake YDB executors; live YDB integration is still outstanding.
+
+
+---
+
+## Feature parity matrix added — 2026-12-04
+
+A dedicated legacy-to-clean comparison is now maintained in [`docs/EASY2_FEATURE_PARITY.md`](./EASY2_FEATURE_PARITY.md). It captures the 16 legacy navigation pages, current clean UI/API capability, partial/not-implemented status, cross-cutting offline/realtime/authorization requirements and recommended implementation sequence. Read this before choosing the next parity feature. The matrix explicitly distinguishes schema tables from fully implemented workflows.
