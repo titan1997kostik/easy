@@ -58,7 +58,15 @@ function createFakeYdb(userRow) {
 
     throw new Error(`Unexpected test SQL: ${statement}`);
   };
-  sql.begin = async (callback) => callback(sql);
+  sql.begin = async (optionsOrCallback, maybeCallback) => {
+    const callback = typeof optionsOrCallback === "function"
+      ? optionsOrCallback
+      : maybeCallback;
+    if (typeof callback !== "function") {
+      throw new TypeError("A YDB transaction callback is required.");
+    }
+    return callback(sql);
+  };
   return { sql, state };
 }
 
