@@ -281,3 +281,11 @@ Backend CI [47310988940](https://github.com/titan1997kostik/easy/actions/runs/47
 
 Это не live deployment: YDB/Bucket отсутствуют в target folder, нет authenticated terraform plan/apply, live YDB schema не применялась, Firebase/R2 export/import/copy не выполнялись. Frontend по-прежнему использует Firebase RTDB и legacy R2. Полная query/listener/transaction/offline совместимость, business domain commands, ingress controls, live YDB tests и client cutover остаются обязательными. Публичные auth/files flags выключены; main неизменён.
 
+
+
+## 2026-12-04 — correction: temporary S3 session token in presigned form/URL
+
+Уточнена модель передачи временных credentials: Yandex ephemeral access key состоит из access key ID, secret и session token. AWS-compatible presigned POST/GET обязательно включает session token как form field или query parameter. Значит, утверждение, что session token никогда не попадает в browser, было неточным.
+
+Безопасная граница теперь формулируется правильно: raw runtime IAM token и ephemeral secret access key браузеру не передаются; session token передаётся только встроенным в краткоживущую presigned форму/URL, где он ограничен точным object key/action policy и сроком действия. Весь URL/POST form считается bearer secret: не логировать, не сохранять как durable data и не использовать после TTL.
+
