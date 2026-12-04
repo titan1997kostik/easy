@@ -1,0 +1,113 @@
+# Easy 2.0 — backend and Firebase compatibility contract
+
+Status: initial design contract, not yet an implemented production API.
+
+## Non-negotiable compatibility goals
+
+- Preserve existing screens, calculations, workflows, roles and offline behavior.
+- Keep the old Easy app and `main` unchanged throughout migration.
+- Preserve Firebase root names, child IDs, unknown fields and original JSON payload shape unless a sensitive authentication field must be moved/redacted.
+- Do not convert all operations into naïve CRUD. The current client relies on transactions, atomic updates, listeners, ordered queries and offline replay.
+
+## Data model
+
+The first compatibility release stores one JSONB document per original top-level RTDB root in `easy2.rtdb_roots`. The document keeps Firebase child keys and nested object structure. A revision number changes atomically with every committed mutation.
+
+This is a compatibility-first model, not the final normalized domain schema. It simplifies preserving unknown fields and existing reads, but operations against one hot root serialize on a PostgreSQL row lock. Load tests will determine whether hot roots such as sales/stock need a sharded persistence layout later.
+
+Auxiliary tables:
+
+- `auth_users`: login identity, scrypt password hash, role, organization/store scope and active state.
+- `auth_sessions`: revocable refresh-session hashes and expiry.
+- `operation_receipts`: per-user idempotency key, request hash and committed result.
+- `change_events`: durable ordered event log for listeners/replay.
+- `import_runs`: export fingerprint, imported root counts/checksums and reconciliation evidence.
+
+All migration files must be append-only. If a migration has been applied, never edit it; add a new numbered migration instead.
+
+## API contract (planned)
+
+### Authentication
+
+- `POST /v1/auth/login`: validate username/password against scrypt hash; return short-lived access token plus opaque refresh token.
+- `POST /v1/auth/refresh`: rotate refresh token; revoke the previous session token.
+- `POST /v1/auth/logout`: revoke current refresh session.
+- Access token claims are minimal: user ID, role, organization/store scope, session ID, issued-at and expiry.
+- Password hashes and refresh hashes are never returned to clients.
+- Login attempts are rate-limited; account lock/disable state is checked server-side.
+- The old hardcoded super-admin checks are not copied. Super-admin access requires controlled account provisioning/password reset.
+
+### Realtime Database compatibility adapter
+
+The browser-facing adapter should present the subset of Firebase RTDB methods the app actually calls:
+
+- References and snapshots: `ref`, `once('value')`.
+- Mutations: `set`, `update`, `remove`, `push`.
+- Concurrency: `transaction` via revision-based compare-and-swap and bounded retry.
+- Queries: `orderByChild`, `startAt`, `limitToLast` (currently observed ordering keys include `syncUpdatedAt`, `createdAt`, and `lastModified`).
+- Listeners: `value`, `child_added`, `child_changed` backed by a durable event cursor; reconnects must resume after the last acknowledged event ID.
+
+Multi-location updates spanning different roots must run in one SQL transaction. Lock affected roots in stable lexical order to prevent deadlocks, validate the full operation, persist the updated JSONB roots, write the event records and idempotency receipt, then commit.
+
+A transaction callback runs in the client and cannot be trusted as a server-side business invariant. The generic adapter may use optimistic compare-and-swap, but money, stock, payroll, return and cash invariants must move into explicit server-side domain commands with validation and SQL locking.
+
+### Idempotency and offline mode
+
+- Every logical client operation receives a stable idempotency key before it enters the offline outbox.
+- Retrying the same user/key and same request hash returns the original committed result without applying it twice.
+- Reusing a key with a different request body is a conflict.
+- The client removes/acknowledges an outbox item only after a server commit ACK.
+- Reconnect/replay must preserve the app's existing ordering/dependency rules.
+
+### Authorization
+
+The backend, not the UI, is the authorization boundary.
+
+- Resolve role, organization, store assignment and super-admin status from the authenticated database identity, not from arbitrary request JSON.
+- Enforce scope for each root and nested path.
+- Verify that sellers cannot write finance/payroll/admin/system roots unless an explicit policy permits it.
+- Verify store-to-organization relationships server-side before every scoped operation.
+- Redact credential fields, session material and internal metadata from every response/event.
+- Never expose PostgreSQL or Object Storage credentials to the browser.
+- The repository currently has no checked-in Firebase security-rules file. Existing Firebase rules must be inspected before migration; do not assume their access policy.
+
+### Photos and files
+
+Replace the current browser-to-Cloudflare Worker password upload with a backend-issued short-lived upload authorization/signature for private Object Storage. The backend validates the caller and their store/org rights; the browser receives a scoped, time-limited URL or equivalent upload grant. Photos remain readable to app users through an authorization-aware delivery flow or appropriately controlled CDN cache.
+
+No S3 secret key or service-account key is put in frontend code.
+
+## Migration and reconciliation
+
+1. Export the live Firebase RTDB at a controlled cut-off; record source export SHA-256.
+2. Export/list current photo objects from Cloudflare R2 separately.
+3. Import all RTDB roots, preserving keys and unknown fields.
+4. Move each legacy user password into an scrypt hash in `auth_users`; strip raw password fields from `users_data` compatibility payload. Never put plaintext passwords in logs or new Git commits.
+5. Do not copy old hardcoded super-admin credentials. Provision or reset these identities separately through a secure one-time flow.
+6. Record per-root entry counts, canonical JSON hashes and key totals.
+7. Reconcile at minimum: sales counts/sums, returns, expenses, cash collections, stock balances/transfers, salary ledger/payments, recurring expenses and deleted/reset ledgers.
+8. Compare offline queues on all active devices before cut-over.
+
+## Domain operation test matrix
+
+Before migration cut-over, build integration tests for:
+
+- concurrent sale creation and idempotent replay;
+- sale cancellation/return and linked stock adjustments;
+- expenses and recurring expense generation;
+- cash collection and reconciliation;
+- salary accrual, ledger entries and payments;
+- stock transfers, thresholds and concurrent updates;
+- store shifts opening/closing and reopen permission;
+- user disable/deletion and audit/deletion ledgers;
+- offline reconnect, retry, duplicate suppression and listener resume.
+
+## Deployment gate
+
+No API Gateway or Serverless Container should be deployed until all of these are true:
+
+- VPC routing from Serverless Containers to PostgreSQL is confirmed with Yandex Cloud. The target folder currently disables subnet creation in `ru-central1-b`, while the Serverless Containers custom-network documentation requires a subnet in every availability zone.
+- Auth and per-root role/path policy tests pass.
+- The backend migration/import tools pass on a sanitized test snapshot.
+- TLS, secrets and service-account permissions are validated.
+- A full Terraform plan and itemized current monthly estimate are presented to the user and separately approved.
