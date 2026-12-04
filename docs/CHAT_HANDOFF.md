@@ -754,3 +754,60 @@ Use existing `app_store_shifts`, `app_active_shifts`, `app_cash_entries` and YDB
 
 ## Unchanged release boundary
 Continue on `easy-v2/yandex-cloud`. Do not alter `main`, the live legacy app/Firebase, Android production URL, API feature flags or live Yandex resources. API remains disabled until the separate deployment/integration/acceptance gates are completed.
+
+
+---
+
+# Recovery audit — 2026-12-04 (after conversation interruption)
+
+## Verified repository state
+- Repository: `titan1997kostik/easy`
+- Active work branch: `easy-v2/yandex-cloud`
+- Current HEAD when this note was written: `4e9b4df00f2f4952fc2602e3f4c1b36cd2a644ad`
+- Latest commit: [schema: add store shift cash reconciliation snapshots](https://github.com/titan1997kostik/easy/commit/4e9b4df00f2f4952fc2602e3f4c1b36cd2a644ad)
+- Latest CI for this exact HEAD: [run 47324167413](https://github.com/titan1997kostik/easy/actions/runs/47324167413) — success, **116 tests passed, 0 failed**, frontend/backend syntax checks passed.
+- No uncommitted local workspace is available to this chat; GitHub branch contents are the source of truth.
+
+## What is implemented and verified in the clean Easy 2.0 branch
+1. Clean frontend shell and auth/session flow; current UI navigation has seven main areas: overview, sales, products, stock, finance, team and settings. Login remains disabled in local preview because API URL is blank and `apiEnabled=false`.
+2. Organization/store workspace reads and admin store creation; clean users/staff list and creation with backend organization/store role checks.
+3. Product list/create and private Yandex Object Storage photo flow: upload policy, direct signed form upload, object verification/linking and signed download URLs. Photo scope checks are enforced and normalized through the clean API error contract.
+4. Store-scoped stock view and administrator stock adjustments with quantity bounds, audit and UUID/idempotency protections.
+5. Sales: multi-product cart, per-line quantities, receipt-wide discount, supported payment methods `cash_check`, `cash_no_check`, `card`, `sbp`, `transfer`, and two-method split payment. Payment rows must sum exactly to the discounted total. Only physical cash methods move the till ledger.
+6. Sales returns: selected product/quantity partial returns or all remaining items; multiple returns per receipt; discount allocated in integer kopecks down to units; refunds allocated proportionally across original split methods; stock, cash ledger, sale status and audit update in a YDB transaction. The sales UI shows sold / returned / remaining units and offers selected/all remaining return plus cancellation of the latest active return. Partial returns must be cancelled newest-first (LIFO); cancellation is refused if stock is no longer available. UUID idempotency prevents duplicate effects.
+7. Finance: administrator summary and expense create/list. Cash expenses post negative cash entries; card/transfer expenses do not change cash.
+8. CI now runs when either `backend/**` or `easy2/**` changes and checks frontend/backend syntax plus backend unit tests.
+
+## Store shift stage — what the repository currently contains
+- The shift schema has tables `app_store_shifts` and `app_active_shifts`.
+- Commit `4e9b4df` added these fields to `app_store_shifts`: `opening_expected_cash_kopecks`, `opening_variance_kopecks`, `expected_cash_kopecks`, `variance_kopecks`, `opening_request_hash`, `closing_request_hash`.
+- These fields are intended to preserve expected-vs-counted cash snapshots and protect open/close retries.
+- **Not implemented yet:** no `backend/src/clean/shifts.js`, no shift API routes in `backend/src/clean/handler.js`, no shift frontend in `easy2/app.js`, and no shift-operation tests. Existing table definitions alone are not functional shift management.
+- Legacy code was inspected: it enforces one active shift per store, seller ownership, admin override, cash confirmation on open/close, duplicate same-day close/reopen guard with admin one-time permission, and shift reports that reconcile cash sales, returns and cash expenses. The old code also has offline-open queue and salary-on-close logic; these require explicit migration design, not blind copying.
+
+## Still missing — major feature parity
+- Shift open/close, opening cash, actual cash count, expected cash calculation, variance snapshots, close reports, shift history and cash collections/adjustments.
+- Purchases, suppliers, purchase orders, receiving stock and supplier balances.
+- Store-to-store stock transfers and restock / purchase planning.
+- Employee editing/disabling, breaks, payroll/rates/payout workflows.
+- Dashboard analytics, plans, tasks, achievements, organization audit UI and full org/settings management.
+- Detailed receipt view, filters/search/export, print/acquiring/tax reporting parity.
+- Offline durable outbox/replay, conflict resolution, realtime multi-device updates.
+- Android/WebView update and acceptance testing.
+
+## Infrastructure / release blockers
+- The clean app is not deployed. API URL remains blank; API feature flags are off.
+- No live YDB schema/application integration, concurrency/load, end-to-end, browser or Android acceptance has been performed. Current 116 tests use fake YDB executors.
+- Yandex cloud target resources remain subject to separate cost/quota review and explicit deployment approval.
+- Legacy `main`, Firebase production, old root UI, Android production URL and live cloud resources have not been changed by this work. Keep the clean branch isolated.
+
+## Immediate next coding task
+Implement a clean `backend/src/clean/shifts.js` service and tests first, then expose routes and UI:
+1. Open shift idempotently with an explicit counted opening cash amount; calculate expected cash from prior signed cash-ledger entries and persist opening expected cash plus variance.
+2. Enforce one active shift per organization/store through `app_active_shifts` in the same YDB transaction.
+3. Close only the owner’s shift (admin override with audit); calculate current expected cash from opening counted cash plus cash ledger entries after open; store counted closing cash, expected cash and variance atomically; remove the active-shift row.
+4. Return shift history and cash report to authorized admin/seller scope.
+5. Add tests for duplicate opens, retry hashes, owner/admin permissions, cash sale/expense/return impacts, discrepancy, duplicate close and concurrent open/close.
+6. Decide whether legacy offline shift-open and salary accrual-on-close are to be migrated in separate explicit steps.
+
+Keep `docs/CHAT_HANDOFF.md` and `docs/CHAT_LOG.md` updated on every significant commit. Read this recovery audit first in the next chat.
