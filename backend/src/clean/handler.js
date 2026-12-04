@@ -11,6 +11,10 @@ import {
   CleanSalesError,
   createCleanSalesService
 } from "./sales.js";
+import {
+  CleanFinanceError,
+  createCleanFinanceService
+} from "./finance.js";
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_CLEAN_ALLOWED_ORIGINS ||
@@ -160,6 +164,8 @@ export async function handleCleanRequest(event = {}, context = {}) {
     "POST /api/v1/stock/movements",
     "GET /api/v1/sales",
     "POST /api/v1/sales",
+    "GET /api/v1/finance",
+    "POST /api/v1/expenses",
     "GET /api/v1/users",
     "POST /api/v1/users"
   ]);
@@ -252,6 +258,15 @@ export async function handleCleanRequest(event = {}, context = {}) {
       const sales = createCleanSalesService(client.sql);
       return response(201, await sales.createSale(principal, body), cors.headers);
     }
+    if (method === "GET" && path === "/api/v1/finance") {
+      const storeId = event.queryStringParameters?.storeId;
+      const finance = createCleanFinanceService(client.sql);
+      return response(200, await finance.getSummary(principal, { storeId }), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/expenses") {
+      const finance = createCleanFinanceService(client.sql);
+      return response(201, await finance.createExpense(principal, body), cors.headers);
+    }
     if (method === "GET" && path === "/api/v1/users") {
       return response(200, { users: await workspace.listUsers(principal) }, cors.headers);
     }
@@ -261,7 +276,9 @@ export async function handleCleanRequest(event = {}, context = {}) {
 
     return response(404, { error: "not_found" }, cors.headers);
   } catch (error) {
-    if (error instanceof CleanWorkspaceError || error instanceof CleanSalesError) {
+    if (error instanceof CleanWorkspaceError ||
+        error instanceof CleanSalesError ||
+        error instanceof CleanFinanceError) {
       return response(error.statusCode, { error: error.code }, cors.headers);
     }
     if (error instanceof CleanAuthenticationError) {
