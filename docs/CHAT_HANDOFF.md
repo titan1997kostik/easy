@@ -54,12 +54,15 @@ The user decided to build **a full functional and visual clone of the current Ea
 
 Do not redesign or simplify the app unless the user later asks. Keep the current production app working while the new version is built and tested separately.
 
-Preferred target:
-- Yandex Object Storage for static site assets, product photos, file exports, and backup archives.
-- Yandex Managed PostgreSQL for transactional application data.
-- A Node.js backend (planned for Yandex Serverless Containers) for business operations.
-- Yandex API Gateway as the API entry point.
+Preferred target (budget decision 2026-12-04; supersedes any older PostgreSQL plan):
+- Keep GitHub Pages for the static frontend.
+- Yandex API Gateway for the HTTPS API entry point.
+- Node.js 22 backend in Yandex Cloud Functions, on demand without prepared instances.
+- Yandex Managed Service for YDB, Serverless, for transactional data.
+- Private Yandex Object Storage bucket with a 1 GiB cap for photos/files.
+- One runtime service account with narrow IAM rights.
 - Preserve offline operation and cross-device synchronization.
+- Total recurring budget target: no more than 500 RUB/month. Free tier is shared at billing-account level and is not a hard spend cap; do not promise a guaranteed bill until actual load and remaining free quota are measured.
 
 Object Storage is not intended to be the sole database. Concurrent sales, stock changes, financial operations, and transactions need a transactional database.
 
@@ -90,39 +93,32 @@ The authenticated TinyFish session confirmed the target cloud/folder on 2026-12-
 
 The selected region is `ru-central1`. The console's subnet and PostgreSQL creation forms exposed four selectable zones: `ru-central1-a`, `ru-central1-d`, `ru-central1-e`, and `ru-central1-f`. Zone `ru-central1-b` is temporarily disabled for resource creation (the subnet and PostgreSQL wizard both disabled it). The PostgreSQL standard preset defaults to two hosts in `ru-central1-a` and `ru-central1-d`.
 
-The Managed PostgreSQL wizard offered versions 15–19; the draft retains PostgreSQL 17. The smallest selectable Standard compute preset shown in this folder was `s3-c2-m8` (2 vCPU / 8 GB RAM per host); the old draft's `s2.micro` was not offered in the inspected Standard selection. The default Standard cluster shown by the console had two hosts and network SSD 20 GB. Its displayed estimate was **11,882.88 RUB/month including VAT**. This is a console estimate, not a final bill; verify the current calculator and billing breakdown before any deployment.
+Historical inspection only: the Managed PostgreSQL wizard offered versions 15–19; the smallest Standard preset in the selected folder was `s3-c2-m8` (2 vCPU / 8 GB RAM per host), and the standard cluster displayed 2 hosts, 20 GB SSD and an estimate of **11,882.88 RUB/month including VAT**. The user rejected this amount as far above the 500 RUB/month budget. This historical PostgreSQL estimate is not an active target and must not be used as the deployment plan.
 
-The Terraform draft was updated to create subnets in selectable zones `a,d,e,f`, use two PostgreSQL hosts in `a,d`, and use preset `s3-c2-m8`. No paid resource has been created. The two-host configuration is intentionally only a draft until the user reviews and approves the displayed monthly cost and final plan.
+The subnet wizard showed zones `a,d,e,f` selectable and `b` temporarily disabled. This zone issue applied to the old VPC/Serverless Containers approach, which has now been removed from active Terraform; it is not a blocker for the selected Cloud Functions + Serverless YDB design.
 
 TinyFish authentication was successfully used for read-only console inspection after the user saved the dedicated Yandex Cloud browser session. Do not store the setup URL, cookies, or session data in GitHub.
 
 Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, or service-account keys in chat. No Yandex Cloud credentials were provided. There is no direct Yandex Cloud management API connector; TinyFish browser automation is available, but it requires a saved Yandex Cloud sign-in in its browser profile.
 
-## Current project files added to the working branch
+## Current project files and infrastructure state
 
-- `docs/EASY2_MIGRATION.md` — migration scope, inventory of current data areas, proposed architecture, migration phases, and acceptance criteria.
-- `infra/yandex-cloud/main.tf` — initial Terraform draft for VPC/subnets, PostgreSQL, private Object Storage bucket, Container Registry, runtime service account, and IAM bindings.
-- `infra/yandex-cloud/variables.tf` — target Cloud ID/Folder ID defaults, zone, PostgreSQL preset/disk size, bucket name, database password variable.
-- `infra/yandex-cloud/outputs.tf` — infrastructure IDs and connection metadata (not the database password).
-- `infra/yandex-cloud/deploy.ps1` — Windows PowerShell bootstrap script. It obtains an IAM token from local `yc`, asks for the database password interactively, runs Terraform init/fmt/validate/plan, and only runs apply if the user types `CREATE`.
-- `infra/yandex-cloud/deploy.sh` — Bash equivalent for macOS/Linux.
-- `infra/yandex-cloud/.gitignore` — excludes state, plans, local secrets, and key files.
-- `infra/yandex-cloud/README.md` — deployment notes and prerequisites.
-- `infra/yandex-cloud/WINDOWS.md` — Windows setup guide.
-- `backend/` — initial Node.js service scaffold, PostgreSQL migration, auth/session schema, Firebase RTDB compatibility primitives, and unit tests.
-- `docs/EASY2_BACKEND_CONTRACT.md` — planned data/API compatibility, security, idempotency, migration and deployment gates.
-- `docs/EASY2_FIREBASE_INVENTORY.md` — RTDB roots, nested paths and observed operation/query usage extracted from current app source.
-- `.github/workflows/terraform-validate.yml` and `.github/workflows/backend-checks.yml` — CI validation workflows.
+- `docs/EASY2_MIGRATION.md` — updated migration plan with the <=500 RUB/month budget and serverless target.
+- `docs/EASY2_BUDGET_PLAN.md` — authoritative budget, Yandex free-tier allowances, internal usage ceilings, shared billing-account caveat and cost-control gates.
+- `docs/EASY2_BACKEND_CONTRACT.md` — YDB/Cloud Functions target contract.
+- `docs/EASY2_FIREBASE_INVENTORY.md` — RTDB root/path and operation inventory.
+- `infra/yandex-cloud/main.tf` — YDB Serverless with 1 GB storage cap, private Object Storage bucket with 1 GiB cap, runtime service account and narrow IAM; no PostgreSQL, VPC, NAT, Container Registry or container resources.
+- `infra/yandex-cloud/variables.tf` and `outputs.tf` — YDB/bucket settings and outputs.
+- `infra/yandex-cloud/deploy.ps1` and `deploy.sh` — plan-only; run init/fmt/validate/plan and do not call terraform apply.
+- `infra/yandex-cloud/README.md` and `WINDOWS.md` — current low-cost serverless deployment guidance.
+- `backend/` — provisional PostgreSQL prototype and reusable generic helpers; it must be converted to YDB SDK/YQL before production.
+- `.github/workflows/terraform-validate.yml` and `.github/workflows/backend-checks.yml` — CI checks.
 
-Important: these Terraform files and scripts are **an initial draft, not a verified deployment**. They have not been executed with Terraform in the user's environment and have not been applied to Yandex Cloud. No resources have been created by this workflow. Do not tell the user resources exist. The latest review pins the Yandex provider to `0.257.0` (released 2026-12-01 and latest observed on 2026-12-04). The provider v0.257.0 resource documentation confirms `password_wo` and `password_wo_version` exist; Terraform CLI 1.11+ is required for write-only arguments. Terraform now defines subnets in the four currently selectable zones `a,d,e,f`, and a two-host PostgreSQL 17 cluster in zones `a,d` using `s3-c2-m8` and 20 GiB SSD. Zone `b` is disabled for subnet and PostgreSQL resource creation. Yandex's Serverless Containers docs require subnets in all availability zones; therefore VPC networking for the future container is NOT yet cleared for deployment until Yandex confirms whether temporarily disabled zone `b` is excluded from the all-zones requirement or the zone becomes available again. The `config.access.serverless` flag was removed because provider docs describe it as access from Yandex Cloud Functions; Serverless Containers reach PostgreSQL through their VPC network and `198.19.0.0/16` service subnet. The console displayed an estimated 11,882.88 RUB/month including VAT for the default two-host standard configuration. This estimate must be reviewed against the live calculator and plan before any apply. Terraform CLI is not installed in the current assistant execution environment, so `terraform fmt`, `validate`, and `plan` remain unrun. Before running/applying:
-1. Inspect current contents of these files on the branch.
-2. Validate every Terraform resource and attribute against the current Yandex provider schema/version.
-3. Check provider authentication behavior and the correct Yandex Cloud networking rules for Serverless Containers to PostgreSQL.
-4. GitHub Actions has already passed `terraform fmt -check -recursive`, `terraform init -backend=false`, and `terraform validate`; run `terraform plan` in the user's authenticated environment and review every resource/action.
-5. Review the full plan and current Yandex Cloud prices with the user. Managed PostgreSQL is an ongoing paid resource.
-6. Only apply after the user explicitly confirms the exact plan and charges.
+Latest Terraform CI run **47299063418** passed formatting, provider initialization and validation on the new serverless configuration. Backend CI run **47298904395** passed syntax and unit tests. CI validation is not a live Terraform plan. The scripts are plan-only and no Yandex resources have been created.
 
-The existing scripts have not been tested. In particular, check that the write-only PostgreSQL password field used in Terraform is supported by the pinned Yandex provider version and that the script's IAM token environment variable is the provider's expected authentication variable.
+The 11,882.88 RUB/month PostgreSQL proposal is rejected. Keep the 500 RUB/month budget as a hard project target. Free-tier quotas are shared by the billing account and are not a hard spend cap; verify remaining quota and measure actual traffic before public launch. The old Serverless Containers VPC/zone-b subnet blocker belongs to the rejected PostgreSQL/container design and is no longer a blocker for the chosen Cloud Functions + Serverless YDB architecture.
+
+Do not run terraform apply until a live plan and cost forecast are shown and the user separately approves.
 
 ## What was inspected in the current Easy source
 
@@ -168,16 +164,16 @@ This is a serious exposure regardless of the user's stated low priority on secur
 
 ## Immediate next tasks
 
-1. Resolve the Yandex Cloud Serverless Containers VPC networking blocker: the current folder disables subnet creation in `ru-central1-b`, while the documented all-availability-zones subnet requirement applies to custom networks. Confirm whether Yandex currently exempts that disabled zone or wait until subnet creation is restored there. Do not deploy the container while this remains unresolved.
-2. Implement the new backend authentication flow and role/org/store authorization matrix. Use the source inventory in `docs/EASY2_FIREBASE_INVENTORY.md`; do not port hardcoded super-admin credentials or the old client-to-Worker plaintext password scheme.
-3. Implement Firebase-compatible read/write/query/listener adapter semantics, multi-root atomic updates, revision-based transaction retries, durable events and offline idempotency.
-4. Implement domain operations/tests for sales, returns, expenses, cash collections, salary ledger/payments, stock movements/transfers and store shifts.
-5. Build the Object Storage signed-upload/read flow and controlled migration of photos/files.
-6. Prepare a fresh live Firebase export and R2 inventory; import with password hashing/redaction and reconcile counts, hashes and business totals.
-7. After network design is cleared, run an authenticated Terraform plan, review full resource actions and exact cost breakdown with the user, and request explicit approval before apply.
-8. Complete multi-user/device and offline regression testing before any web/Android cut-over.
+1. Convert the provisional PostgreSQL prototype to YDB Serverless using the YDB Node.js SDK and YQL.
+2. Design partitioned/keyed YDB tables that preserve Firebase root/path/key and unknown payloads without a single hot document per root.
+3. Implement server-side Easy authentication, role/org/store authorization, idempotency and transactional commands for sales, stock, returns, cash, payroll and shifts.
+4. Implement batched/cursor-based realtime sync and measure API Gateway requests, Function invocations, YDB RU/storage and Object Storage usage against the 500 RUB budget.
+5. Build and test a Node.js 22 Cloud Function; then add private API Gateway integration and invoke IAM.
+6. Verify billing-account free-tier headroom and edge abuse protection; if no safe hard ingress limit can be established, do not publish a public API under an absolute 500 RUB guarantee.
+7. Run an authenticated terraform plan, show exact resource changes and itemized estimated costs, and obtain a separate approval before any resource creation.
+8. Only after data reconciliation and full visual/business/offline tests, consider switching web/Android clients.
 
-The Terraform formatting, provider initialization and schema validation CI have passed; only the live plan and apply remain unperformed. Node.js backend scaffold and 15 unit tests are in place and passing. Continue with the user in Russian and simple Windows instructions; do not repeat already supplied cloud IDs, folder, billing status or Windows preference.
+Latest Terraform CI run 47299063418 passed fmt/init/validate for the budget architecture. Backend CI run 47298904395 passed; the current backend remains a PostgreSQL prototype and is not production-ready. No live terraform plan or apply has been run, and no Yandex resources have been created. Continue in Russian and with simple Windows instructions; do not repeat known Cloud ID, Folder ID, billing status or Windows preference.
 
 ## First message in a new chat
 
@@ -187,22 +183,19 @@ Start by saying that you found and read `docs/CHAT_HANDOFF.md` on branch `easy-v
 ## Backend scaffold status (2026-12-04)
 
 Added under `backend/`:
-- Node.js 22+ ESM package using `pg` 8.23.1.
-- PostgreSQL connection pool with mandatory verified CA certificate in production (`PGSSL_CA_FILE`).
-- Append-only migration runner with SHA-256 checksum drift protection.
-- Initial SQL schema for `auth_users` (scrypt hashes only), refresh sessions, JSONB RTDB root documents, durable change events, idempotency receipts and import/reconciliation runs.
-- RTDB path validation, Firebase-compatible monotonic push ID generator and scrypt password utilities.
-- Health-only HTTP service: `/health/live`, `/health/ready`; every other route remains 404. No public business/data API exists yet.
+- Node.js 22+ ESM package currently using pg 8.23.1 as a temporary prototype.
+- PostgreSQL pool, SQL migration runner and initial SQL schema are legacy prototype code only; production target is YDB Serverless and these components must be replaced with YDB SDK/YQL.
+- Generic RTDB path validation, Firebase-compatible monotonic push-ID generator and scrypt password utilities.
+- Health-only HTTP service: `/health/live`, `/health/ready`; all other routes return 404. No public business/data API exists yet.
 - Unit tests for path validation, push IDs and password hash/verify.
 
-CI: GitHub Actions run **Validate Easy 2.0 backend** completed successfully on 2026-12-04 (run 47297260493): JS syntax check and all 15 tests passed. The first run exposed one incorrect test expectation; it was corrected and the subsequent run passed.
+CI: GitHub Actions run **Validate Easy 2.0 backend** completed successfully (run 47298904395): syntax check and unit tests passed. Terraform CI run **47299063418** passed fmt, init and validate on the YDB Serverless configuration. No live plan/apply has run.
 
-Design contract: `docs/EASY2_BACKEND_CONTRACT.md`. Initial compatibility storage is one JSONB document per original top-level Firebase root, with root-level revision/locking; assess contention under concurrent sales/store load before production. Important domain invariants must move to server-side commands. Keep API routes disabled until auth, role/org/store path authorization, data redaction, idempotency and listener resume are implemented.
+The production YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; Firebase roots and observed method usage are in `docs/EASY2_FIREBASE_INVENTORY.md`. Do not port the old PostgreSQL one-document-per-root model. Partition by root/entity key and implement atomic YDB commands for sales, stock, cash, returns, payroll and store shifts. Batch/cursor realtime events to reduce Functions and API Gateway invocations.
 
 The current repo has no Firebase security-rules file. Inspect actual live RTDB rules before migration. The old login logic includes hardcoded super-admin credentials and the existing photo Worker submits an Easy password for checking; do not copy either pattern into the new backend. New imports must hash legacy account passwords and strip plaintext password fields from compatibility payloads; provision hardcoded super-admin identities through a secure reset/invitation, not credential reuse.
 
-The private-network requirement for Serverless Containers remains a deployment blocker until Yandex confirms how to handle the temporarily disabled `ru-central1-b` zone. No infrastructure resources have been created.
-
+The hard budget target is <=500 RUB/month. Free-tier quotas are shared at billing-account level and are not a hard spend cap. Do not deploy a public API until workload, remaining free quotas and ingress abuse controls have been checked.
 
 ### Дополнительное предостережение по API rate limits
 
