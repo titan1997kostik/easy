@@ -860,11 +860,41 @@ export function createCleanSalesService(sql) {
       const [activeReturns] = await sql`SELECT return_id FROM app_returns
         WHERE org_id = ${orgId} AND store_id = ${resolvedStore}
           AND sale_id = ${saleId} AND status = "returned"
-        ORDER BY created_at DESC LIMIT 1;`;
+        ORDER BY created_at DESC, return_id DESC;`;
+      const returnedByProduct = new Map();
+      for (const activeReturn of activeReturns || []) {
+        const [returnItems] = await sql`SELECT product_id, quantity
+          FROM app_return_items WHERE org_id = ${orgId}
+            AND store_id = ${resolvedStore}
+            AND return_id = ${String(activeReturn.return_id)};`;
+        for (const item of returnItems || []) {
+          const productId = String(item.product_id);
+          returnedByProduct.set(
+            productId,
+            (returnedByProduct.get(productId) || 0) + Number(item.quantity)
+          );
+        }
+      }
+      const [saleItems] = await sql`SELECT product_id, product_name_snapshot, quantity
+        FROM app_sale_items WHERE org_id = ${orgId} AND store_id = ${resolvedStore}
+          AND sale_id = ${saleId} ORDER BY product_id;`;
+      const items = (saleItems || []).map((item) => {
+        const productId = String(item.product_id);
+        const quantity = Number(item.quantity);
+        const returnedQuantity = returnedByProduct.get(productId) || 0;
+        return {
+          productId,
+          productName: String(item.product_name_snapshot),
+          quantity,
+          returnedQuantity,
+          remainingQuantity: Math.max(0, quantity - returnedQuantity)
+        };
+      });
       return {
         id: saleId,
         status: String(row.status),
         returnId: activeReturns?.[0] ? String(activeReturns[0].return_id) : "",
+        items,
         subtotalKopecks: Number(row.subtotal_kopecks),
         discountKopecks: Number(row.discount_kopecks),
         totalKopecks: Number(row.total_kopecks),
