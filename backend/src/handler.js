@@ -1,7 +1,11 @@
 import { createYdbClient } from "./db/ydb.js";
 import { AuthenticationError, createAuthService } from "./auth/service.js";
 import { YdbRtdbStore } from "./db/rtdb-store.js";
-import { FileScopeError, resolvePhotoOrgScope } from "./storage/file-scope.js";
+import {
+  assertPhotoKeyProductScope,
+  FileScopeError,
+  resolvePhotoOrgScope
+} from "./storage/file-scope.js";
 import {
   createStockPhotoDownloadUrls,
   createStockPhotoUploadPost
@@ -216,6 +220,9 @@ export async function handleRequest(event = {}, context = {}) {
       if (!Array.isArray(body.keys) || body.keys.length < 1 || body.keys.length > 5 ||
           body.keys.some((key) => typeof key !== "string")) {
         return response(400, { error: "one_to_five_photo_keys_required" }, cors.headers);
+      }
+      for (const key of body.keys) {
+        await assertPhotoKeyProductScope(store, key, orgId);
       }
       const signed = await createStockPhotoDownloadUrls({
         iamToken,
