@@ -45,9 +45,18 @@ Exact code HEAD: [1917cc8](https://github.com/titan1997kostik/easy/commit/1917cc
 - Clean-start «Настройка новой базы» remains as a bootstrap helper, not as a legacy screen.
 - No real desktop/mobile browser screenshot, pixel-diff or admin/seller click-through has been performed. This is a partial first pass only; full visual/functional parity is not achieved.
 
-### NEXT IMPLEMENTATION BLOCK — NEW SALE (POS)
+### NEXT IMPLEMENTATION BLOCK — FINISH DASHBOARD PARITY
 
-Implement only «Новая продажа» after comparing the exact legacy entry form and its handlers: stock catalogue/modal/size selection, regular-sale flow, multi-line cart, promotions, admin date, all payment choices/split payment, validation/errors and role gating. Keep «История продаж» separate. Continue one bounded block at a time.
+Do not move to POS yet. Continue the same **«Главная / Обзор магазина»** block until its original workflows are restored and browser-accepted:
+1. Admin sales-plan manager and seller plan progress/rewards.
+2. «Журнал закупок по магазинам» card, supplier/budget/allocation forms, records, permissions and Yandex persistence (not the unrelated «План закупки» page).
+3. Seller salary formulas/rates/bonuses/deferred balance/ledger/full and partial payout/defer actions.
+4. Task/cost notice badges and exact permission/filter transitions.
+5. Exact shift open/close/report/reopen states and restrictions, while identifying which offline behavior is deliberately unavailable in a network-only first release.
+6. Restore the break control where it belongs in the sale-entry card (not on dashboard) only as part of the appropriate sale/break workflow.
+7. Restore legacy calendar table columns and complete the desktop/mobile visual and admin/seller browser acceptance.
+
+Only after the dashboard block is actually accepted should the next block be **«Новая продажа» / POS**; keep **«История продаж»** separate.
 
 Repository working branch remains easy-v2/yandex-cloud. Do not change main, live Firebase, Android production URL, API flags or live Yandex resources; no deployment/cutover without separate explicit permission.
 
