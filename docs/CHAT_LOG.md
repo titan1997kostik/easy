@@ -110,3 +110,6 @@ Terraform provider закреплён на `0.257.0`, preset PostgreSQL изме
 Добавлен initial Node.js backend scaffold: миграция PostgreSQL, auth/session schema с password hash, JSONB RTDB roots, durable events, idempotency receipts, import runs, Firebase-compatible path/push ID helpers, scrypt helpers и health-only HTTP server. Бизнес/API маршруты не включены до реализации серверной авторизации и role/org/store policy. `docs/EASY2_BACKEND_CONTRACT.md` описывает совместимость и критерии запуска.
 
 Backend CI run 47297260493 завершился успешно: JavaScript syntax check и все 15 unit-тестов прошли. Начальный прогон выявил ошибочное ожидание в одном тесте; после исправления повторный прогон успешен.
+
+
+Составлена инвентаризация Firebase в `docs/EASY2_FIREBASE_INVENTORY.md`: зафиксированы корневые ветки данных, вложенные org/store пути, реальные счётчики `ref/set/update/remove/push/transaction/once/on/off`, query-поля и требования к сверке. Инвентаризация извлечена из `index.html`, `stock.js`, `backup-tools.js`; свежий live export всё ещё нужен для подтверждения полноты и текущего состава данных.
