@@ -57,3 +57,9 @@ output "runtime_service_account_id" {
   value       = yandex_iam_service_account.runtime.id
   description = "Service account ID for the future backend container."
 }
+
+
+output "postgres_host_fqdns" {
+  value       = [for host in yandex_mdb_postgresql_cluster.easy.host : host.fqdn]
+  description = "FQDNs of all PostgreSQL hosts."
+}
