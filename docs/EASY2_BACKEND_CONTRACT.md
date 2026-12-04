@@ -13,21 +13,17 @@ Status: initial design contract, not yet an implemented production API.
 
 The observed Firebase roots, nested path conventions, operation counts, query fields and migration notes are catalogued in [`EASY2_FIREBASE_INVENTORY.md`](./EASY2_FIREBASE_INVENTORY.md). This inventory is derived from code and must be reconciled against a fresh live export before import.
 
-## Data model
+## YDB data model
 
-The production compatibility layer uses YDB Serverless and stores entities partitioned by original RTDB root plus entity key. Each record preserves the original root/path/key and a JSON payload for unknown fields, with revision/updated metadata. Do not store a whole hot RTDB root in one YDB row.
+Production storage is Yandex Managed Service for YDB Serverless, queried through YQL and the YDB Node.js SDK. Do not use the earlier PostgreSQL JSONB prototype as the target schema.
 
-This is a compatibility-first model, not the final normalized domain schema. Choose partition keys to avoid hot partitions for sales, stock balances, cash, payroll and store shifts. Measure RU cost and transaction contention under concurrent store/device load.
+Store records by a partitioned key that includes the logical Firebase root and a stable entity/child key. Preserve the original root name, nested path, Firebase key, JSON payload for unmapped fields, revision and update metadata. Avoid one whole-document row per hot root: sales, stock balances, cash, payroll and shifts must be partitioned to avoid hot keys and full-root rewrites.
 
-Auxiliary tables:
+Use explicit YDB tables for authentication/session state, entity data, durable change cursors and idempotency receipts. Derive primary keys from org/store/root/entity boundaries only after reviewing actual path inventory. Use YDB transactional operations for atomic changes to related entities.
 
-- `auth_users`: login identity, scrypt password hash, role, organization/store scope and active state.
-- `auth_sessions`: revocable refresh-session hashes and expiry.
-- `operation_receipts`: per-user idempotency key, request hash and committed result.
-- `change_events`: durable ordered event log for listeners/replay.
-- `import_runs`: export fingerprint, imported root counts/checksums and reconciliation evidence.
+YDB Serverless must remain on-demand with no provisioned RCU. Keep the storage safety limit at 1 GB and measure read/write RU for real app traffic. Preserve stable Firebase IDs and support unknown JSON fields during the compatibility phase.
 
-All migration files must be append-only. If a migration has been applied, never edit it; add a new numbered migration instead.
+The PostgreSQL files under backend/ are a prototype only; replace the pg pool, SQL migration runner and SQL schema with YDB SDK/YQL before deployment.
 
 ## API contract (planned)
 
@@ -53,7 +49,7 @@ The browser-facing adapter should present the subset of Firebase RTDB methods th
 
 Multi-location updates spanning related entities must run in one YDB transaction. Validate the full operation, write the affected records, event cursor and idempotency receipt atomically, and preserve ordering across dependent operations.
 
-A transaction callback runs in the client and cannot be trusted as a server-side business invariant. The generic adapter may use optimistic compare-and-swap, but money, stock, payroll, return and cash invariants must move into explicit server-side domain commands with validation and SQL locking.
+A transaction callback runs in the client and cannot be trusted as a server-side business invariant. The generic adapter may use optimistic compare-and-swap, but money, stock, payroll, return and cash invariants must move into explicit server-side domain commands with validation and YDB transactional checks.
 
 ### Idempotency and offline mode
 
@@ -131,3 +127,6 @@ See docs/EASY2_BUDGET_PLAN.md for free-tier quotas/rates, billing-account sharin
 
 
 Cloudflare account check before rollout: R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B operations and free egress. Workers Free includes 100,000 requests/day and 10 ms CPU/invocation. Workers Paid has a $5/month minimum and may violate the 500 RUB whole-app target. Current Cloudflare account plan and Worker deployment have not been verified; do not upgrade without explicit budget approval.
+
+
+The production photo store remains the existing Cloudflare R2 bucket/Worker. The current Worker checks Firebase username/password and must be updated to verify short-lived signed upload tokens from YDB backend before Firebase retirement. Verify the Cloudflare account's Workers plan before rollout; Paid Workers has a $5/month minimum and may violate the 500 RUB total budget. No duplicate Yandex Object Storage bucket is in the active Terraform.
