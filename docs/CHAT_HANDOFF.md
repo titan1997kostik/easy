@@ -662,3 +662,52 @@ The application is still not a complete functional clone. Multi-line checkout is
 ## Feature parity matrix added — 2026-12-04
 
 A dedicated legacy-to-clean comparison is now maintained in [`docs/EASY2_FEATURE_PARITY.md`](./EASY2_FEATURE_PARITY.md). It captures the 16 legacy navigation pages, current clean UI/API capability, partial/not-implemented status, cross-cutting offline/realtime/authorization requirements and recommended implementation sequence. Read this before choosing the next parity feature. The matrix explicitly distinguishes schema tables from fully implemented workflows.
+
+
+---
+
+# Latest verified progress — 2026-12-04 (verified code before documentation commits below)
+
+## New sales checkout — completed in clean Easy 2.0
+- `easy2/app.js`: multi-product cart, per-product quantity editing, remove line, whole-receipt discount in RUB converted to integer kopecks.
+- Split payment UI supports: `cash_check` (наличные с чеком), `cash_no_check` (наличные без чека), `card`, `sbp`, `transfer`; a two-part split payment allocates exact kopeck amounts across two methods.
+- Backend `backend/src/clean/sales.js` validates payment rows sum exactly to the discounted total. Cash variants (legacy `cash` alias, `cash_check`, `cash_no_check`) write positive cash-ledger entries. Card/SBP/transfer do not change physical till cash.
+- Sale, payment rows, stock deductions/movements, cash rows and audit are committed in one YDB transaction with UUID/request-hash idempotency.
+
+## Full receipt returns and cancellation — initial implementation
+- `backend/src/clean/schema.js`: `app_returns` stores currency, request hash and original payment breakdown JSON; `app_return_items` stores snapshot rows.
+- `backend/src/clean/sales.js`: `createReturn` and `cancelReturn` implement receipt-level return and cancellation in one YDB transaction.
+- Routes in `backend/src/clean/handler.js`:
+  - `POST /api/v1/sales/returns`
+  - `POST /api/v1/sales/returns/cancel`
+- Return operation restores every item from the receipt to the same store, writes positive stock movements, reverses the cash portion only (negative cash ledger entries), updates sale/return status and writes audit. Original payment-method breakdown is saved so cancellation can reverse the return exactly.
+- Cancellation removes returned quantities from stock only when available stock is sufficient; otherwise the complete transaction fails and return remains active. It writes negative stock movements and restores only the original cash payment portions.
+- The return UUID is idempotent; replaying the same request cannot return stock/refund cash twice. Active return ID is included in sales-history API results.
+- `easy2/app.js`: sales history now shows `Оформить возврат` and `Отменить возврат` actions.
+- Whole-receipt only: a multi-line receipt is returned as a complete receipt. Partial returns of individual lines / quantities are **not yet implemented**. Return cancellation requires the returned stock to still exist in that store; the operation is rejected rather than creating negative inventory.
+- Receipt discount is apportioned across return-line snapshots using integer-safe arithmetic; line totals exactly reconcile to receipt total.
+
+## Latest CI
+- [GitHub Actions run 47322388854](https://github.com/titan1997kostik/easy/actions/runs/47322388854) — success, **113 tests passed, 0 failed**; frontend/backend syntax checks and backend tests succeeded.
+- The earlier failures during the returns work were intermediate commits while the fake-YDB fixture and the return-line total calculation were being fixed. They are superseded by the green latest run above.
+- Unit tests use a fake YDB executor. No live YDB integration test has been run.
+
+## Documentation refreshed
+- `docs/EASY2_FEATURE_PARITY.md` now marks split payment and full-receipt return/cancel as implemented; partial line return remains outstanding.
+- `easy2/README.md` and the clean-start section at the top of `backend/README.md` describe the current checkout, payment methods, return endpoints and limitations.
+- Keep `docs/CHAT_HANDOFF.md` and `docs/CHAT_LOG.md` appended after each substantial work session.
+
+## Next implementation order
+1. Add partial line/quantity returns with exact allocation of receipt-level discount and proportional original payment-method refunds; preserve idempotency and cash reversal.
+2. Implement store shifts and cash reconciliation: opening cash, cash collections, actual cash count, variance, close report.
+3. Implement purchases, suppliers, receipt of stock, store transfers, thresholds and purchase queue.
+4. Implement employee edit/disable, breaks, payroll/rates and payments.
+5. Implement analytics, plans, tasks, achievements, cost attribution and audit UI.
+6. Implement durable offline outbox/replay, conflict handling and realtime multi-device refresh.
+7. Finish organization/settings, export, Android/WebView and acceptance tests after web/business parity.
+
+## Release / cloud state remains unchanged
+- Continue on `easy-v2/yandex-cloud`.
+- `main`, old root UI, Firebase production, Android URL and live cloud resources remain unchanged.
+- API URL and frontend API flag remain off; no live YDB database/schema/admin or bucket provisioning has been performed according to checked-in deployment notes.
+- Do not claim full Easy parity: multiple legacy workflows remain. Do not perform deployment or cutover as part of ordinary feature work.
