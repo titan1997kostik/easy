@@ -98,7 +98,7 @@ function normalizeSaleInput(input) {
   if (!Array.isArray(input.payments) || input.payments.length < 1 || input.payments.length > 5) {
     throw new CleanSalesError("A sale must contain between 1 and 5 payment lines.");
   }
-  const allowedMethods = new Set(["cash", "card", "transfer"]);
+  const allowedMethods = new Set(["cash", "cash_check", "cash_no_check", "card", "sbp", "transfer"]);
   const payments = input.payments.map((payment) => {
     const paymentMethod = String(payment?.paymentMethod || "");
     const amountKopecks = Number(payment?.amountKopecks);
@@ -207,7 +207,8 @@ export function createCleanSalesService(sql) {
       ...payment,
       paymentId: randomUUID()
     }));
-    const cashRows = paymentRows.filter((payment) => payment.paymentMethod === "cash")
+    const cashPaymentMethods = new Set(["cash", "cash_check", "cash_no_check"]);
+    const cashRows = paymentRows.filter((payment) => cashPaymentMethods.has(payment.paymentMethod))
       .map((payment) => ({ ...payment, entryId: randomUUID() }));
 
     try {
@@ -287,7 +288,7 @@ export function createCleanSalesService(sql) {
              currency, note, actor_user_id, created_at)
             VALUES (${orgId}, ${storeId}, ${payment.entryId}, "sale_payment",
               ${payment.amountKopecks}, ${String(organization.currency)},
-              ${`Оплата продажи ${sale.saleId}`}, ${principal.sub},
+              ${`Оплата продажи ${sale.saleId} · ${payment.paymentMethod}`}, ${principal.sub},
               CurrentUtcTimestamp());`;
         }
 
