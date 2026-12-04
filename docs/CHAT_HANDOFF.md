@@ -124,13 +124,16 @@ This is a serious exposure regardless of the user's stated low priority on secur
 
 ## Immediate next tasks
 
-1. Re-read the branch and validate/fix the Terraform draft before asking the user to run it.
-2. Build the Node.js backend scaffold and database migration files, with a Firebase-compatible data adapter contract.
-3. Define the mapping of each current Firebase root and its operations to PostgreSQL.
-4. Add automated tests for sales, returns, expenses, cash collections, salary ledger/payments, stock movements, and concurrent updates.
-5. Then add actual Yandex Serverless Container + API Gateway deployment resources.
-6. Plan a fresh live Firebase export and Cloudflare R2 file export process.
-7. Continue with the user in Russian, with simple step-by-step Windows instructions. The user prefers the assistant to handle code/repository work and only have them execute a small number of commands and approve paid cloud changes.
+1. Resolve the Yandex Cloud Serverless Containers VPC networking blocker: the current folder disables subnet creation in `ru-central1-b`, while the documented all-availability-zones subnet requirement applies to custom networks. Confirm whether Yandex currently exempts that disabled zone or wait until subnet creation is restored there. Do not deploy the container while this remains unresolved.
+2. Implement the new backend authentication flow and role/org/store authorization matrix. Use the source inventory in `docs/EASY2_FIREBASE_INVENTORY.md`; do not port hardcoded super-admin credentials or the old client-to-Worker plaintext password scheme.
+3. Implement Firebase-compatible read/write/query/listener adapter semantics, multi-root atomic updates, revision-based transaction retries, durable events and offline idempotency.
+4. Implement domain operations/tests for sales, returns, expenses, cash collections, salary ledger/payments, stock movements/transfers and store shifts.
+5. Build the Object Storage signed-upload/read flow and controlled migration of photos/files.
+6. Prepare a fresh live Firebase export and R2 inventory; import with password hashing/redaction and reconcile counts, hashes and business totals.
+7. After network design is cleared, run an authenticated Terraform plan, review full resource actions and exact cost breakdown with the user, and request explicit approval before apply.
+8. Complete multi-user/device and offline regression testing before any web/Android cut-over.
+
+The Terraform formatting, provider initialization and schema validation CI have passed; only the live plan and apply remain unperformed. Node.js backend scaffold and 15 unit tests are in place and passing. Continue with the user in Russian and simple Windows instructions; do not repeat already supplied cloud IDs, folder, billing status or Windows preference.
 
 ## First message in a new chat
 
