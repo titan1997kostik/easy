@@ -98,9 +98,9 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 ## Recommended implementation order
 
 0. **Completed first passes:** source inventory in `docs/EASY2_LEGACY_UI_INVENTORY.md` and shared shell/nav structure (17 legacy labels/order, pink palette, Easy App Sync login/header, desktop sidebar, fixed mobile nav). Browser visual comparison, fine-grained permissions and dynamic controls remain open.
-1. **Next: «Новая продажа» / POS** — compare and restore the legacy sale-entry form, stock catalogue/modal and size selection, regular sale, multi-line cart, promotions, admin date, payment methods/split payment, validation and stock/cash effects. Keep history separate.
-2. **«История продаж»** — dedicated receipt history layout, legacy filters, details, exact return/cancel controls, export/print/acquiring/tax behavior.
-3. **Expenses and cash** — restore expense history/forms, store cash table and dashboard shift/report action flow; then complete collection/deposit, manual adjustments, same-day reopen, offline open queue, close preconditions and payroll accrual parity.
+1. **Finish «Главная / Обзор магазина» parity before starting another page** — admin sales-plan manager, seller plan/reward calculations, purchase journal card (suppliers/budget/store allocation/offline behavior), salary formulas/ledger/payouts, task/cost badges and permissions, exact shift/report/reopen transitions, calendar table columns, and browser desktop/mobile plus admin/seller acceptance.
+2. **Then «Новая продажа» / POS** — restore the legacy sale-entry form, stock catalogue/modal and size selection, regular-sale flow, multi-line cart, promotions, admin date, payment methods/split payment, validations and stock/cash effects. Keep history separate.
+3. **Then «История продаж»** — dedicated receipt history layout, legacy filters, details, exact return/cancel controls, export/print/acquiring/tax behavior.
 4. **Stock and purchasing:** legacy catalogue/cards/sizes/photos, transfers, merge, approvals, helper, queues/offline replay, suppliers/purchase orders and stock control.
 5. **People and organization:** employee administration/performance, breaks, salary/rates/payments, stores, organizations and exact role/permission matrix.
 6. **Reporting and work management:** analytics, plans, tasks, achievements, audit and cost attribution.
