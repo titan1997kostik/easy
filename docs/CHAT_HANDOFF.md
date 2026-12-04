@@ -65,12 +65,15 @@ Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, o
 - `infra/yandex-cloud/.gitignore` — excludes state, plans, local secrets, and key files.
 - `infra/yandex-cloud/README.md` — deployment notes and prerequisites.
 - `infra/yandex-cloud/WINDOWS.md` — Windows setup guide.
+- `backend/` — initial Node.js service scaffold, PostgreSQL migration, auth/session schema, Firebase RTDB compatibility primitives, and unit tests.
+- `docs/EASY2_BACKEND_CONTRACT.md` — planned data/API compatibility, security, idempotency, migration and deployment gates.
+- `.github/workflows/terraform-validate.yml` and `.github/workflows/backend-checks.yml` — CI validation workflows.
 
 Important: these Terraform files and scripts are **an initial draft, not a verified deployment**. They have not been executed with Terraform in the user's environment and have not been applied to Yandex Cloud. No resources have been created by this workflow. Do not tell the user resources exist. The latest review pins the Yandex provider to `0.257.0` (released 2026-12-01 and latest observed on 2026-12-04). The provider v0.257.0 resource documentation confirms `password_wo` and `password_wo_version` exist; Terraform CLI 1.11+ is required for write-only arguments. Terraform now defines subnets in the four currently selectable zones `a,d,e,f`, and a two-host PostgreSQL 17 cluster in zones `a,d` using `s3-c2-m8` and 20 GiB SSD. Zone `b` is disabled for subnet and PostgreSQL resource creation. Yandex's Serverless Containers docs require subnets in all availability zones; therefore VPC networking for the future container is NOT yet cleared for deployment until Yandex confirms whether temporarily disabled zone `b` is excluded from the all-zones requirement or the zone becomes available again. The `config.access.serverless` flag was removed because provider docs describe it as access from Yandex Cloud Functions; Serverless Containers reach PostgreSQL through their VPC network and `198.19.0.0/16` service subnet. The console displayed an estimated 11,882.88 RUB/month including VAT for the default two-host standard configuration. This estimate must be reviewed against the live calculator and plan before any apply. Terraform CLI is not installed in the current assistant execution environment, so `terraform fmt`, `validate`, and `plan` remain unrun. Before running/applying:
 1. Inspect current contents of these files on the branch.
 2. Validate every Terraform resource and attribute against the current Yandex provider schema/version.
 3. Check provider authentication behavior and the correct Yandex Cloud networking rules for Serverless Containers to PostgreSQL.
-4. Fix any syntax/schema errors and then run `terraform fmt`, `terraform validate`, and `terraform plan` in an environment with Terraform.
+4. GitHub Actions has already passed `terraform fmt -check -recursive`, `terraform init -backend=false`, and `terraform validate`; run `terraform plan` in the user's authenticated environment and review every resource/action.
 5. Review the full plan and current Yandex Cloud prices with the user. Managed PostgreSQL is an ongoing paid resource.
 6. Only apply after the user explicitly confirms the exact plan and charges.
 
@@ -131,3 +134,23 @@ This is a serious exposure regardless of the user's stated low priority on secur
 ## First message in a new chat
 
 Start by saying that you found and read `docs/CHAT_HANDOFF.md` on branch `easy-v2/yandex-cloud`, briefly restate the agreed goal (faithful clone, Yandex Cloud storage), then continue with the next concrete task. Do not ask the user to repeat the Cloud ID, Folder ID, billing status, or Windows preference unless the repository/branch context is unavailable.
+
+
+## Backend scaffold status (2026-12-04)
+
+Added under `backend/`:
+- Node.js 22+ ESM package using `pg` 8.23.1.
+- PostgreSQL connection pool with mandatory verified CA certificate in production (`PGSSL_CA_FILE`).
+- Append-only migration runner with SHA-256 checksum drift protection.
+- Initial SQL schema for `auth_users` (scrypt hashes only), refresh sessions, JSONB RTDB root documents, durable change events, idempotency receipts and import/reconciliation runs.
+- RTDB path validation, Firebase-compatible monotonic push ID generator and scrypt password utilities.
+- Health-only HTTP service: `/health/live`, `/health/ready`; every other route remains 404. No public business/data API exists yet.
+- Unit tests for path validation, push IDs and password hash/verify.
+
+CI: GitHub Actions run **Validate Easy 2.0 backend** completed successfully on 2026-12-04 (run 47297260493): JS syntax check and all 15 tests passed. The first run exposed one incorrect test expectation; it was corrected and the subsequent run passed.
+
+Design contract: `docs/EASY2_BACKEND_CONTRACT.md`. Initial compatibility storage is one JSONB document per original top-level Firebase root, with root-level revision/locking; assess contention under concurrent sales/store load before production. Important domain invariants must move to server-side commands. Keep API routes disabled until auth, role/org/store path authorization, data redaction, idempotency and listener resume are implemented.
+
+The current repo has no Firebase security-rules file. Inspect actual live RTDB rules before migration. The old login logic includes hardcoded super-admin credentials and the existing photo Worker submits an Easy password for checking; do not copy either pattern into the new backend. New imports must hash legacy account passwords and strip plaintext password fields from compatibility payloads; provision hardcoded super-admin identities through a secure reset/invitation, not credential reuse.
+
+The private-network requirement for Serverless Containers remains a deployment blocker until Yandex confirms how to handle the temporarily disabled `ru-central1-b` zone. No infrastructure resources have been created.
