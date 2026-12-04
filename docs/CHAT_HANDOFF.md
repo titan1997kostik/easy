@@ -4,6 +4,50 @@ Last updated: 2026-12-04
 
 This file is a project handoff note for continuing work in a separate conversation. Read it before making changes. The source of truth is the GitHub branch listed below plus fresh inspection of the current repository state.
 
+## MOST RECENT AUTHORITATIVE STATUS — 2026-12-04
+
+**Hard budget decision from the user:** total recurring cloud costs for Easy 2.0 must be no more than **500 RUB/month**. Do not propose or deploy a Managed PostgreSQL cluster as the default. Yandex Cloud console showed 11,882.88 RUB/month including VAT for the smallest standard two-host PostgreSQL cluster in this folder; the user rejected this cost. This PostgreSQL option has been removed from the active Terraform configuration.
+
+### Budget architecture now selected
+
+- GitHub Pages remains the static frontend host.
+- Yandex API Gateway is the future HTTPS entrypoint.
+- Yandex Cloud Functions, Node.js 22, runs the backend on demand without prepared/minimum instances.
+- Yandex Managed Service for YDB, Serverless, is the transaction database with on-demand RU and no provisioned RCU.
+- Yandex Object Storage Standard is a private asset bucket capped at 1 GiB.
+- One runtime service account gets narrow YDB, bucket and logging permissions.
+
+Do not create Managed PostgreSQL, VM, NAT Gateway, VPC, Serverless Containers or Container Registry. Cloud Function and API Gateway are intentionally not in Terraform until a tested YDB backend bundle is ready.
+
+**Important budget caveat:** free-tier quotas are shared across all clouds/services attached to the billing account. They are not a hard spend cap. Other projects may already consume part of the allowance, and charges resume after free limits. A monthly total under 500 RUB is a design target, not yet a guaranteed bill. Measure real app request/RU/storage/listener traffic, check remaining billing-account quota, add abuse/rate controls and metering before production. Billing budget alerts do not automatically stop spending.
+
+### Latest infrastructure code
+
+- `infra/yandex-cloud/main.tf`: Serverless YDB (1 GB storage cap, no provisioned RCU), private Object Storage bucket (1 GiB cap, no versioning), runtime service account and narrow IAM bindings.
+- `variables.tf` and `outputs.tf`: YDB and bucket settings/outputs; no PostgreSQL password input.
+- `deploy.ps1` and `deploy.sh`: plan-only; run init/fmt/validate/plan and do **not** call terraform apply.
+- `infra/yandex-cloud/README.md`, `WINDOWS.md`: updated budget architecture and instructions.
+- `docs/EASY2_BUDGET_PLAN.md`: authoritative free-tier data, internal usage ceilings, budget risks and next steps.
+
+The new Terraform configuration passed GitHub Actions run **47298588281** (Terraform fmt, provider init and validate all successful). This is schema/syntax validation only; there is no authenticated terraform plan and nothing has been created in Yandex Cloud.
+
+### Backend status — important distinction
+
+The code in `backend/` is still an early PostgreSQL prototype: pg pool, SQL migration runner/schema, generic Firebase path validation, push-ID and scrypt helpers, plus a health-only HTTP server. It is **not** the production backend and must be converted to YDB SDK/YQL before deployment. Backend CI run **47297260493** passed JavaScript syntax and all 15 unit tests. Reuse generic helpers only after review.
+
+The authoritative YDB API/data contract is in `docs/EASY2_BACKEND_CONTRACT.md`; Firebase roots and observed method usage are in `docs/EASY2_FIREBASE_INVENTORY.md`. Do not keep the earlier PostgreSQL one-document-per-root design as the production YDB schema. Partition by root/entity key and implement atomic YDB commands for sales, stock, cash, returns, payroll and store shifts. Batch/cursor realtime events to avoid one paid Function invocation per Firebase listener.
+
+### Current next tasks
+
+1. Convert the backend prototype from pg/SQL to YDB SDK and YQL.
+2. Implement Easy auth, role/org/store authorization, transaction and idempotency rules.
+3. Add low-call-cost, cursor-based/batched sync to preserve offline/realtime behavior.
+4. Build Node.js 22 Cloud Function, then private API Gateway integration with service-account invocation.
+5. Add metering, abuse protection and application-level throttling; prove expected workloads stay under the billing ceilings and the 500 RUB target.
+6. Review a fresh Terraform plan and itemized estimated cost with the user; separately obtain approval before resource creation.
+
+Do not repeat previously supplied Cloud ID, Folder ID, billing status or Windows preference. Keep `main` and the production app untouched.
+
 ## User's agreed goal
 
 The user decided to build **a full functional and visual clone of the current Easy app**, preserving the existing screens, design, navigation, roles, calculations, and workflows. The main change is to move storage and backend infrastructure to **Yandex Cloud**.
