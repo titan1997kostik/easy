@@ -880,3 +880,11 @@ This checkpoint supersedes the previous "Next discrete implementation block" not
 
 ## Next discrete block
 Implement **cash collection / deposit / withdrawal** as one independent cash-ledger feature: server command, authorization, UUID idempotency, audit, signed cash-ledger entry, and visibility in active/closed shift reports. Compare exact legacy rules first. Do not include offline queue, reopen permission or payroll accrual in that block.
+
+
+## Final verification correction for cash shift UI checkpoint
+- Final code HEAD: [8813721](https://github.com/titan1997kostik/easy/commit/88137215a2c069fa1945c8541e7c111d0711e67e).
+- Final exact-head CI: [47326704088](https://github.com/titan1997kostik/easy/actions/runs/47326704088) — success, **123/123 tests**, 0 failures; frontend/backend syntax checks passed.
+- Seller shift history is now server-filtered by `opened_by = principal.sub`; admins see the entire selected-store history. A test verifies this distinction.
+- UI shows a clear message when a seller tries to open a shift while another employee already has an active shift at that store.
+- This completes the shift current-state/open/close/history/report UI block only. Cash collections, manual adjustments, legacy reopen/offline/payroll behavior and live integration remain separate pending work.
