@@ -76,6 +76,7 @@ const statements = [
     related_store_id Utf8 NOT NULL,
     movement_type Utf8 NOT NULL,
     quantity_delta Int64 NOT NULL,
+    quantity_after Int64 NOT NULL,
     reason Utf8 NOT NULL,
     actor_user_id Utf8 NOT NULL,
     created_at Timestamp NOT NULL,
