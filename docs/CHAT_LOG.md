@@ -349,3 +349,29 @@ Clean-start implementation CI run [47313570780](https://github.com/titan1997kost
 Последний clean app CI run [47313837598](https://github.com/titan1997kostik/easy/actions/runs/47313837598) на commit `a9f4a066c0365a485783ab7014b0fcff9b4c1b22` — success: JS syntax checks, включая `easy2/app.js`, и **70 unit tests passed, 0 failed**. Из ветки удалены дублирующие frontend/test-файлы; оставлены один frontend-каталог `easy2/` и одна Function entry point `backend/index.js` → clean handler.
 
 `main` остался `0eb7932064cd8f105d5f43969d303ae050b04d01`. Никакие Yandex Cloud ресурсы не созданы, clean schema не применялась, admin не создан, GitHub Pages и Android не переключались. Старые Firebase/R2 данные не тронуты.
+
+
+## 2026-12-04 — clean application: stores, products, employees and frontend API
+
+Продолжена разработка только в `easy-v2/yandex-cloud`. Подтверждён выбор пользователя: новый запуск с пустой базой. Старую production версию, Firebase users/data, root `index.html`, Android WebView и R2 objects не удаляли и не переключали.
+
+В clean backend добавлен `src/clean/workspace.js`:
+- `GET /api/v1/workspace` — новая организация и доступные текущему пользователю магазины;
+- `POST /api/v1/stores` — admin-only создание нового магазина;
+- `GET/POST /api/v1/products` — список и создание каталога товаров; цены проходят как integer kopecks;
+- `GET/POST /api/v1/users` — список новых пользователей и создание seller accounts, привязанных к существующему store; только initial super-admin может выдавать роль admin;
+- для создания store/product/user применяются YDB transactions и audit events;
+- все данные и org/store scope берутся из clean YDB auth principal и сверяются с активной организацией/магазином. Frontend не является границей безопасности.
+
+Обновлён `easy2/app.js`:
+- подключены новые workspace/store/product/team API;
+- access/refresh токены хранятся только в памяти страницы; при 401 вызывается refresh и исходный запрос повторяется один раз;
+- seller не видит разделы finance/team/settings;
+- товары/магазины/пользователи отображаются только из чистой базы; никаких демонстрационных цифр нет.
+Добавлены CSS для форм, списка и карточек. API config URL остаётся пустым, `apiEnabled=false`, feature flag backend выключен.
+
+Документы обновлены: `easy2/README.md`, `backend/README.md`, `docs/EASY2_CLEAN_START.md`.
+
+Backend CI [47314703097](https://github.com/titan1997kostik/easy/actions/runs/47314703097) — success: syntax checks (включая clean frontend app/config/service worker) и **78 tests passed, 0 failed**. `main` остался `0eb7932064cd8f105d5f43969d303ae050b04d01`.
+
+Ограничения: это начальная административная часть, а не готовая полная бизнес-система. Ещё не реализованы продажи/оплаты/возвраты, движения склада, касса/расходы/зарплата/смены/закупки, offline/realtime sync, clean Object Storage photo endpoints, update/delete workflows, live YDB integration and Cloud Function/Gateway deployment. YDB database и bucket в target folder отсутствуют; authenticated plan/apply не проводились; ни одна новая учётная запись не создана. Old app/data untouched.
