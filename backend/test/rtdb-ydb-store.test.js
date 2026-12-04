@@ -7,7 +7,8 @@ function cloneState(state) {
     entities: new Map([...state.entities].map(([key, value]) => [key, { ...value }])),
     rootState: new Map(state.rootState),
     scopeEvents: new Map([...state.scopeEvents].map(([key, rows]) => [key, rows.map((row) => ({ ...row }))])),
-    rootEvents: new Map([...state.rootEvents].map(([key, rows]) => [key, rows.map((row) => ({ ...row }))]))
+    rootEvents: new Map([...state.rootEvents].map(([key, rows]) => [key, rows.map((row) => ({ ...row }))])),
+    idempotency: new Map(state.idempotency)
   };
 }
 
@@ -17,7 +18,8 @@ function createFakeYdb() {
       entities: new Map(),
       rootState: new Map(),
       scopeEvents: new Map(),
-      rootEvents: new Map()
+      rootEvents: new Map(),
+      idempotency: new Map()
     },
     transactionCount: 0
   };
@@ -30,6 +32,10 @@ function createFakeYdb() {
       if (query.includes("SELECT next_event_id FROM easy_root_state")) {
         const value = state.rootState.get(values[0]);
         return [value === undefined ? [] : [{ next_event_id: value }]];
+      }
+      if (query.includes("SELECT request_hash, response_json FROM easy_idempotency")) {
+        const receipt = state.idempotency.get(JSON.stringify(values));
+        return [receipt ? [{ ...receipt }] : []];
       }
       if (query.includes("SELECT revision FROM easy_change_events")) {
         const [root, scopeKey] = values;
@@ -70,6 +76,14 @@ function createFakeYdb() {
           .sort((a, b) => a.event_id.localeCompare(b.event_id))
           .slice(0, Number(limit));
         return [rows.map((row) => ({ ...row }))];
+      }
+      if (query.startsWith("UPSERT INTO easy_idempotency")) {
+        const [userId, idempotencyKey, requestHash, responseJson] = values;
+        state.idempotency.set(JSON.stringify([userId, idempotencyKey]), {
+          request_hash: requestHash,
+          response_json: responseJson
+        });
+        return [[]];
       }
       if (query.startsWith("UPSERT INTO easy_root_state")) {
         state.rootState.set(values[0], BigInt(values[1]));
@@ -254,16 +268,42 @@ test("supports revision-checked updates and rejects stale compare-and-set attemp
   const committed = await store.compareAndSet(
     "sales_data/sale_1/total",
     initial.revision,
-    125
+    125,
+    { userId: "user-1", idempotencyKey: "operation-0001" }
   );
   assert.deepEqual(committed, { committed: true, value: 125, revision: 2 });
+
+  const repeated = await store.compareAndSet(
+    "sales_data/sale_1/total",
+    initial.revision,
+    125,
+    { userId: "user-1", idempotencyKey: "operation-0001" }
+  );
+  assert.deepEqual(repeated, committed);
+  assert.equal(fake.context.state.rootEvents.get("sales_data").length,
+    2);
+
+  await assert.rejects(store.compareAndSet(
+    "sales_data/sale_1/total",
+    initial.revision,
+    126,
+    { userId: "user-1", idempotencyKey: "operation-0001" }
+  ), /Idempotency key was already used/u);
 
   const stale = await store.compareAndSet(
     "sales_data/sale_1/total",
     initial.revision,
-    150
+    150,
+    { userId: "user-1", idempotencyKey: "operation-0002" }
   );
   assert.deepEqual(stale, { committed: false, value: 125, revision: 2 });
+  const repeatedStale = await store.compareAndSet(
+    "sales_data/sale_1/total",
+    initial.revision,
+    150,
+    { userId: "user-1", idempotencyKey: "operation-0002" }
+  );
+  assert.deepEqual(repeatedStale, stale);
   assert.deepEqual(await store.get("sales_data/sale_1"), { total: 125 });
 });
 
