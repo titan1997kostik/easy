@@ -50,7 +50,7 @@ function makeDb() {
         const row = current.stores.get(`${values[0]}|${values[1]}`);
         return [row ? [{ ...row }] : []];
       }
-      if (query.includes("from app_active_shifts")) {
+      if (query.includes("from app_active_shifts") && !query.startsWith("delete from app_active_shifts")) {
         const row = current.active.get(`${values[0]}|${values[1]}`);
         return [row ? [{ ...row }] : []];
       }
@@ -137,11 +137,12 @@ function makeDb() {
         return [[]];
       }
       if (query.startsWith("upsert into app_audit_events")) {
-        const [orgId, eventId, actorUserId, entityType, entityId, action, detailsJson] = values;
+        const [orgId, eventId, actorUserId, entityId, detailsJson] = values;
         current.audits.push({
           org_id: orgId, event_id: eventId, actor_user_id: actorUserId,
-          entity_type: entityType, entity_id: entityId,
-          action, details_json: detailsJson
+          entity_type: "store_shift", entity_id: entityId,
+          action: query.includes('"closed"') ? "closed" : "opened",
+          details_json: detailsJson
         });
         return [[]];
       }
