@@ -161,6 +161,13 @@ export class YdbRtdbStore {
             root, scopeKey: ROOT_SCOPE, path: root, type: "set", revision: 1
           });
         }
+        await appendChange(tx, {
+          root,
+          scopeKey: ROOT_SCOPE,
+          path: root,
+          type: "set",
+          revision: 1
+        });
       });
       return;
     }
