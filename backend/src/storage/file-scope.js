@@ -55,13 +55,21 @@ export async function resolvePhotoOrgScope(principal, dataStore, requestedOrgId)
   let orgId;
   if (principal.isSuperAdmin === true) {
     orgId = normalizeOrgId(String(requestedOrgId || principal.org || ""));
+  } else if (principal.role === "seller") {
+    const storeId = normalizeOrgId(String(principal.store || ""));
+    const storeName = await dataStore.get(`stores_data/${storeId}`);
+    if (storeName === null || storeName === undefined) {
+      throw new FileScopeError("Seller store does not exist.");
+    }
+    const storeOrg = await dataStore.get(`store_orgs_data/${storeId}`);
+    orgId = normalizeOrgId(String(storeOrg || "mine"));
+    if (requestedOrgId != null && String(requestedOrgId) !== orgId) {
+      throw new FileScopeError("You cannot access another organization.");
+    }
   } else {
     orgId = normalizeOrgId(String(principal.org || "mine"));
     if (requestedOrgId != null && String(requestedOrgId) !== orgId) {
       throw new FileScopeError("You cannot access another organization.");
-    }
-    if (principal.role === "seller" && !principal.store) {
-      throw new FileScopeError("Seller has no assigned store.");
     }
   }
 
