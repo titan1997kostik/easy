@@ -220,7 +220,10 @@ export function createAuthService(sql, {
         String(user.user_id) !== claims.sub || await isAccountDeleted(sql, user)) {
       throw new AuthenticationError("Account is no longer active.");
     }
-    return buildAuthPrincipal(user, claims.sid);
+    return {
+      ...buildAuthPrincipal(user, claims.sid),
+      user: sanitizeAuthProfile(user)
+    };
   }
 
   async function logout(principal) {
