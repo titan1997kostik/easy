@@ -342,3 +342,10 @@ Clean-start implementation CI run [47313570780](https://github.com/titan1997kost
 
 В clean YDB schema устранены дубли таблиц и синтаксическая ошибка; тесты проверяют, что DDL создаёт только доменные `app_*` таблицы и не содержит Firebase root store. Старая production версия не заменялась.
 
+
+
+## 2026-12-04 — final clean start verification
+
+Последний clean app CI run [47313837598](https://github.com/titan1997kostik/easy/actions/runs/47313837598) на commit `a9f4a066c0365a485783ab7014b0fcff9b4c1b22` — success: JS syntax checks, включая `easy2/app.js`, и **70 unit tests passed, 0 failed**. Из ветки удалены дублирующие frontend/test-файлы; оставлены один frontend-каталог `easy2/` и одна Function entry point `backend/index.js` → clean handler.
+
+`main` остался `0eb7932064cd8f105d5f43969d303ae050b04d01`. Никакие Yandex Cloud ресурсы не созданы, clean schema не применялась, admin не создан, GitHub Pages и Android не переключались. Старые Firebase/R2 данные не тронуты.
