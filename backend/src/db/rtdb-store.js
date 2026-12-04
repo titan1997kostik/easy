@@ -260,7 +260,7 @@ export class YdbRtdbStore {
         const parts = paths[index].slice();
         const scopeKey = parts.shift();
         if (!grouped.has(scopeKey)) grouped.set(scopeKey, []);
-        grouped.get(scopeKey).push({ path: parts, value });
+        grouped.get(scopeKey).push({ path: parts, value: entries[index][1] });
       }
 
       await this.#sql.begin(async (tx) => {
