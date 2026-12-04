@@ -1,0 +1,19 @@
+{
+  "name": "easy-v2-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Node.js backend foundation for the Easy 2.0 Yandex Cloud migration",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "migrate": "node src/db/migrate.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/db/migrate.js"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}
