@@ -15,16 +15,16 @@ Clean start files:
 - Products/staff: GET|POST /api/v1/products, GET|POST /api/v1/users.
 - Inventory: GET /api/v1/stock, POST /api/v1/stock/movements (admin adjustments; UUID idempotency and no-negative-balance validation).
 - Sales: GET|POST /api/v1/sales (multi-line checkout, whole-receipt discount and up to five payment rows; supported methods cash, cash_check, cash_no_check, card, sbp and transfer; transaction commits lines, payment rows, stock deductions, cash-only entries and audit; exact payment equality and sale UUID/request-hash replay protection).
-- Returns: POST /api/v1/sales/returns and POST /api/v1/sales/returns/cancel (full receipt only at present; stores the original payment breakdown, restores/deducts stock, reverses/reinstates cash portions and updates sale/return status in a single YDB transaction; return UUID replay protection).
+- Returns: POST /api/v1/sales/returns and POST /api/v1/sales/returns/cancel (accepts selected productId/quantity lines or all remaining lines; supports repeated partial returns; receipt discount is allocated to units in integer kopecks and refunds are proportionally allocated across original payment methods; stock and cash reversals, status and audit are transactional; return UUID replay protection; cancellations must be LIFO).
 - Finance: GET /api/v1/finance, POST /api/v1/expenses (cash expenses post negative cash-ledger entries in the same transaction; card/transfer expenses do not change cash).
 
 Workspace operations derive organization/store scope from the authenticated database-backed principal, validate active organization/store records and write audit events. SKU uniqueness is stored in app_product_skus; product/user inserts do not overwrite existing keys. Prices/money use integer kopecks, stock uses integer units, passwords are scrypt-hashed, and sellers are restricted to assigned stores. API role checks are authoritative.
 
-This is an initial clean-start workflow, not a complete production POS. Partial per-line returns, stock transfers, purchases/suppliers, shifts/cash reconciliation, payroll, recurring expenses, offline sync, realtime update delivery, reporting and edit/disable workflows remain outstanding.
+This is an initial clean-start workflow, not a complete production POS. Detailed receipt view, stock transfers, purchases/suppliers, shifts/cash reconciliation, payroll, recurring expenses, offline sync, realtime update delivery, reporting and edit/disable workflows remain outstanding.
 
 No old Firebase export or user accounts are imported. The legacy RTDB adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep EASY_CLEAN_API_ENABLED=false until live YDB integration, API Gateway ingress protection, supported rate controls, cost metering, clean Object Storage and end-to-end tests are ready.
 
-The clean frontend API URL remains blank and apiEnabled false by default. It is a local preview, not deployed. Session tokens stay in page memory only; a browser reload requires a fresh login. Latest backend/frontend CI [47322388854](https://github.com/titan1997kostik/easy/actions/runs/47322388854) passed syntax checks and **113 unit tests, 0 failed**. Tests use fake YDB executors; live YDB integration remains outstanding.
+The clean frontend API URL remains blank and apiEnabled false by default. It is a local preview, not deployed. Session tokens stay in page memory only; a browser reload requires a fresh login. Latest backend/frontend CI [47323595694](https://github.com/titan1997kostik/easy/actions/runs/47323595694) passed syntax checks and **116 unit tests, 0 failed**. Tests use fake YDB executors; live YDB integration remains outstanding.
 
 See docs/EASY2_CLEAN_START.md for the authoritative clean-start decision and provisioning gates.
 
