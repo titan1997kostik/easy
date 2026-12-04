@@ -8,14 +8,15 @@ Target provider is **Yandex Cloud only**: YDB Serverless for application data an
 - YDB client through `@ydbjs/core`, `@ydbjs/query` and service-account IAM token authentication.
 - Initial YDB schema for Firebase-root/entity payloads, per-entity and per-root change cursors, users, sessions, idempotency and migration records.
 - Initial YDB storage adapter with get/set/update/remove/push/cursor operations. Root-level multipath updates use one YDB transaction; writes preserve root/entity IDs and unknown JSON fields.
-- Login and session service: username normalization, scrypt password verification, short-lived HMAC access tokens, rotating opaque refresh tokens, logout/revocation checks and deletion-ledger checks.
-- User profile sanitization: plaintext password fields are never returned in auth responses.
-- Explicit initial super-admin provisioning utility. It does not import or reuse leaked hard-coded credentials.
-- Guarded HTTP auth routes: `/v1/auth/login`, `/v1/auth/refresh`, `/v1/auth/logout`, `/v1/auth/me`.
-- Yandex Object Storage helper: S3-compatible IAM-token access, org/store key prefix, key traversal checks, MIME allowlist, 10 MiB ceiling.
-- Liveness/readiness endpoints and bounded request-body parsing.
+- Login/session service: normalized usernames, scrypt password verification, short-lived HMAC access tokens, rotating opaque refresh tokens, logout/revocation checks and deleted-account checks.
+- Auth responses redact plaintext passwords and internal credential fields. Super-admin privilege is loaded from YDB, not trusted from client profile JSON.
+- Explicit initial super-admin provisioning and a guarded dry-run-first Firebase import tool.
+- Auth routes: `/v1/auth/login`, `/v1/auth/refresh`, `/v1/auth/logout`, `/v1/auth/me`.
+- Private Object Storage signing foundation using Yandex IAM ephemeral access keys, AWS S3-compatible signatures, exact-object policies, and org-scoped keys.
+- Photo routes: `/v1/files/upload-policy` and `/v1/files/download-urls`. The routes validate the authenticated user's organization and the product namespace before signing. They are separately feature-gated.
+- Liveness/readiness endpoints and bounded JSON request parsing.
 
-**This is not a production-complete backend yet.** Auth routes stay disabled unless `EASY_PUBLIC_AUTH_ENABLED=true` and a high-entropy `EASY_ACCESS_TOKEN_SECRET` are configured. Do not enable them publicly until Gateway/WAF or other ingress abuse controls and rate/cost metering are in place. All non-auth data routes currently return 404.
+**This is not a production-complete backend yet.** Auth routes require `EASY_PUBLIC_AUTH_ENABLED=true`; photo routes also require `EASY_PUBLIC_FILES_ENABLED=true`. Both stay false until Gateway abuse/rate controls, request metering, user provisioning, and end-to-end tests are ready. All application data routes still return 404.
 
 ## Local checks
 
@@ -35,11 +36,24 @@ For local development, use a short-lived IAM token. Do not store it in Git, fron
 $env:YDB_CONNECTION_STRING = "grpcs://ydb.serverless.yandexcloud.net:2135/ru-central1/<cloud-id>/<database-id>"
 $env:YDB_ACCESS_TOKEN_CREDENTIALS = "<short-lived IAM token>"
 $env:ASSETS_BUCKET_NAME = "easy-v2-assets-b1gqbp89r7p9jt0khnf4"
+$env:OBJECT_STORAGE_SIGNER_SERVICE_ACCOUNT_ID = "<storage signer service-account ID>"
+$env:EASY_ACCESS_TOKEN_SECRET = "<random secret of at least 32 bytes>"
 npm run db:schema
 npm start
 ```
 
 Inside Cloud Functions, select the runtime service account. The handler reads `context.token.access_token`; the IAM token is never sent to the browser.
+
+## Authentication feature flags
+
+```text
+EASY_PUBLIC_AUTH_ENABLED=false
+EASY_PUBLIC_FILES_ENABLED=false
+EASY_ACCESS_TOKEN_SECRET=<high-entropy secret>
+EASY_ALLOWED_ORIGINS=https://titan1997kostik.github.io
+```
+
+Keep the flags false by default. Do not enable them publicly until API Gateway request throttling/abuse protection, billing metering, and multi-user acceptance tests are complete.
 
 ## One-time initial administrator
 
@@ -86,13 +100,27 @@ The importer fingerprints the export by SHA-256, supports resuming the same in-p
 - `POST /v1/auth/refresh` — rotates the refresh token and returns a new access token.
 - `POST /v1/auth/logout` — revokes the session.
 - `GET /v1/auth/me` — checks the token and current session/account state.
-- `GET /health/live`, `GET /health/ready`.
 
-CORS allowlist is controlled by `EASY_ALLOWED_ORIGINS`. Default is the known GitHub Pages origin and local development origins. Set exact HTTPS origins in Function environment variables at deployment.
+## Private Object Storage photo flow
+
+The bucket is private. The frontend must not receive the runtime IAM token, the ephemeral access-key secret, or the signer's long-lived identity.
+
+1. The signed-in client requests `POST /v1/files/upload-policy` with a Bearer access token and JSON `{ "productId": "...", "contentType": "image/jpeg" }`. A super-admin may supply `orgId`; other roles cannot choose another organization.
+2. The backend derives the seller's organization from the authoritative `store_orgs_data/<storeId>` mapping, verifies the user's role and organization, and creates a random key `stock-products/<orgId>/<productId>/<uuid>.<ext>`.
+3. The backend asks Yandex IAM for a 15-minute ephemeral key **for the fixed storage-signer service account**, with a session policy allowing `s3:PutObject` on that exact object only. It signs an S3 presigned POST with an 8 MiB content-length ceiling and 5-minute expiry.
+4. The browser submits the returned form fields to Object Storage directly, appending the file as the final form field. The API Gateway never proxies the photo bytes.
+5. Save `photoKey` and `photoStorage: "yandex"` in the product record. Do not save the temporary POST URL as a durable `photoUrl`.
+6. For rendering, request `POST /v1/files/download-urls` with up to five photo keys. The backend verifies that every key is in the user's organization and belongs to a stock product there, then returns presigned GET URLs valid for three minutes. The client should refresh/cache them only briefly.
+
+The AWS SDK signing packages are used only for S3-compatible signature generation. No static access keys are stored. The IAM temporary credential endpoint is `https://iam.api.cloud.yandex.net/iam/aws-compatibility/v1/ephemeralAccessKeys`.
+
+**IAM caveat:** Yandex requires `iam.serviceAccounts.ephemeralAccessKeyAdmin` on the folder to issue ephemeral access keys for service accounts. The runtime Function service account receives this permission. The target service-account ID is fixed in Function environment configuration; it is never taken from a request. The separate signer service account has `storage.editor` only on the Easy bucket, and each ephemeral session policy narrows that access to the exact object and action. Ephemeral keys expire automatically; Yandex does not provide early revocation for a minted key.
+
+Direct browser upload is necessary because Yandex API Gateway request size is limited; the file transfer goes directly to Object Storage. Object Storage CORS allows only the GitHub Pages origin and known local development origins.
 
 ## Data model limits and outstanding compatibility
 
-`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a Firebase-compatible HTTP API.
+`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a complete Firebase-compatible HTTP API.
 
 The current Firebase app also relies on:
 - realtime `value`, `child_added`, `child_changed` listeners and reconnect semantics;
@@ -103,29 +131,19 @@ The current Firebase app also relies on:
 
 Those paths must be replaced by server-authorized batched/cursor sync and explicit transactional commands, not a generic unrestricted root CRUD endpoint.
 
-## Object Storage
+## Migration status and production blockers
 
-The private Yandex bucket is the only target file store. Object keys use:
-
-```text
-orgs/<orgId>/stores/<storeId>/<relative-file-path>
-```
-
-Use IAM-token Bearer auth from the Cloud Function service account. Never expose the token to the browser. The helper supports JPEG, PNG, WebP and PDF up to 10 MiB; the calling API must derive organization/store IDs from the authenticated server-side principal, not user-supplied request fields.
-
-Legacy R2 objects must be inventoried/exported, copied to Yandex Object Storage, verified by object counts and SHA-256, and only then cut over. The frontend still uses its legacy Firebase/R2 implementation; that migration is not complete.
-
-## Production blockers
+The frontend still uses direct Firebase Realtime Database and legacy R2 photo URLs. The photo signing endpoints are backend foundation only; they are not yet connected to the frontend or to a live bucket.
 
 Do not switch the app off Firebase or point production users to this backend until all these gates pass:
 
-1. Complete role/org/store authorization for each root, record and object path.
+1. Complete role/org/store authorization for every data operation and photo path.
 2. Data API and Firebase-compatible adapter, including listener/query semantics or a tested app-side rewrite.
 3. Server-side transactional sale, return, expense, cash, stock, payroll and shift commands with idempotent offline replay.
-4. Object Storage API integration, virus/content validation as appropriate, frontend upload/download migration and checksum reconciliation.
-5. Cloud Function + API Gateway deployment and abuse/rate controls, metering and budget tests.
+4. Frontend photo upload/download migration, legacy R2 export, copy to Yandex, and key/count/SHA-256 reconciliation.
+5. Real YDB integration tests, Cloud Function + API Gateway deployment, abuse/rate controls and request metering.
 6. Fresh live Firebase export, YDB import, and totals/count reconciliation.
 7. Multiple-user, multi-store, Android/WebView and offline acceptance tests.
 8. A reviewed authenticated Terraform plan, itemized cost estimate, remaining shared free-tier headroom and separate user approval before resource creation.
 
-Current Terraform scripts remain plan-only. No authenticated live plan/apply or Yandex resource creation has been performed. The 500 RUB/month goal remains a target, not a guaranteed spend cap, because free-tier allowances are shared by the billing account.
+Current Terraform scripts remain plan-only. The YDB database and Object Storage bucket do not yet exist in the target folder; no authenticated live plan/apply or Yandex resource creation has been performed. The 500 RUB/month goal remains a target, not a guaranteed spend cap, because free-tier allowances are shared by the billing account.
