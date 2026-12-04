@@ -28,7 +28,7 @@ git --version
 terraform version
 ```
 
-Нужен Terraform 1.11.0 или новее. Если WinGet не найдёт Terraform, скачай Windows AMD64 zip с официальной страницы HashiCorp:
+Нужен Terraform 1.11.0 или новее. В конфигурации закреплён Yandex Terraform provider 0.258.0 (он устанавливается автоматически командой terraform init). Если WinGet не найдёт Terraform, скачай Windows AMD64 zip с официальной страницы HashiCorp:
 https://developer.hashicorp.com/terraform/install
 
 Распакуй terraform.exe в папку, которая добавлена в PATH, например C:\\Tools\\Terraform, затем снова открой PowerShell.
