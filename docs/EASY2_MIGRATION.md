@@ -94,3 +94,12 @@ Object Storage не используется как единственная б�
 - Для миграции нужен свежий экспорт из действующей Firebase RTDB. Старый JSON-файл в репозитории нельзя считать доказательством актуальности данных.
 - Нельзя выкладывать в репозиторий service-account keys, пароли, токены или реальные резервные копии.
 - Настройка ресурсов в Yandex Cloud потребует доступа владельца к его облаку и согласования платных ресурсов.
+
+
+## Authoritative budget decision — 2026-12-04
+
+The user explicitly requires total recurring cloud costs to remain at or below 500 RUB/month. The earlier PostgreSQL + Serverless Containers target described in this document is superseded. Managed PostgreSQL was checked in the target folder and shown at 11,882.88 RUB/month including VAT for the smallest standard two-host configuration; it is rejected and must not be reintroduced as the default.
+
+New target: keep GitHub Pages frontend; API Gateway; Node.js 22 Cloud Functions without prepared instances; YDB Serverless without provisioned RCU; private Object Storage bucket capped at 1 GiB; one runtime service account. No Managed PostgreSQL, VM, NAT, VPC, Serverless Containers or Container Registry. The new Terraform contains only YDB, private Object Storage and IAM foundation; functions and gateway follow after the YDB backend code is tested.
+
+Free-tier allowances are shared by all clouds attached to the billing account and are not a hard spend cap. Do not claim a guaranteed <=500 RUB invoice until actual Easy request/RU/storage usage is measured and remaining billing-account quotas are checked. The new Windows and shell scripts only run init/fmt/validate/plan; they do not apply infrastructure. Details: docs/EASY2_BUDGET_PLAN.md.
