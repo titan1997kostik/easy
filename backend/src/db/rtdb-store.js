@@ -179,48 +179,69 @@ export class YdbRtdbStore {
     return value === undefined ? null : clone(value);
   }
 
+
   async set(inputPath, value) {
     const { root, segments } = splitFirebasePath(inputPath);
     value = normalizeFirebaseValue(value);
     if (value === null || value === undefined) return this.remove(inputPath);
 
     if (segments.length === 0) {
-      const entries = isRecord(value) ? Object.entries(value).filter(([, child]) =>
-        normalizeFirebaseValue(child) !== null
-      ) : null;
-      if (entries && entries.length === 0) return this.remove(root);
+      const entries = isRecord(value) ? Object.entries(value) : null;
+      if (entries) {
+        for (const [scopeKey] of entries) {
+          const path = normalizeFirebasePath(`${root}/${scopeKey}`);
+          if (path.split("/").length !== 2) {
+            throw new TypeError("Firebase root child keys must be a single path segment.");
+          }
+        }
+        if (entries.length === 0) return this.remove(root);
+      }
+
       await this.#sql.begin(async (tx) => {
+        const [existingRows] = await tx`SELECT scope_key, revision
+          FROM easy_entities WHERE root = ${root};`;
+        const existing = new Map((existingRows ?? []).map((row) => [
+          String(row.scope_key), Number(row.revision) || 0
+        ]));
+        const nextScopes = new Set(entries
+          ? entries.map(([scopeKey]) => scopeKey)
+          : [ROOT_SCOPE]);
+
         await tx`DELETE FROM easy_entities WHERE root = ${root};`;
+
+        for (const [scopeKey, revision] of existing) {
+          if (!nextScopes.has(scopeKey)) {
+            await appendChange(tx, {
+              root,
+              scopeKey,
+              path: scopeKey ? `${root}/${scopeKey}` : root,
+              type: "remove",
+              revision: revision + 1
+            });
+          }
+        }
+
         if (entries) {
           for (const [scopeKey, payload] of entries) {
-            const path = normalizeFirebasePath(`${root}/${scopeKey}`);
-            if (path.split("/").length !== 2) {
-              throw new TypeError("Firebase root child keys must be a single path segment.");
-            }
             const json = serializePayload(payload);
+            const revision = (existing.get(scopeKey) || 0) + 1;
             await tx`UPSERT INTO easy_entities
               (root, scope_key, payload, revision, updated_at)
-              VALUES (${root}, ${scopeKey}, ${json}, 1, CurrentUtcTimestamp());`;
+              VALUES (${root}, ${scopeKey}, ${json}, ${revision}, CurrentUtcTimestamp());`;
             await appendChange(tx, {
-              root, scopeKey, path: `${root}/${scopeKey}`, type: "set", revision: 1
+              root, scopeKey, path: `${root}/${scopeKey}`, type: "set", revision
             });
           }
         } else {
           const json = serializePayload(value);
+          const revision = (existing.get(ROOT_SCOPE) || 0) + 1;
           await tx`UPSERT INTO easy_entities
             (root, scope_key, payload, revision, updated_at)
-            VALUES (${root}, ${ROOT_SCOPE}, ${json}, 1, CurrentUtcTimestamp());`;
+            VALUES (${root}, ${ROOT_SCOPE}, ${json}, ${revision}, CurrentUtcTimestamp());`;
           await appendChange(tx, {
-            root, scopeKey: ROOT_SCOPE, path: root, type: "set", revision: 1
+            root, scopeKey: ROOT_SCOPE, path: root, type: "set", revision
           });
         }
-        await appendChange(tx, {
-          root,
-          scopeKey: ROOT_SCOPE,
-          path: root,
-          type: "set",
-          revision: 1
-        });
       });
       return;
     }
@@ -228,7 +249,6 @@ export class YdbRtdbStore {
     await this.#mutateScope(root, segments[0], (current) =>
       writeAt(current, segments.slice(1), value), inputPath, "set");
   }
-
   async update(inputPath, patch) {
     if (!isRecord(patch)) throw new TypeError("Firebase update value must be an object.");
     const { root, segments } = splitFirebasePath(inputPath);
