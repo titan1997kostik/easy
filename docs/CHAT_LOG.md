@@ -217,3 +217,25 @@ Terraform CI — это fmt/init/validate, **не** authenticated live plan. О�
 Документы ветки актуализированы/согласованы: `docs/CHAT_HANDOFF.md`, `docs/CHAT_LOG.md`, `docs/EASY2_BUDGET_PLAN.md`, `docs/EASY2_MIGRATION.md`, `docs/EASY2_BACKEND_CONTRACT.md`, `backend/README.md`, `infra/yandex-cloud/README.md`, `infra/yandex-cloud/WINDOWS.md`, а также Terraform и deploy scripts в `infra/yandex-cloud/`.
 
 Следующий шаг без повторения проверок: разрабатывать YDB backend (YQL/schema, auth и role/org/store enforcement, транзакции, idempotency, batched/cursor sync), затем backend-прокси для Object Storage; только после тестов подключать Cloud Function и API Gateway. Перед любым `terraform apply` обязательны свежий authenticated plan, смета, проверка shared quota и отдельное согласие пользователя. `main` и production не трогать.
+
+
+## 2026-12-04 — YDB backend foundation implementation pass
+
+В рабочей ветке `easy-v2/yandex-cloud` выполнен начальный переход backend с PostgreSQL prototype на YDB SDK/YQL. Добавлены:
+- клиент YDB на `@ydbjs/core`, `@ydbjs/query`, `@ydbjs/auth`;
+- схема YDB версии 006: entities по original Firebase root/first-child key, change cursor tables, auth users/sessions, idempotency, import run tracking;
+- начальный YDB RTDB persistence adapter с get/set/update/remove/push/cursor; root-level multipath update обрабатывается транзакцией;
+- auth foundation: scrypt login verification, HMAC access tokens, rotating refresh tokens, revocation/session validation, deleted-user ledger checks, sanitized profile; super-admin flag хранится на сервере;
+- gated auth endpoints: login/refresh/logout/me; публичное включение выключено по умолчанию;
+- private Yandex Object Storage helper с backend-only IAM Bearer auth, org/store prefix, traversal guard, MIME allowlist и 10 MiB cap;
+- dry-run-first Firebase import utility с SHA-256, plaintext password redaction/password hashing, duplicate username check и обязательным явным confirmation для apply;
+- bootstrap utility для создания нового initial super-admin через отдельно заданные локально env vars и явное подтверждение.
+
+README backend обновлён. В `package.json` добавлены команды для YDB schema, Firebase import и initial admin bootstrap. Старые PostgreSQL файлы оставлены как исторический материал, не как production dependency.
+
+Backend CI run `47304996230` завершился success на commit `cfcfa67feec5315e5b269284a731a354c03ac468`: syntax checks успешны, **38 tests passed, 0 failed**. Terraform checks `47300957732` и `47300950263` ранее прошли fmt/init/validate.
+
+Критически важно: это только backend foundation и unit tests, не работающий production rollout. В Yandex Cloud ресурсы не созданы; authenticated Terraform plan/apply не проводились; schema не применялась к live YDB; свежий Firebase export и импорт не запускались; R2 object migration не делалась. Frontend по-прежнему напрямую использует Firebase RTDB и старый R2 code. У backend отсутствуют публичные data routes, strict role/org/store policy, realtime/query/transaction compatibility and financial/stock domain commands. Auth endpoints intentionally remain disabled by default.
+
+Следующие этапы: дописать и протестировать Firebase-compatible API или клиентскую замену; role/org/store authorization; server-side transactions and idempotent offline replay; Object Storage HTTP integration; real YDB integration tests; Gateway/Function deploy bundle and abuse/metering; fresh data + photo migration; full frontend/Android/offline parity. Перед apply нужен fresh authenticated plan, cost estimate, billing quota review и отдельное согласие пользователя. `main` остался неизменным.
+
