@@ -734,6 +734,18 @@ export function createCleanSalesService(sql) {
       if (String(returned.status) !== "returned") {
         throw new CleanSalesError("This return cannot be cancelled.", 409, "return_not_active");
       }
+      const [latestActiveReturns] = await tx`SELECT return_id
+        FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND sale_id = ${saleId} AND status = "returned"
+        ORDER BY created_at DESC, return_id DESC LIMIT 1;`;
+      if (!latestActiveReturns?.[0] ||
+          String(latestActiveReturns[0].return_id) !== returnId) {
+        throw new CleanSalesError(
+          "Cancel partial returns in reverse order, starting with the most recent return.",
+          409,
+          "return_cancellation_order"
+        );
+      }
 
       const [returnItems] = await tx`SELECT product_id, product_name_snapshot,
         quantity, unit_price_kopecks, line_total_kopecks
@@ -808,7 +820,11 @@ export function createCleanSalesService(sql) {
         updated_at = CurrentUtcTimestamp()
         WHERE org_id = ${orgId} AND store_id = ${storeId}
           AND return_id = ${returnId};`;
-      await tx`UPDATE app_sales SET status = "paid",
+      const [remainingActiveReturns] = await tx`SELECT return_id
+        FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND sale_id = ${saleId} AND status = "returned";`;
+      const nextSaleStatus = remainingActiveReturns?.length ? "partially_returned" : "paid";
+      await tx`UPDATE app_sales SET status = ${nextSaleStatus},
         updated_at = CurrentUtcTimestamp()
         WHERE org_id = ${orgId} AND store_id = ${storeId}
           AND sale_id = ${saleId};`;
