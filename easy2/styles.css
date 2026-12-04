@@ -274,3 +274,26 @@ textarea.form-input{resize:vertical}
   .sale-record-actions{justify-content:stretch}
   .sale-return-button{width:100%}
 }
+
+
+.sale-return-items{
+  grid-column:1/-1;display:grid;gap:7px;padding:10px 11px;
+  border:1px solid #edf0f4;border-radius:9px;background:#fcfcfd
+}
+.sale-return-item{
+  display:grid;grid-template-columns:minmax(0,1fr) 82px;align-items:center;gap:12px;
+  padding:5px 0
+}
+.sale-return-item+.sale-return-item{border-top:1px solid #f0f1f5;padding-top:10px}
+.sale-return-item-copy{display:grid;gap:4px;min-width:0}
+.sale-return-item-copy strong{color:#41465e;font-size:10px;overflow-wrap:anywhere}
+.sale-return-item>.form-input{width:82px;min-height:34px;padding:6px;text-align:center}
+.sale-return-items input:disabled{opacity:.5;background:#f2f3f6}
+.sale-return-all{background:#fbfaff;color:#655a96;border-color:#e3dff2}
+.sale-return-cancel{background:#fff;color:#8a4964;border-color:#eadce5}
+@media(max-width:680px){
+  .sale-return-items{padding:8px}
+  .sale-return-item{grid-template-columns:minmax(0,1fr) 76px;gap:8px}
+  .sale-return-item>.form-input{width:76px}
+  .sale-record-actions{display:grid;grid-template-columns:1fr}
+}
