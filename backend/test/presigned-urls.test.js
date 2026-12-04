@@ -104,7 +104,14 @@ test("creates a short-lived POST policy for upload with a strict 8 MiB maximum",
     s3ClientFactory: () => ({destroy(){}}),
     presignPost: async (_client, args) => {
       postArgs = args;
-      return { url: "https://storage.yandexcloud.net/easy-assets", fields: {key: args.Key, policy:"signed"} };
+      return {
+        url: "https://storage.yandexcloud.net/easy-assets",
+        fields: {
+          key: args.Key,
+          policy: "signed",
+          "X-Amz-Security-Token": credentials.sessionToken
+        }
+      };
     }
   });
 
