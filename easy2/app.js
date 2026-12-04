@@ -1,7 +1,7 @@
 const config = window.EASY2_CONFIG || { apiBaseUrl: "", apiEnabled: false };
 const state = {
   session: null,
-  activePage: "overview",
+  activePage: "dashboard",
   accessToken: "",
   refreshToken: "",
   workspace: null,
@@ -183,6 +183,144 @@ function formatToday() {
   }).format(new Date());
 }
 
+const navigationItems = [
+  { id: "dashboard", label: "Главная", icon: "⌂", group: "РАБОТА" },
+  { id: "sale", label: "Новая продажа", icon: "＋" },
+  { id: "sales", label: "История продаж", icon: "🛍" },
+  { id: "expenses", label: "Расходы", icon: "↘" },
+  { id: "cash", label: "Касса магазинов", icon: "▤" },
+  { id: "analytics", label: "Аналитика", icon: "▥" },
+  { id: "tasks", label: "Задания", icon: "✓" },
+  { id: "achievements", label: "Достижения", icon: "🏆", group: "МОИ РЕЗУЛЬТАТЫ" },
+  { id: "breaks", label: "Перерывы", icon: "☕" },
+  { id: "audit", label: "Журнал действий", icon: "◷" },
+  { id: "staff", label: "Сотрудники", icon: "♙", group: "УПРАВЛЕНИЕ" },
+  { id: "stores", label: "Магазины", icon: "⌂" },
+  { id: "salary", label: "Зарплата и ставки", icon: "₽" },
+  { id: "purchase", label: "План закупки", icon: "📦" },
+  { id: "costs", label: "Себестоимость", icon: "₽" },
+  { id: "orgs", label: "Организации", icon: "▦" },
+  { id: "stock", label: "Склад", icon: "📦" }
+];
+
+const pageDetails = {
+  dashboard: ["Главная", "Обзор магазина", "Easy App Sync · EASY outfit", "⌂"],
+  sale: ["Новая продажа", "Запись продажи", "Создание нового чека.", "＋"],
+  sales: ["История продаж", "История продаж", "История чеков и возвратов.", "🛍"],
+  expenses: ["Расходы", "Расходы", "Расходы организации и кассовые операции.", "↘"],
+  cash: ["Касса магазинов", "Касса магазинов", "Кассовый остаток, смены и отчёты.", "▤"],
+  analytics: ["Аналитика", "Аналитика", "Показатели магазинов, продаж и сотрудников.", "▥"],
+  tasks: ["Задания", "Задания", "Рабочие задачи и поручения.", "✓"],
+  achievements: ["Достижения", "Достижения", "Личные достижения и награды.", "🏆"],
+  breaks: ["Перерывы", "Журнал перерывов", "Начало, окончание и история перерывов.", "☕"],
+  audit: ["Журнал действий", "Журнал действий", "История действий в организации.", "◷"],
+  staff: ["Сотрудники", "Сотрудники", "Управление сотрудниками и их показателями.", "♙"],
+  stores: ["Магазины", "Магазины", "Управление магазинами организации.", "⌂"],
+  salary: ["Зарплата и ставки", "Зарплата и ставки", "Оклады, ставки и планы продаж.", "₽"],
+  purchase: ["План закупки", "План закупки", "Рекомендации и журнал закупок.", "📦"],
+  costs: ["Себестоимость", "Себестоимость товаров", "Закупочная стоимость каждой продажи.", "₽"],
+  orgs: ["Организации", "Организации", "Управление организациями.", "▦"],
+  stock: ["Склад", "Склад", "Карточки товаров и остатки магазина.", "📦"]
+};
+
+const sellerHiddenPages = new Set(["audit", "staff", "stores", "salary", "purchase", "costs", "orgs"]);
+
+function isPageVisibleForUser(page, user) {
+  if (!user) return false;
+  if (user.role === "seller" && sellerHiddenPages.has(page)) return false;
+  if (page === "orgs" && !user.isSuperAdmin) return false;
+  return true;
+}
+
+function renderNavigation(user) {
+  const desktop = $("#main-nav");
+  const mobile = $("#mobile-nav");
+  desktop.replaceChildren();
+  mobile.replaceChildren();
+
+  for (const item of navigationItems) {
+    if (!isPageVisibleForUser(item.id, user)) continue;
+
+    if (item.group) {
+      const groupLabel = createElement("div", "side-nav-label", item.group);
+      desktop.append(groupLabel);
+    }
+
+    for (const nav of [desktop, mobile]) {
+      const button = createElement("button", "nav-link", "");
+      button.type = "button";
+      button.dataset.page = item.id;
+      const icon = createElement("span", "nav-icon", item.icon);
+      const label = createElement("span", "nav-label", item.label);
+      button.append(icon, label);
+      nav.append(button);
+    }
+  }
+}
+
+function renderHeaderContext() {
+  const user = state.session;
+  const stores = state.workspace?.stores || [];
+  const organizationName = state.workspace?.organization?.name || "Организация";
+  $("#org-name").textContent = organizationName;
+
+  const storeSelect = $("#store-switcher");
+  const storeContainer = $("#storeSwitcherContainer");
+  storeSelect.replaceChildren();
+
+  for (const store of stores) {
+    const option = createElement("option", "", store.name);
+    option.value = store.id;
+    storeSelect.append(option);
+  }
+
+  if (user?.role === "seller") {
+    state.selectedStoreId = user.storeId || stores[0]?.id || "";
+    storeContainer.hidden = true;
+  } else {
+    if (!stores.some((store) => store.id === state.selectedStoreId)) {
+      state.selectedStoreId = stores[0]?.id || "";
+    }
+    storeContainer.hidden = stores.length < 2;
+  }
+
+  storeSelect.value = state.selectedStoreId;
+  const selectedStore = stores.find((store) => store.id === state.selectedStoreId);
+  const storeName = selectedStore?.name || user?.storeName || "Магазин не указан";
+  $("#userStore").textContent = storeName;
+
+  const displayName = user?.displayName || user?.username || "Пользователь";
+  $("#user-name").textContent = displayName;
+  $("#user-role").textContent = user?.isSuperAdmin ? "Главный администратор"
+    : user?.role === "admin" ? "Администратор" : "Продавец";
+  $("#user-role").className = "role-badge " + (user?.role || "");
+  $("#user-avatar").textContent = displayName.slice(0, 1).toUpperCase();
+}
+
+function updateConnectionIndicators() {
+  const online = typeof navigator === "undefined" || navigator.onLine !== false;
+  const internet = $("#syncIndicator");
+  const internetDot = internet.querySelector(".sync-dot");
+  internet.classList.toggle("online", online);
+  internet.classList.toggle("offline", !online);
+  internet.classList.remove("connecting");
+  internetDot.classList.toggle("online", online);
+  internetDot.classList.toggle("offline", !online);
+  internetDot.classList.remove("connecting");
+  $("#syncText").textContent = online ? "Интернет: подключено" : "Интернет: нет подключения";
+
+  const cloud = $("#cloudSyncIndicator");
+  const cloudDot = cloud.querySelector(".sync-dot");
+  const connected = apiReady() && Boolean(state.session);
+  cloud.classList.toggle("online", connected);
+  cloud.classList.toggle("connecting", !connected);
+  cloudDot.classList.toggle("online", connected);
+  cloudDot.classList.toggle("connecting", !connected);
+  $("#cloud-status-text").textContent = !apiReady()
+    ? "Yandex Cloud: API выключен"
+    : connected ? "Yandex Cloud: сессия активна" : "Yandex Cloud: не подключён";
+}
+
 function openWorkspace(user, workspace) {
   state.session = user;
   state.workspace = workspace;
@@ -192,24 +330,14 @@ function openWorkspace(user, workspace) {
   } else if (!validStores.includes(state.selectedStoreId)) {
     state.selectedStoreId = validStores[0] || "";
   }
+  if (!isPageVisibleForUser(state.activePage, user)) state.activePage = "dashboard";
+
   authScreen.hidden = true;
   workspaceScreen.hidden = false;
-  const displayName = user.displayName || user.username || "Пользователь";
-  $("#user-name").textContent = displayName;
-  $("#user-role").textContent = user.isSuperAdmin ? "Главный администратор"
-    : user.role === "admin" ? "Администратор" : "Продавец";
-  $("#user-avatar").textContent = displayName.slice(0, 1).toUpperCase();
-  const sellerRestrictedPages = new Set(["finance", "team", "settings"]);
-  $("#main-nav").querySelectorAll(".nav-item").forEach((button) => {
-    button.hidden = user.role === "seller" && sellerRestrictedPages.has(button.dataset.page);
-  });
-  if (user.role === "seller" && sellerRestrictedPages.has(state.activePage)) {
-    state.activePage = "overview";
-  }
-  $("#welcome-heading").textContent = `Здравствуйте, ${displayName}!`;
-  $("#current-date").textContent = formatToday();
-  $("#cloud-status-text").textContent = "Сессия активна";
-  $("#cloud-status-text").previousElementSibling.classList.add("connected");
+  renderNavigation(user);
+  renderHeaderContext();
+  document.body.classList.toggle("seller-mode", user.role === "seller");
+  updateConnectionIndicators();
   renderCurrentPage();
 }
 
@@ -221,32 +349,26 @@ function closeWorkspace() {
   state.shifts = [];
   state.shiftReport = null;
   state.selectedStoreId = "";
+  document.body.classList.remove("seller-mode");
   workspaceScreen.hidden = true;
   authScreen.hidden = false;
   $("#password").value = "";
-  $("#cloud-status-text").textContent = "Ожидает подключения";
-  $("#cloud-status-text").previousElementSibling.classList.remove("connected");
+  renderHeaderContext();
+  updateConnectionIndicators();
   setAuthMessage(apiReady()
     ? "Введите данные учётной записи."
     : "Подключение к новой базе Yandex Cloud ещё не включено.");
 }
 
-const pageDetails = {
-  overview: ["Обзор", "Добро пожаловать!", "Начните с настройки своей организации и первого магазина.", "✦"],
-  sales: ["Продажи", "Продажи", "Продажи и кассовые операции появятся после реализации транзакционного API.", "↗"],
-  products: ["Товары", "Каталог товаров", "Создайте каталог товаров своей организации.", "▦"],
-  stock: ["Склад", "Склад и остатки", "Остатки и перемещения будут подключены после готовности складских транзакций.", "▤"],
-  finance: ["Финансы", "Финансы", "Управление расходами и финансовыми показателями организации.", "₽"],
-  cash: ["Касса", "Кассовые смены", "Открытие и закрытие смены, сверка наличных и история кассовых операций.", "▣"],
-  team: ["Сотрудники", "Команда", "Добавляйте сотрудников и назначайте им магазины.", "♙"],
-  settings: ["Настройки", "Настройки пространства", "Настройки организации и магазинов.", "⚙"]
-};
-
 function selectNavigation(page) {
   state.activePage = page;
-  $("#page-heading").textContent = pageDetails[page][0];
-  $("#main-nav").querySelectorAll(".nav-item").forEach((button) => {
+  const details = pageDetails[page] || pageDetails.dashboard;
+  $("#page-heading").textContent = details[0];
+  $("#page-subheading").textContent = "Easy App Sync · EASY outfit";
+
+  document.querySelectorAll("#main-nav [data-page], #mobile-nav [data-page]").forEach((button) => {
     button.classList.toggle("active", button.dataset.page === page);
+    button.setAttribute("aria-current", button.dataset.page === page ? "page" : "false");
   });
 }
 
@@ -1732,39 +1854,31 @@ function renderTeam() {
 }
 
 function renderPlaceholder(page) {
-  placeholderPage.classList.add("placeholder-panel");
+  placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
-  const [heading, title, description, icon] = pageDetails[page];
+  const [heading, title, description, icon] = pageDetails[page] || pageDetails.dashboard;
   const iconNode = createElement("div", "placeholder-icon", icon);
   const titleNode = createElement("h2", "", title);
   const descriptionNode = createElement("p", "", description);
+  const statusNode = createElement("span", "coming-soon", "ЭТАП ПЕРЕНОСА");
   placeholderPage.classList.add("placeholder-panel");
-  placeholderPage.append(iconNode, titleNode, descriptionNode,
-    createElement("span", "coming-soon", "ЭТАП РАЗРАБОТКИ"));
+  placeholderPage.append(iconNode, titleNode, descriptionNode, statusNode);
 }
 
 async function renderCurrentPage() {
+  if (!isPageVisibleForUser(state.activePage, state.session)) {
+    state.activePage = "dashboard";
+  }
   selectNavigation(state.activePage);
-  overviewPage.hidden = state.activePage !== "overview";
-  placeholderPage.hidden = state.activePage === "overview";
-  if (state.activePage === "overview") {
+  overviewPage.hidden = state.activePage !== "dashboard";
+  placeholderPage.hidden = state.activePage === "dashboard";
+
+  if (state.activePage === "dashboard") {
     renderOverview();
-    $("#welcome-heading").textContent = `Здравствуйте, ${state.session?.displayName || "администратор"}!`;
-    $("#welcome-description").textContent = "Организация и магазины новой системы.";
     return;
   }
-  if (state.activePage === "products") {
-    try {
-      state.products = (await apiRequest("/api/v1/products")).products || [];
-      await loadProductPhotoUrls(state.products);
-      renderProducts();
-    } catch (error) {
-      renderPlaceholder("products");
-      placeholderPage.append(createElement("p", "inline-status error", error.message));
-    }
-    return;
-  }
-  if (state.activePage === "sales") {
+
+  if (state.activePage === "sale" || state.activePage === "sales") {
     try {
       state.products = (await apiRequest("/api/v1/products")).products || [];
       const storeId = state.selectedStoreId ||
@@ -1778,12 +1892,13 @@ async function renderCurrentPage() {
         : [];
       renderSales();
     } catch (error) {
-      renderPlaceholder("sales");
+      renderPlaceholder(state.activePage);
       placeholderPage.append(createElement("p", "inline-status error", error.message));
     }
     return;
   }
-  if (state.activePage === "finance") {
+
+  if (state.activePage === "expenses") {
     try {
       const storeId = state.selectedStoreId ||
         (state.session?.role === "seller" ? state.session.storeId : state.workspace?.stores?.[0]?.id) || "";
@@ -1793,11 +1908,12 @@ async function renderCurrentPage() {
         : null;
       renderFinance();
     } catch (error) {
-      renderPlaceholder("finance");
+      renderPlaceholder("expenses");
       placeholderPage.append(createElement("p", "inline-status error", error.message));
     }
     return;
   }
+
   if (state.activePage === "cash") {
     try {
       const storeId = state.selectedStoreId ||
@@ -1827,6 +1943,7 @@ async function renderCurrentPage() {
     }
     return;
   }
+
   if (state.activePage === "stock") {
     try {
       state.products = (await apiRequest("/api/v1/products")).products || [];
@@ -1843,19 +1960,19 @@ async function renderCurrentPage() {
     }
     return;
   }
-  if (state.activePage === "team") {
+
+  if (state.activePage === "staff") {
     try {
       state.users = (await apiRequest("/api/v1/users")).users || [];
       renderTeam();
     } catch (error) {
-      renderPlaceholder("team");
+      renderPlaceholder("staff");
       placeholderPage.append(createElement("p", "inline-status error", error.message));
     }
     return;
   }
+
   renderPlaceholder(state.activePage);
-  $("#welcome-heading").textContent = pageDetails[state.activePage][1];
-  $("#welcome-description").textContent = pageDetails[state.activePage][2];
 }
 
 async function login(username, password) {
@@ -1893,12 +2010,25 @@ $("#login-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("#main-nav").addEventListener("click", (event) => {
+function handleNavigationClick(event) {
   const button = event.target.closest("[data-page]");
-  if (!button || !pageDetails[button.dataset.page]) return;
+  if (!button || !pageDetails[button.dataset.page] || !isPageVisibleForUser(button.dataset.page, state.session)) return;
   state.activePage = button.dataset.page;
   renderCurrentPage();
+}
+
+$("#main-nav").addEventListener("click", handleNavigationClick);
+$("#mobile-nav").addEventListener("click", handleNavigationClick);
+
+$("#store-switcher").addEventListener("change", () => {
+  if (!state.session || state.session.role !== "admin") return;
+  state.selectedStoreId = $("#store-switcher").value;
+  renderHeaderContext();
+  renderCurrentPage();
 });
+
+window.addEventListener("online", updateConnectionIndicators);
+window.addEventListener("offline", updateConnectionIndicators);
 
 $("#logout-button").addEventListener("click", async () => {
   try {
@@ -1912,6 +2042,8 @@ $("#logout-button").addEventListener("click", async () => {
   state.refreshToken = "";
   closeWorkspace();
 });
+
+updateConnectionIndicators();
 
 if (!apiReady()) {
   loginButton.disabled = true;
