@@ -478,7 +478,7 @@ export function createCleanSalesService(sql) {
             ${requestHash}, ${paymentBreakdownJson},
             CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
 
-        for (const line of lines) {
+        for (const line of returnLines) {
           await tx`INSERT INTO app_return_items
             (org_id, store_id, return_id, line_id, product_id,
              product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks)
