@@ -69,12 +69,16 @@ function makeDb() {
           const row = current.returns.get(`${values[0]}|${values[1]}|${values[2]}`);
           return [row ? [{ ...row }] : []];
         }
-        const rows = [...current.returns.values()].filter((row) =>
+        let rows = [...current.returns.values()].filter((row) =>
           row.org_id === String(values[0]) &&
           row.store_id === String(values[1]) &&
           row.sale_id === String(values[2]) &&
           (!query.includes('status = "returned"') || row.status === "returned")
         );
+        if (query.includes("ORDER BY created_at DESC")) {
+          rows = rows.reverse();
+          if (query.includes("LIMIT 1")) rows = rows.slice(0, 1);
+        }
         return [rows.map((row) => ({ ...row }))];
       }
       if (query.includes("FROM app_return_items")) {
@@ -200,9 +204,9 @@ function makeDb() {
         return [[]];
       }
       if (query.startsWith("UPDATE app_sales")) {
-        const [orgId, storeId, saleId] = values;
+        const [status, orgId, storeId, saleId] = values;
         const row = current.sales.get(`${orgId}|${storeId}|${saleId}`);
-        if (row) row.status = query.includes('status = "returned"') ? "returned" : "paid";
+        if (row) row.status = String(status);
         return [[]];
       }
       if (query.startsWith("UPDATE app_returns")) {
