@@ -4,7 +4,7 @@
 
 ## Что будет создано
 
-- VPC Easy 2.0 и подсети в зонах `ru-central1-a`, `ru-central1-b`, `ru-central1-d`.
+- VPC Easy 2.0 и подсети в зонах `ru-central1-a`, `ru-central1-b`, `ru-central1-d`, `ru-central1-e`.
 - Security Group для Managed PostgreSQL. Она разрешает подключение к порту 6432 из служебной сети Serverless Containers `198.19.0.0/16`.
 - Одноузловой Managed PostgreSQL 17, класс `s2.micro`, SSD 20 GiB, автоматические резервные копии с хранением 7 дней, защита от удаления.
 - База `easy` и пользователь `easy_app`.
