@@ -41,6 +41,7 @@ The runtime SA needs `iam.serviceAccounts.ephemeralAccessKeyAdmin` on the folder
 - keep the separate signer SA's `storage.editor` role bucket-scoped;
 - include only exact object ARNs and `s3:PutObject` or `s3:GetObject` in each session policy;
 - keep the session key TTL at 15 minutes and presigned form/GET URL TTLs shorter;
+- never expose the runtime IAM token or ephemeral secret access key to the browser; the scoped session token may appear only inside a presigned form/URL, which must be treated as a bearer secret;
 - do not log IAM tokens, access-key secrets, session tokens, presigned URLs or full auth payloads.
 
 Yandex ephemeral keys cannot be revoked before expiry. A compromised URL/key is constrained by its exact object/action and expires automatically.
