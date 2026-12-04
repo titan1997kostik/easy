@@ -82,20 +82,22 @@ Implemented:
 - product list/create; SKU uniqueness is backed by a separate YDB primary-key table; prices are integer kopecks;
 - staff list/create; seller users must belong to an existing store; only the initial super-admin can create another admin;
 - store-scoped inventory reads and administrator stock adjustments; UUID idempotency and no-negative-stock validation;
-- single-line sale checkout and history; backend verifies catalog prices, payment-total equality and stock, then commits the sale, payment, stock deduction/movement, cash entry (cash only) and audit in one YDB transaction; sale UUID protects retry;
+- multi-line checkout with per-line quantities, whole-receipt discount, cash with/without receipt, card, SBP, transfer and two-method split payment; backend verifies prices, payment equality and stock, then commits sale, payment rows, stock deductions/movements, cash-only entries and audit in one YDB transaction; UUID/request hash protects retry;
+- partial and full returns by product/quantity; the backend preserves exact discounted per-unit amounts, allocates refunds proportionally across original payment methods, restores stock and reverses cash-only amounts in one transaction; return UUID protects retry;
 - administrator finance summary and expense list/create; cash expenses reduce the cash ledger transactionally, card/transfer expenses do not; expense UUID protects retry;
+- clean private Yandex Object Storage product-photo upload, verification, linking and signed rendering;
 - clean domain-first schema, auth/session service, dry-run-first initial admin provisioning and feature-gated API;
 - syntax checks for backend and frontend plus fake-YDB/unit coverage.
 
-Latest backend CI: [47317181845](https://github.com/titan1997kostik/easy/actions/runs/47317181845) — syntax checks passed, **97 tests passed, 0 failed**. These are unit/fake-YDB tests, not live YDB integration tests.
+Latest backend/frontend CI: [47323595694](https://github.com/titan1997kostik/easy/actions/runs/47323595694) — syntax checks passed, **116 tests passed, 0 failed**. Tests use fake YDB executors; live YDB integration is still outstanding.
 
 Not implemented yet:
 1. Update/delete and fuller organization/store/product/user management, including safe editing/disable flows.
-2. Multi-line carts, discounts/promotions, partial/refund workflows, returns, stock transfers, purchasing/suppliers and supplier balances.
+2. Detailed receipt view, split partial return UI edge cases, stock transfers, purchasing/suppliers and supplier balances.
 3. Shift opening/closing, cash-count reconciliation, opening-cash entry and cashier close reports.
 4. Payroll, recurring expenses, tasks, analytics and exports.
 5. Durable offline outbox, conflict/retry reconciliation, realtime event delivery and reconnect across devices.
-6. Clean private Yandex Object Storage API and photo/file UI using Yandex-only storage.
+6. Additional file/attachment workflows beyond product photos, including exports and file lifecycle management.
 7. Live YDB integration tests, concurrency/load testing and measured RU/storage usage.
 8. API Gateway/Cloud Function deployment, ingress abuse protection, supported rate limits and cost metering.
 9. Browser/mobile/Android WebView, multi-user/multi-store and offline acceptance tests.
