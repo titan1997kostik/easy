@@ -179,13 +179,22 @@ export function createCleanShiftsService(sql) {
     requireMember(principal);
     const scope = await resolveStore(sql, principal, storeId);
     const boundedLimit = Math.max(1, Math.min(100, Number(limit) || 50));
-    const [rows] = await sql`SELECT shift_id, store_id, status, opened_by, closed_by,
-      opening_cash_kopecks, opening_expected_cash_kopecks, opening_variance_kopecks,
-      closing_cash_kopecks, expected_cash_kopecks, variance_kopecks,
-      opened_at, closed_at, note
-      FROM app_store_shifts
-      WHERE org_id = ${scope.orgId} AND store_id = ${scope.storeId}
-      ORDER BY opened_at DESC LIMIT ${boundedLimit};`;
+    const [rows] = principal.role === "seller"
+      ? await sql`SELECT shift_id, store_id, status, opened_by, closed_by,
+          opening_cash_kopecks, opening_expected_cash_kopecks, opening_variance_kopecks,
+          closing_cash_kopecks, expected_cash_kopecks, variance_kopecks,
+          opened_at, closed_at, note
+          FROM app_store_shifts
+          WHERE org_id = ${scope.orgId} AND store_id = ${scope.storeId}
+            AND opened_by = ${principal.sub}
+          ORDER BY opened_at DESC LIMIT ${boundedLimit};`
+      : await sql`SELECT shift_id, store_id, status, opened_by, closed_by,
+          opening_cash_kopecks, opening_expected_cash_kopecks, opening_variance_kopecks,
+          closing_cash_kopecks, expected_cash_kopecks, variance_kopecks,
+          opened_at, closed_at, note
+          FROM app_store_shifts
+          WHERE org_id = ${scope.orgId} AND store_id = ${scope.storeId}
+          ORDER BY opened_at DESC LIMIT ${boundedLimit};`;
     return (rows || []).map(mapShift);
   }
 
