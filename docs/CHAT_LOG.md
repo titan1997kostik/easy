@@ -289,3 +289,16 @@ Backend CI [47310988940](https://github.com/titan1997kostik/easy/actions/runs/47
 
 Безопасная граница теперь формулируется правильно: raw runtime IAM token и ephemeral secret access key браузеру не передаются; session token передаётся только встроенным в краткоживущую presigned форму/URL, где он ограничен точным object key/action policy и сроком действия. Весь URL/POST form считается bearer secret: не логировать, не сохранять как durable data и не использовать после TTL.
 
+
+
+## 2026-12-04 — revision-aware reads and compare-and-set primitive
+
+В YDB store добавлены:
+- getVersioned(path) — возвращает value и текущую revision по child entity;
+- compareAndSet(path, expectedRevision, value) — атомарно применяет запись только при совпадении версии, возвращая committed/value/revision;
+- tombstone revision берётся из последнего события easy_change_events, поэтому удаление и повторное создание записи не сбрасывает версию к нулю.
+
+Эти методы дают серверную основу для optimistic Firebase transaction callback, но браузерный transaction adapter, retries callback logic и API route ещё не реализованы. Для CAS не включён автоматический callback retry без idempotency receipt.
+
+Backend CI [47312043302](https://github.com/titan1997kostik/easy/actions/runs/47312043302) — success: **62 tests passed, 0 failed**. Отдельный более ранний run на промежуточном коммите был failure из-за отсутствовавшего fake-YDB matcher для новой query; после исправления тестовый run на актуальном head успешен.
+
