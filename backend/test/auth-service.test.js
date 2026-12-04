@@ -85,7 +85,8 @@ test("logs in, resolves and rotates a session, rejects replay, and logs out", as
       username: "seller.one",
       role: "seller",
       name: "Seller One",
-      store: "store-1",
+      store: "store-evil",
+      org: "org-evil",
       password: "must-not-leak"
     }),
     is_disabled: false
@@ -97,6 +98,8 @@ test("logs in, resolves and rotates a session, rejects replay, and logs out", as
 
   const login = await auth.login(" SELLER.ONE ", "four");
   assert.equal(login.user.name, "Seller One");
+  assert.equal(login.user.org, "org-a");
+  assert.equal(login.user.store, "store-1");
   assert.equal(Object.hasOwn(login.user, "password"), false);
   assert.ok(login.accessToken);
   assert.ok(login.refreshToken);
@@ -104,6 +107,7 @@ test("logs in, resolves and rotates a session, rejects replay, and logs out", as
   const principal = await auth.resolveAccessToken(login.accessToken);
   assert.equal(principal.sub, "user-1");
   assert.equal(principal.org, "org-a");
+  assert.equal(principal.store, "store-1");
   assert.deepEqual(principal.storeIds, ["store-1"]);
 
   const rotated = await auth.refresh(login.refreshToken);
