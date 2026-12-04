@@ -46,6 +46,73 @@ The backend foundation is not a full Firebase replacement. Outstanding items bef
 
 No authenticated Yandex Cloud browser profile was available in the current session. Do not request credentials in chat; use a saved secure browser profile or the user's local Yandex CLI session. Do not commit real IAM tokens, service-account keys, passwords, or export data.
 
+## CURRENT DELIVERY STATUS — 2026-12-04 (AUTHORITATIVE, READ FIRST)
+
+All work is confined to `easy-v2/yandex-cloud`. `main` is unchanged at `0eb7932064cd8f105d5f43969d303ae050b04d01`.
+
+### This continuation: Yandex photo authorization and signing foundation
+
+Added and validated a private Yandex Object Storage photo transfer design:
+
+- `backend/src/storage/file-scope.js`: derives seller organization from the authoritative store/org records, checks org selection for admin/superadmin, validates exact stock photo key structure, and ensures a read key belongs to an existing `stock_products_data/<productId>` record in the authorized org.
+- `backend/src/storage/presigned-urls.js`: uses the AWS S3 SDK only for S3-compatible signature generation and requests short-lived Yandex IAM ephemeral access keys via `https://iam.api.cloud.yandex.net/iam/aws-compatibility/v1/ephemeralAccessKeys`.
+- Upload uses a presigned POST, an exact object key, JPEG/PNG/WebP MIME policy, 8 MiB content-length limit and a 5-minute form lifetime.
+- Photo reads are signed in batches of at most five exact keys; GET URLs expire after three minutes. Ephemeral session keys are requested for 15 minutes. Neither the runtime IAM token nor ephemeral secrets/session tokens are returned to the browser.
+- Routes exist in `backend/src/handler.js`: `POST /v1/files/upload-policy` and `POST /v1/files/download-urls`. Both require a valid DB-backed Bearer session and are independently feature-gated.
+- Terraform now defines two identities: `easy-v2-runtime` and `easy-v2-storage-signer`. Runtime has YDB access, logging and the folder-level `iam.serviceAccounts.ephemeralAccessKeyAdmin` permission. The signer has `storage.editor` only on the private Easy assets bucket. Ephemeral IAM session policies are limited to exact object ARNs and `s3:PutObject` or `s3:GetObject`.
+- The browser uploads file bytes directly to Object Storage using the returned POST form. Do not proxy an 8 MiB image through API Gateway: its request/response limit is 2.5 MB.
+- There is deliberately no public delete route; current Yandex ephemeral session policy schema only documents GetObject/PutObject. Do not add DeleteObject to ephemeral policies.
+
+### Latest CI — verified
+
+- Backend checks [47309088608](https://github.com/titan1997kostik/easy/actions/runs/47309088608): completed / success at commit `253c1897b7c75e319e2b64ebe520b9e78ec5ec0d`; JavaScript syntax checks passed and **52 unit tests passed, 0 failed**. This includes real AWS SDK presigned POST/GET signing smoke tests without sending network requests to Yandex.
+- Terraform validation [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230): completed / success at commit `e7691033e3ce71c0d07ce06c1673683064cdf493`; `fmt`, provider `init -backend=false`, and `validate` succeeded for the two-service-account signer configuration and private bucket.
+- CI does not run a live YDB integration test, create IAM roles in the user's cloud, or run an authenticated Terraform plan.
+
+### Current Yandex Cloud state — read-only console check
+
+The saved Yandex console browser session is available as a secure browser profile. On the last read-only inspection of the configured Folder:
+- the `easy-v2-data` YDB Serverless database was absent;
+- the `easy-v2-assets-b1gqbp89r7p9jt0khnf4` bucket was absent;
+- no budget alerts were visible.
+
+No resources were created or modified during that inspection. The authenticated browser session can be reused for read-only checks; never ask the user to paste credentials or tokens into chat.
+
+### IMPORTANT — Easy 2.0 is still NOT running on Yandex Cloud
+
+Do not describe the work as a completed migration or production deployment.
+
+- No YDB or Object Storage resources exist in the target folder yet.
+- No authenticated live Terraform plan/apply has run. The deployment scripts remain plan-only.
+- The YDB schema has not been applied to a live database; there is no live integration test.
+- Neither Firebase data nor legacy R2 files have been exported/imported. No counts, financial totals or SHA-256 reconciliation have been run.
+- Frontend `index.html` and `stock.js` still directly use Firebase Realtime Database. `stock.js` still uploads and reads from the legacy R2 Worker. The new private Yandex file routes are backend-only foundations and are not wired to the client.
+- General data routes are not implemented. The backend does not yet provide the full RTDB method/query/listener surface, multi-root atomic financial/stock commands, or full offline replay.
+
+### Remaining work before the app can be switched end-to-end
+
+1. Complete the YDB data API or a tested browser Firebase-compatibility adapter for the observed calls: `set/update/remove/push/transaction/once/on/off`, query ordering and limits, multi-location atomic writes, snapshots and reconnectable cursor listeners.
+2. Implement role/org/store policy for every data route and domain command, not only photo endpoints.
+3. Implement server-side transactional commands for sales, returns, expenses, cash, stock, salary/payroll and shifts, with stable idempotency keys and durable offline retry.
+4. Add YDB live integration tests for schema, DDL, transaction conflict behaviour, auth and import, then run metering/load tests for RU/storage.
+5. Add API Gateway and Cloud Functions packaging/deployment plus Smart Web Security or equivalent ingress abuse protection, rate limits and request metering. Current API Gateway rate-limit extensions are deprecated; verify the supported ingress control before enabling public auth or file APIs.
+6. Complete frontend login/session integration and stock photo upload/display using the signed Yandex POST/GET flows. The product record should store `photoKey` and `photoStorage: "yandex"`, not a short-lived presigned URL.
+7. Obtain a fresh private live Firebase export, dry-run import, reconcile per-root counts and financial totals, then separately provision a new super-admin account. The repository JSON export is not a live migration source.
+8. Inventory/export R2 objects, copy to Yandex with keys preserved, verify counts/bytes/SHA-256 and missing/orphan records, then switch frontend and retire the Worker/R2 only after acceptance.
+9. Run web, Android WebView, multi-user, multi-store, offline/reconnect and regression acceptance tests.
+10. Before any `terraform apply`, run/review a fresh authenticated plan, itemized cost estimate and shared billing-account quota headroom; obtain separate explicit user approval. The <=500 RUB/month target is not a guaranteed hard cap.
+
+Keep feature flags `EASY_PUBLIC_AUTH_ENABLED=false` and `EASY_PUBLIC_FILES_ENABLED=false` until items 1–5 and the relevant end-to-end security/cost tests pass.
+
+### Relevant current documents
+
+- `docs/EASY2_BACKEND_CONTRACT.md` — YDB and application API contract.
+- `docs/EASY2_MIGRATION.md` — data/client migration stages.
+- `docs/EASY2_FIREBASE_INVENTORY.md` — roots and observed Firebase usage.
+- `docs/EASY2_BUDGET_PLAN.md` — free tier, internal ceilings and spend caveats.
+- `docs/EASY2_PHOTO_STORAGE_MIGRATION.md` — R2-to-Yandex stock photo cutover process.
+- `backend/README.md` — implemented backend foundations, auth and file API.
+
 ## CHAT CLOSEOUT — 2026-12-04 (READ FIRST IN THE NEXT CHAT)
 
 This closeout was prepared after checking the branch. The branch head immediately before these documentation commits was `fc989d03642aec66f77738e094f6cb19996c0d49`; `main` was still `0eb7932064cd8f105d5f43969d303ae050b04d01`. All work remains on `easy-v2/yandex-cloud`.
