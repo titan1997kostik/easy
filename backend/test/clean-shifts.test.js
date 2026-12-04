@@ -66,11 +66,11 @@ function makeDb() {
         return [rows.map((row) => ({ ...row }))];
       }
       if (query.includes("from app_cash_entries") && query.includes("group by entry_type")) {
-        const [orgId, storeId, openedAt] = values;
+        const [orgId, storeId, openedAt, closedAt] = values;
         const totals = new Map();
         for (const row of current.cash.values()) {
           if (row.org_id !== String(orgId) || row.store_id !== String(storeId) ||
-              row.created_at < openedAt) continue;
+              row.created_at < openedAt || (closedAt && row.created_at > closedAt)) continue;
           totals.set(row.entry_type, (totals.get(row.entry_type) || 0) + row.amount_kopecks);
         }
         return [[...totals].map(([entry_type, amount_kopecks]) => ({ entry_type, amount_kopecks }))];
@@ -259,6 +259,11 @@ test("closing reconciles signed cash ledger movements and is idempotent", async 
       error.statusCode === 409 && error.code === "idempotency_conflict"
   );
 
+  db.state.cash.set("org-a|store-a|after-close", {
+    org_id: "org-a", store_id: "store-a", entry_id: "after-close",
+    entry_type: "sale_payment", amount_kopecks: 9000,
+    created_at: new Date(db.state.shifts.get(`org-a|store-a|${SHIFT_A}`).closed_at.getTime() + 1000)
+  });
   const report = await service.getShiftReport(seller, {
     storeId: "store-a", shiftId: SHIFT_A
   });
