@@ -136,6 +136,8 @@ const statements = [
     total_kopecks Int64 NOT NULL,
     reason Utf8 NOT NULL,
     actor_user_id Utf8 NOT NULL,
+    request_hash Utf8 NOT NULL,
+    payment_breakdown_json Utf8 NOT NULL,
     created_at Timestamp NOT NULL,
     updated_at Timestamp NOT NULL,
     PRIMARY KEY (org_id, store_id, return_id)
