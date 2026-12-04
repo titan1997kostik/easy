@@ -73,7 +73,7 @@ The backend, not the UI, is the authorization boundary.
 
 ### Photos and files
 
-Keep the existing Cloudflare R2 bucket and Worker as the product-photo store to avoid duplicate storage/migration. The YDB backend validates the caller's role/org/store scope and issues a short-lived signed upload token. The Worker validates signature, expiry, org/store scope, object-key prefix, MIME type and size before writing to R2. Never submit raw Easy username/password to the Worker. Existing Worker currently checks Firebase; replace that dependency before Firebase cut-over.
+Use the private Yandex Object Storage bucket for all product photos, attachments and exports. The backend validates the caller's role/org/store scope and performs Object Storage operations using a Yandex service-account IAM token. Do not send the IAM token to the browser. For direct pre-signed uploads, note that Yandex documentation requires static access keys; do not create or expose such keys until secure storage/rotation is implemented. The first safe implementation may proxy uploads/downloads through the backend using IAM-token authentication. Validate object key prefix, MIME type, size and caller scope.
 
 No S3 secret key or service-account key is put in frontend code.
 
@@ -117,11 +117,11 @@ No API Gateway or Serverless Container should be deployed until all of these are
 
 The user's mandatory target is no more than 500 RUB/month in recurring cloud costs. The earlier PostgreSQL JSONB/Serverless Containers design in this document is superseded. The Managed PostgreSQL option was rejected after Yandex Cloud showed 11,882.88 RUB/month for the smallest standard two-host cluster.
 
-The production target is Node.js 22 Cloud Functions + API Gateway + YDB Serverless + existing Cloudflare R2 Worker for product photos. Do not deploy Managed PostgreSQL, Serverless Containers, VM, NAT, VPC, Yandex Object Storage bucket or Container Registry. The PostgreSQL files under backend/ are a provisional prototype and must be replaced with YDB SDK/YQL before deployment. The repository's Worker/R2 code exists, but deployment and current Cloudflare plan are not verified.
+The production target is Node.js 22 Cloud Functions + API Gateway + YDB Serverless + private Yandex Object Storage. Do not deploy Managed PostgreSQL, Serverless Containers, VM, NAT, VPC, Cloudflare R2 or Container Registry. The PostgreSQL files under backend/ are a provisional prototype and must be replaced with YDB SDK/YQL before deployment.
 
 YDB persistence must be keyed/partitioned by original root and entity key; do not store an entire hot Firebase root as one YDB document. Preserve root/path/key and JSON payload for unknown fields. Move sales, stock, cash, returns, payroll and shifts to explicit atomic YDB transactional commands. Keep offline writes idempotent and batch realtime events to stay within free-tier call/RU budgets.
 
-The current Terraform builds only Serverless YDB with storage cap 1 GB, runtime service account and narrow YDB/logging IAM. Existing Cloudflare R2 is kept for photos; no new Yandex bucket or storage IAM binding is created. Cloud Function/API Gateway are deliberately not created until the YDB backend bundle is complete. Scripts are plan-only and must not execute apply.
+The current Terraform builds Serverless YDB with storage cap 1 GB, a private Yandex Object Storage bucket with 1 GiB size cap, runtime service account and narrow IAM bindings on both storage resources. Cloud Function/API Gateway are deliberately not created until the backend bundle is complete. Scripts are plan-only and must not execute apply.
 
 See docs/EASY2_BUDGET_PLAN.md for free-tier quotas/rates, billing-account sharing, internal usage ceilings and the fact that free tier is not a hard spending cap. No production API should be published until measured traffic and billing-account headroom support the <=500 RUB target, with abuse throttling and monitoring in place.
 
@@ -129,4 +129,4 @@ See docs/EASY2_BUDGET_PLAN.md for free-tier quotas/rates, billing-account sharin
 Cloudflare account check before rollout: R2 Standard currently includes 10 GB-month, 1 million Class A, 10 million Class B operations and free egress. Workers Free includes 100,000 requests/day and 10 ms CPU/invocation. Workers Paid has a $5/month minimum and may violate the 500 RUB whole-app target. Current Cloudflare account plan and Worker deployment have not been verified; do not upgrade without explicit budget approval.
 
 
-The production photo store remains the existing Cloudflare R2 bucket/Worker. The current Worker checks Firebase username/password and must be updated to verify short-lived signed upload tokens from YDB backend before Firebase retirement. Verify the Cloudflare account's Workers plan before rollout; Paid Workers has a $5/month minimum and may violate the 500 RUB total budget. No duplicate Yandex Object Storage bucket is in the active Terraform.
+All target photo/file storage is Yandex Object Storage. Legacy Cloudflare R2/Worker code is only a migration source and must be retired after data export, count/hash verification and application cutover. Never make the Yandex bucket public by default. Yandex S3 API supports IAM-token authentication, which is the recommended approach; do not send IAM tokens to the browser. Pre-signed URL generation requires static access keys, so do not implement it until secure secret storage/rotation has been validated.
