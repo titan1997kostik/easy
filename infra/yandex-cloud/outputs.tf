@@ -23,6 +23,16 @@ output "ydb_endpoint" {
   description = "YDB gRPC endpoint for the Node.js SDK."
 }
 
+output "assets_bucket_name" {
+  value       = yandex_storage_bucket.assets.bucket
+  description = "Private Yandex Object Storage bucket, capped at 1 GiB."
+}
+
+output "assets_bucket_endpoint" {
+  value       = "https://storage.yandexcloud.net/${yandex_storage_bucket.assets.bucket}"
+  description = "S3-compatible Object Storage endpoint."
+}
+
 output "runtime_service_account_id" {
   value       = yandex_iam_service_account.runtime.id
   description = "Service account ID for the future Cloud Function."
