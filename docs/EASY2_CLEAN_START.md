@@ -11,11 +11,12 @@ The new application has its own frontend, API, database schema and users. It doe
 ## Separation from the old app
 
 - Existing root `index.html`, `stock.js`, Android app configuration, old Firebase connection and legacy Cloudflare Worker/R2 files are not replaced by this work.
-- The clean frontend lives under `easy2/`.
-- The Cloud Function entry point in `backend/index.js` now targets `backend/src/clean/handler.js`.
+- The clean frontend lives under `easy2/`; it does not import the legacy root app.
+- The Cloud Function entry point in `backend/index.js` targets `backend/src/clean/handler.js`.
 - Clean API authentication uses `app_users` and `app_auth_sessions`; it does not query old Firebase users, `easy_auth_users`, or `easy_entities`.
 - Clean business data uses only `app_*` YDB tables.
-- File storage target remains private Yandex Object Storage only. The clean API's product-photo endpoints and UI upload flow still need to be implemented.
+- Store/product/staff APIs derive organization/store scope from the authenticated database-backed principal. Product, store and user creation writes audit events.
+- File storage target remains private Yandex Object Storage only. Clean schema has a product `photo_key` field, but clean photo upload/download endpoints and UI flow are not implemented yet.
 - GitHub Pages is not automatically switched to the new UI; the current live frontend remains untouched until explicit cutover.
 
 ## New domain model
@@ -75,22 +76,28 @@ Open `http://localhost:8080`. The login button remains disabled until a deployed
 ## Current implementation status
 
 Implemented:
-- isolated clean frontend shell, responsive navigation and empty-state screens;
-- separate clean YDB domain schema;
-- clean app authentication/session service and first-admin bootstrap;
-- clean Function handler and Cloud Function entry point;
-- API feature flag defaults to off;
-- automated syntax and unit-test coverage.
+- isolated clean frontend shell, responsive login, PWA static-shell cache and navigation;
+- session-memory auth client with refresh-on-401 (no localStorage/service-worker token persistence);
+- overview that loads the clean organization and stores and lets an administrator create a store;
+- product catalogue list/create UI connected to the clean API; prices are stored as integer kopecks;
+- team list/create UI for seller users bound to an existing store; additional administrators can only be created by the initial super-admin;
+- clean domain-first YDB schema with `app_*` tables;
+- isolated clean auth/session service and dry-run-first first-admin bootstrap;
+- clean Function entry point and feature-gated API routes:
+  `/api/v1/auth/*`, `GET /api/v1/workspace`, `POST /api/v1/stores`,
+  `GET|POST /api/v1/products`, `GET|POST /api/v1/users`;
+- workspace/service authorization based on DB-backed role/org/store scope and audit entries;
+- syntax and fake-YDB/unit tests.
 
 Not implemented yet:
-1. CRUD and role/org/store authorization for organizations, stores, staff and products.
-2. Atomic sale, payment, return, cash, expense, stock-transfer, purchase, payroll and shift operations.
-3. Idempotent offline queue and batched/cursor updates for the new app.
-4. Yandex Object Storage photo upload/download API for the clean schema and browser UI.
-5. Real YDB integration tests and concurrency/load/RU measurements.
-6. API Gateway, Cloud Function deployment, ingress abuse protection, rate limits and cost metering.
-7. Administrator workflows for creating stores/users and the complete business screens.
-8. Browser, mobile and Android WebView acceptance tests.
+1. Update/delete workflows for organizations, stores, products and staff; organization creation is currently performed by the first-admin bootstrap.
+2. Atomic sales, payments, returns, cash, expenses, stock transfers, purchase orders, payroll and shift operations.
+3. Stock balances/movement UI and APIs, reports/analytics and settings.
+4. Idempotent offline queue, durable change-feed transport and multi-device reconnect.
+5. Clean Yandex Object Storage upload/download API and product photo UI.
+6. Live YDB integration tests, concurrency testing and measured RU/storage/load.
+7. API Gateway/Cloud Function deployment, ingress abuse protection, supported rate limits and cost metering.
+8. Browser/mobile/Android WebView regression and acceptance tests.
 
 ## Cloud and budget gate
 
