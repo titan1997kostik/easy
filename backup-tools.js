@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-var PAGE='backup', page=null, staged=[], selectedBackup=null;
+var PAGE='backup', page=null, staged=[], selectedBackup=null, selectedBackupVerified=false;
 function el(id){return document.getElementById(id);}
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function user(){return window.currentUser||null;}
@@ -28,10 +28,10 @@ function build(){if(!rootAdmin())return true;var host=document.querySelector('#w
  '<h3>Восстановить из архива</h3><p class="analytics-help">Выберите ранее созданный .easybackup-файл. При восстановлении фотографии сначала повторно загрузятся в Yandex Object Storage, затем будет заменена база Firebase. Текущая версия базы и фото перед этим сохранятся в отдельный страховочный архив.</p>'+
  '<div class="form-group"><label for="backupFileInput">Файл архива</label><input id="backupFileInput" type="file" accept=".easybackup,.zip,.json,application/zip,application/json"></div>'+
  '<p id="backupFileLabel" class="analytics-help"></p>'+
- '<div id="backupRestorePanel" hidden><button class="btn btn-danger" id="backupRestoreButton" type="button">Восстановить данные и фотографии</button></div>'+
+ '<div id="backupRestorePanel" hidden style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-secondary" id="backupVerifyButton" type="button">Проверить архив и фотографии</button><button class="btn btn-danger" id="backupRestoreButton" type="button" disabled>Восстановить данные и фотографии</button></div>'+
  '<p id="backupStatus" class="analytics-help" role="status" aria-live="polite"></p>'+
  '<div style="margin-top:14px;padding:12px;border-radius:10px;background:var(--bg);font-size:13px"><strong>Важно перед созданием копии</strong><ul style="margin:7px 0 0 18px"><li>Все устройства пользователей должны быть онлайн и завершить синхронизацию.</li><li>Локальные изменения, которые ещё не отправлены в Firebase, не входят в общий снимок.</li><li>Не выключайте приложение и не закрывайте вкладку до сообщения об окончании.</li></ul></div></section>';
- host.appendChild(page);el('backupDownloadButton').addEventListener('click',downloadBackup);el('backupFileInput').addEventListener('change',selectBackup);el('backupRestoreButton').addEventListener('click',restoreBackup);return true;}
+ host.appendChild(page);el('backupDownloadButton').addEventListener('click',downloadBackup);el('backupFileInput').addEventListener('change',selectBackup);el('backupVerifyButton').addEventListener('click',verifyBackup);el('backupRestoreButton').addEventListener('click',restoreBackup);return true;}
 function buildImport(){if(!admin())return true;var sale=document.querySelector('#workspacePage-sale .sale-entry-card');if(!sale)return false;if(el('historyImportCard'))return true;
  var card=document.createElement('section');card.id='historyImportCard';card.className='card';card.style.marginTop='18px';card.innerHTML='<h3>Дозагрузка исторических продаж</h3><p class="analytics-help">Вставьте переписку за несколько дней. Имена и ссылки авторов не привязываются к сотрудникам. Выберите магазин, к которому относятся продажи.</p><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px"><div class="form-group"><label for="historyImportStore">Город / магазин</label><select id="historyImportStore"><option value="">Выберите магазин</option></select></div><div class="form-group"><label for="historyImportYear">Год, если в сообщении его нет</label><input id="historyImportYear" type="number" min="2000" max="2100"></div></div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px"><div class="form-group"><label for="historyImportSalaryDate">Дата смены для учёта зарплаты</label><select id="historyImportSalaryDate"><option value="">Сначала распознайте продажи</option></select></div><div class="form-group"><label for="historyImportSalary">Зарплата, выплаченная за смену, ₽</label><input id="historyImportSalary" type="number" min="0" max="1000000" step="0.01" value="0"></div></div><div class="form-group" style="margin-top:10px"><label style="display:flex;align-items:flex-start;gap:8px"><input id="historyImportCashInclude" type="checkbox" style="margin-top:3px"><span>Учитывать продажи и выплату зарплаты в кассе</span></label><small class="analytics-help">Выручка всегда учитывается в аналитике. Указанная зарплата всегда уменьшает прибыль в аналитике. Флажок управляет только движением денег в кассе: включает выручку и списание зарплаты одновременно.</small></div><div class="form-group"><label for="historyImportText">Текст сообщений</label><textarea id="historyImportText" rows="9" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--border);border-radius:8px" placeholder="19.10&#10;1) кроссовки Nike 38 3800&#10;Перевод&#10;2) носки 200&#10;Нал без чека"></textarea></div><button class="btn btn-success" id="historyImportParseButton" type="button">Распознать продажи</button><p id="historyImportStatus" class="analytics-help" role="status"></p><div id="historyImportPreview" style="margin-top:12px"></div><button class="btn btn-success" id="historyImportSaveButton" type="button" hidden>Загрузить проверенные продажи</button>';
  var responsive=document.createElement('style');responsive.textContent='#historyImportCard{width:100%;max-width:100%;min-width:0;overflow:hidden}#historyImportCard *{box-sizing:border-box}#historyImportCard .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))!important;min-width:0}#historyImportCard .form-group{min-width:0}#historyImportCard input,#historyImportCard select,#historyImportCard textarea{max-width:100%;min-width:0}#historyImportCard #historyImportPreview{width:100%;max-width:100%;min-width:0;overflow:hidden}#historyImportCard .table-responsive{width:100%;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}#historyImportCard table{max-width:none}#historyImportCard button{max-width:100%;white-space:normal}@media(max-width:600px){#historyImportCard{padding:12px}#historyImportCard .grid{grid-template-columns:minmax(0,1fr)!important}#historyImportCard textarea{font-size:16px}#historyImportCard #historyImportSaveButton,#historyImportCard #historyImportParseButton{width:100%}}';card.appendChild(responsive);sale.appendChild(card);el('historyImportYear').value=String(new Date().getFullYear());el('historyImportParseButton').addEventListener('click',parseImport);el('historyImportSaveButton').addEventListener('click',saveImport);fillStores();return true;}
@@ -214,7 +214,37 @@ async function downloadBackup(){
  }catch(e){status('backupStatus',e.message||'Ошибка создания архива.',true);}
  finally{if(b){b.disabled=false;b.textContent='↓ Скачать автономный архив';}}
 }
-function selectBackup(e){selectedBackup=e.target.files&&e.target.files[0]||null;el('backupRestorePanel').hidden=!selectedBackup;el('backupFileLabel').textContent=selectedBackup?(selectedBackup.name+' · '+(selectedBackup.size/1024/1024).toFixed(2)+' МБ'):'';status('backupStatus',selectedBackup?'Файл выбран. Архив и пароль будут проверены перед восстановлением.':'',false);}
+function selectBackup(e){selectedBackup=e.target.files&&e.target.files[0]||null;selectedBackupVerified=false;el('backupRestorePanel').hidden=!selectedBackup;el('backupRestoreButton').disabled=true;el('backupFileLabel').textContent=selectedBackup?(selectedBackup.name+' · '+(selectedBackup.size/1024/1024).toFixed(2)+' МБ'):'';status('backupStatus',selectedBackup?'Файл выбран. Сначала проверьте архив и его фотографии.':'',false);}
+async function verifyBackup(){
+ if(!selectedBackup){status('backupStatus','Сначала выберите файл.',true);return;}
+ var verifyButton=el('backupVerifyButton'),restoreButton=el('backupRestoreButton'),password=String(el('backupPassword').value||'');
+ try{
+  if(password.length<12)throw Error('Введите пароль архива длиной не менее 12 символов.');
+  selectedBackupVerified=false;restoreButton.disabled=true;verifyButton.disabled=true;verifyButton.textContent='Проверяем…';
+  var buffer=await selectedBackup.arrayBuffer(),prefix=new Uint8Array(buffer.slice(0,4));
+  if(prefix.length===4&&prefix[0]===0x50&&prefix[1]===0x4b){
+   var archive=await decodeArchive(selectedBackup,password),photos=archive.manifest.photos;
+   for(var i=0;i<photos.length;i++){
+    var p=photos[i],bytes=await decryptArchiveEntry(archive.entries[p.archivePath],archive.key,p.archivePath);
+    if(bytes.length!==Number(p.size)||!bytes.length||bytes.length>2*1024*1024)throw Error('Размер или содержимое фотографии не совпадает: '+p.url);
+    if(!/^image\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
+    status('backupStatus','Проверяем фотографии: '+(i+1)+' из '+photos.length+'…',false);
+   }
+   selectedBackupVerified=true;restoreButton.disabled=false;
+   status('backupStatus','Архив исправен. База Firebase и '+photos.length+' файлов фотографий успешно проверены. Ничего в EASY не изменено.',false);
+  }else{
+   var parsed=JSON.parse(new TextDecoder().decode(buffer));
+   if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===2&&parsed.encrypted===false&&parsed.data&&typeof parsed.data==='object'&&!Array.isArray(parsed.data)){
+    selectedBackupVerified=true;restoreButton.disabled=false;
+    status('backupStatus','Старый JSON-архив базы проверен. В нём нет встроенных фотографий; восстановление зависит от прежних ссылок.',false);
+   }else if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===1&&parsed.encryption){
+    await decrypt(parsed,password);selectedBackupVerified=true;restoreButton.disabled=false;
+    status('backupStatus','Старый зашифрованный JSON-архив проверен. В нём нет встроенных фотографий.',false);
+   }else throw Error('Формат резервной копии не распознан.');
+  }
+ }catch(e){selectedBackupVerified=false;restoreButton.disabled=true;status('backupStatus',e.message||'Проверка архива не удалась.',true);}
+ finally{verifyButton.disabled=false;verifyButton.textContent='Проверить архив и фотографии';}
+}
 async function decodeArchive(file,password){
  var entries=await unzipStore(file),meta;
  try{meta=JSON.parse(new TextDecoder().decode(entries['meta.json']));}catch(e){throw Error('Не удалось прочитать метаданные архива.');}
@@ -275,6 +305,7 @@ async function uploadArchivePhoto(photo,bytes,credentials){
 async function restoreBackup(){
  if(!rootAdmin()){status('backupStatus','Восстановление доступно только главному администратору.',true);return;}
  if(!selectedBackup){status('backupStatus','Сначала выберите файл.',true);return;}
+ if(!selectedBackupVerified){status('backupStatus','Сначала нажмите «Проверить архив и фотографии».',true);return;}
  if(window.syncConnected!==true){status('backupStatus','Нет подтверждённого подключения к Firebase.',true);return;}
  var b=el('backupRestoreButton'),password=String(el('backupPassword').value||'');
  try{
