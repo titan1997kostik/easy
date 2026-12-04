@@ -101,9 +101,6 @@ resource "yandex_mdb_postgresql_cluster" "easy" {
       disk_size          = var.postgres_disk_size_gb
     }
 
-    access {
-      serverless = true
-    }
   }
 
   host {
@@ -122,11 +119,11 @@ resource "yandex_mdb_postgresql_cluster" "easy" {
 }
 
 resource "yandex_mdb_postgresql_user" "easy_app" {
-  cluster_id         = yandex_mdb_postgresql_cluster.easy.id
-  name               = "easy_app"
-  password_wo        = var.db_password
+  cluster_id          = yandex_mdb_postgresql_cluster.easy.id
+  name                = "easy_app"
+  password_wo         = var.db_password
   password_wo_version = 1
-  conn_limit         = 50
+  conn_limit          = 50
 }
 
 resource "yandex_mdb_postgresql_database" "easy" {
@@ -138,11 +135,11 @@ resource "yandex_mdb_postgresql_database" "easy" {
 }
 
 resource "yandex_storage_bucket" "assets" {
-  bucket     = var.assets_bucket_name
-  folder_id  = var.folder_id
-  acl        = "private"
+  bucket        = var.assets_bucket_name
+  folder_id     = var.folder_id
+  acl           = "private"
   force_destroy = false
-  tags       = local.common_labels
+  tags          = local.common_labels
 
   versioning {
     enabled = true
