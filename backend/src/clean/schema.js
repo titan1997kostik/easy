@@ -59,6 +59,13 @@ const statements = [
     PRIMARY KEY (org_id, product_id)
   )
   WITH (AUTO_PARTITIONING_BY_SIZE = ENABLED, AUTO_PARTITIONING_PARTITION_SIZE_MB = 256);`,
+  (sql) => sql`CREATE TABLE IF NOT EXISTS app_product_skus (
+    org_id Utf8 NOT NULL,
+    sku Utf8 NOT NULL,
+    product_id Utf8 NOT NULL,
+    created_at Timestamp NOT NULL,
+    PRIMARY KEY (org_id, sku)
+  );`,
   (sql) => sql`CREATE TABLE IF NOT EXISTS app_stock_balances (
     org_id Utf8 NOT NULL,
     store_id Utf8 NOT NULL,
@@ -323,6 +330,7 @@ export const CLEAN_YDB_TABLES = Object.freeze([
   "app_users",
   "app_auth_sessions",
   "app_products",
+  "app_product_skus",
   "app_stock_balances",
   "app_stock_movements",
   "app_sales",
