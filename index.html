@@ -4,6 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Easy App Sync</title>
+    <script>
+    // Prevent the login form from flashing while a saved session is restored.
+    (function () {
+        try {
+            var rawSession = localStorage.getItem('easyAppSync_session');
+            if (!rawSession) return;
+            var savedSession = JSON.parse(rawSession);
+            if (savedSession && savedSession.id != null && savedSession.username && savedSession.password) {
+                document.documentElement.classList.add('easy-auth-restoring');
+            }
+        } catch (error) {
+            // The regular startup flow will show the login screen for invalid storage.
+        }
+    })();
+    </script>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="icon-192.png">
     <meta name="theme-color" content="#e87fb0">
@@ -110,6 +125,8 @@
         .calendar-day.selected.has-sales::after { background: white; }
         .calendar-detail { margin-top: 15px; border-top: 1px solid var(--border); padding-top: 15px; }
         .hidden { display: none !important; }
+        /* Do not flash the login form while a persisted session is being restored. */
+        html.easy-auth-restoring #loginScreen { display: none !important; }
 /* Keep the authenticated workspace completely out of view after logout. */
 body.logged-out{overflow:hidden!important;min-height:100vh;}
 body.logged-out #mainApp{display:none!important;visibility:hidden!important;pointer-events:none!important;}
@@ -4678,6 +4695,7 @@ function doLogout() {
 }
 
 function enterApp() {
+    document.documentElement.classList.remove('easy-auth-restoring');
     document.body.classList.remove('logged-out');
     var loginRoot = document.getElementById('loginScreen');
     var appRoot = document.getElementById('mainApp');
@@ -12417,7 +12435,7 @@ saveAllToLocal();
 setTimeout(function() { ensureSuperAdmins(); }, 2000);
 refreshStoreDropdowns();
 if (currentUser) { document.body.classList.remove('logged-out'); enterApp(); restoreUIState(); }
-else { document.body.classList.add('logged-out'); var initialAppRoot=document.getElementById('mainApp'); var initialLoginRoot=document.getElementById('loginScreen'); if(initialAppRoot){initialAppRoot.hidden=true;initialAppRoot.setAttribute('aria-hidden','true');initialAppRoot.classList.add('hidden');} if(initialLoginRoot){initialLoginRoot.hidden=false;initialLoginRoot.removeAttribute('aria-hidden');initialLoginRoot.classList.remove('hidden');} window.scrollTo(0, 0); }
+else { document.documentElement.classList.remove('easy-auth-restoring'); document.body.classList.add('logged-out'); var initialAppRoot=document.getElementById('mainApp'); var initialLoginRoot=document.getElementById('loginScreen'); if(initialAppRoot){initialAppRoot.hidden=true;initialAppRoot.setAttribute('aria-hidden','true');initialAppRoot.classList.add('hidden');} if(initialLoginRoot){initialLoginRoot.hidden=false;initialLoginRoot.removeAttribute('aria-hidden');initialLoginRoot.classList.remove('hidden');} window.scrollTo(0, 0); }
 
 // BroadcastChannel for same-browser tab sync (instant)
 if (typeof BroadcastChannel !== 'undefined') {
