@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f4f7">
+  <meta name="description" content="Новая чистая версия Easy — управление магазином и продажами.">
+  <meta name="referrer" content="no-referrer">
+  <title>Easy — новая версия</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./config.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div id="app" class="app-root">
+    <section id="loginView" class="login-page" aria-labelledby="loginTitle">
+      <div class="login-brand">
+        <span class="brand-mark" aria-hidden="true">E</span>
+        <span>easy</span>
+      </div>
+      <div class="login-card">
+        <div class="eyebrow">НОВАЯ ВЕРСИЯ</div>
+        <h1 id="loginTitle">Добро пожаловать</h1>
+        <p class="muted">Войдите в новую систему управления магазином.</p>
+        <form id="loginForm" autocomplete="on">
+          <label for="username">Логин</label>
+          <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required maxlength="128">
+          <label for="password">Пароль</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+          <button id="loginButton" class="primary-button" type="submit">Войти</button>
+          <p id="loginMessage" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+        <div class="login-footnote">
+          Новая база начинается с нуля. Учётные записи и записи старой версии сюда автоматически не переносятся.
+        </div>
+      </div>
+      <p class="login-caption">Easy 2.0 · Yandex Cloud</p>
+    </section>
+
+    <section id="workspaceView" class="workspace hidden" aria-label="Рабочая область Easy">
+      <aside class="sidebar">
+        <a class="sidebar-brand" href="./" aria-label="Easy — обзор">
+          <span class="brand-mark" aria-hidden="true">E</span>
+          <span>easy</span>
+        </a>
+        <div class="sidebar-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <nav id="mainNavigation" class="main-navigation" aria-label="Основная навигация"></nav>
+        <div class="sidebar-bottom">
+          <div class="cloud-status"><span class="status-dot"></span><span>Новая база · YDB</span></div>
+          <button id="logoutButton" class="logout-button" type="button">Выйти из аккаунта</button>
+        </div>
+      </aside>
+
+      <div class="workspace-main">
+        <header class="topbar">
+          <div>
+            <div class="topbar-kicker">EASY 2.0</div>
+            <h1 id="pageTitle">Обзор</h1>
+          </div>
+          <div class="user-menu">
+            <div class="user-avatar" id="userAvatar">E</div>
+            <div class="user-meta">
+              <strong id="userName">Пользователь</strong>
+              <span id="userRole">Сотрудник</span>
+            </div>
+          </div>
+        </header>
+        <main id="pageContent" class="page-content" tabindex="-1"></main>
+        <footer class="app-footer">Easy 2.0 <span>·</span> данные хранятся в Yandex Cloud</footer>
+      </div>
+    </section>
+    <div id="globalMessage" class="global-message hidden" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>
