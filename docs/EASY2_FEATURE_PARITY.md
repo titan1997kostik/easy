@@ -59,10 +59,10 @@ The shared shell now defines the same **17 legacy entries, original names and or
 
 | Legacy area | Current Easy 2.0 | Status | Required work for parity |
 |---|---|---|---|
-| Главная / dashboard | Legacy-style shell exists; page body still clean-start setup | Partial / not equivalent | Restore six quick actions, sales plan widget, cash widget/shift actions, expense form, salary block, operation calendar, role-aware cards and exact navigation transitions |
+| Главная / dashboard | First pass: six quick actions/order, role-gated purchase/cost shortcuts, store filter, shift/report toolbar, expense form, seller plan/salary status cards and operations calendar; finance/sales/shifts read from clean API | Partial / not equivalent | Admin plan manager; real seller plan/reward calculations; purchase journal card/suppliers/budget/offline sync; salary formulas/ledger/payouts; task/cost badges; shift/report modal, reopen and offline behavior; exact calendar tables/columns; browser visual and role acceptance |
 | Новая продажа | Legacy menu entry exists; current clean multi-line cart/discount/split-payment logic remains, but it is not a separate legacy screen yet | Partial / not equivalent | Split new-sale form from history, restore stock catalog chooser, size/regular-sale paths, promotion toggle, date override, exact payment labels and full legacy validations/actions |
 | История продаж | Legacy menu entry exists; current clean render flow still shares the same sales view as new sale; partial returns are available | Partial / not equivalent | Dedicated receipt history layout, legacy store/date/name filters, receipt details, exact return/cancel controls, export/print/acquiring/tax behavior |
-| Расходы | Legacy menu entry now maps to current finance/expense surface | Partial / not equivalent | Rebuild exact expense history/filter UI, cash expense quick form placement, recurring-expense manager and legacy payment/category rules |
+| Расходы | Finance UI remains partial; dashboard «Расход из кассы» uses clean API; seller can read only assigned-store summary and record cash expense during own open shift | Partial / not equivalent | Rebuild exact expense history/filter UI, recurring-expense manager, offline save/replay, legacy category/payment semantics and full browser acceptance |
 | Касса магазинов | Legacy menu label restored; existing clean shift open/close/history/report screen is available | Partial (cash collections/manual adjustments, legacy reopen, offline open queue, close preconditions and payroll accrual absent) | Restore original store cash table and dashboard controls, cash collection/deposit/withdrawal, legacy same-day reopen permission, offline queue and task/payroll rules; browser/live-YDB acceptance |
 | Аналитика | Legacy nav item exists; no full analytics page | Not implemented | Sales dashboard, period/store comparisons, plans vs actuals, best/worst products, employee and store metrics |
 | Задания | Legacy nav item exists; no task page/API | Not implemented | Organization-shared and admin-personal tasks, assignment, status, due dates, notices |
@@ -98,9 +98,9 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 ## Recommended implementation order
 
 0. **Completed first passes:** source inventory in `docs/EASY2_LEGACY_UI_INVENTORY.md` and shared shell/nav structure (17 legacy labels/order, pink palette, Easy App Sync login/header, desktop sidebar, fixed mobile nav). Browser visual comparison, fine-grained permissions and dynamic controls remain open.
-1. **Next: restore the legacy Главная/dashboard body** — six quick actions, plan widget, cash/shift controls, expense shortcut/form, salary block and operation calendar — in original order, with original labels, role rules and clean Yandex API data.
-2. **POS screens:** split `Новая продажа` and `История продаж` into separate legacy-equivalent screens; verify stock chooser, sizes, regular-sale path, promotions, payment options, receipt details, returns, print/export and acquiring/tax rules.
-3. **Expenses and cash:** restore original expense history/forms and the store cash table/dashboard controls; then complete collection/deposit, manual adjustments, same-day reopen, offline open queue, close preconditions and payroll accrual parity.
+1. **Next: «Новая продажа» / POS** — compare and restore the legacy sale-entry form, stock catalogue/modal and size selection, regular sale, multi-line cart, promotions, admin date, payment methods/split payment, validation and stock/cash effects. Keep history separate.
+2. **«История продаж»** — dedicated receipt history layout, legacy filters, details, exact return/cancel controls, export/print/acquiring/tax behavior.
+3. **Expenses and cash** — restore expense history/forms, store cash table and dashboard shift/report action flow; then complete collection/deposit, manual adjustments, same-day reopen, offline open queue, close preconditions and payroll accrual parity.
 4. **Stock and purchasing:** legacy catalogue/cards/sizes/photos, transfers, merge, approvals, helper, queues/offline replay, suppliers/purchase orders and stock control.
 5. **People and organization:** employee administration/performance, breaks, salary/rates/payments, stores, organizations and exact role/permission matrix.
 6. **Reporting and work management:** analytics, plans, tasks, achievements, audit and cost attribution.
@@ -110,11 +110,12 @@ The clean YDB schema contains tables for returns, payroll, recurring expenses, s
 
 Do not claim feature parity until each legacy page and its important actions, role restrictions, calculations, empty/error states, mobile behavior, offline expectations and data persistence have been checked against Easy 2.0. Keep legacy `main` and production unchanged during this work.
 
-## Shell implementation verification
+## Shared shell + dashboard first-pass verification
 
-- Code HEAD: [f5443cf](https://github.com/titan1997kostik/easy/commit/f5443cf2a768d6ce7831a7640f3068cd769321cf).
-- Exact-head CI: [47329900151](https://github.com/titan1997kostik/easy/actions/runs/47329900151) — syntax checks passed; **128 tests passed, 0 failed**.
-- Tests include the 17-entry menu order, desktop/mobile generation from one source, login/header shell elements, pink palette and base seller visibility.
-- Browser screenshots/pixel diff were not run; shell is a source/test-verified first pass only.
-- API remains disabled (blank URL, `apiEnabled=false`); no deploy/cutover or live resource change.
+- Shared shell code first-pass CI: [47329900151](https://github.com/titan1997kostik/easy/actions/runs/47329900151) — syntax checks passed; 128 tests passed, 0 failed.
+- Dashboard code HEAD: [1917cc8](https://github.com/titan1997kostik/easy/commit/1917cc87e1f132877def8f7a7582636f5dc165c0).
+- Exact-head GitHub Actions: [47333386048](https://github.com/titan1997kostik/easy/actions/runs/47333386048) — success; frontend/backend syntax checks passed; 134 tests passed, 0 failed.
+- Regression tests cover dashboard action labels/targets, store-scoped sales/finance/shifts loading, role-gated purchase shortcut, product selection focus, honest missing salary/plan state and no misplaced dashboard break action. Finance tests cover seller assigned-store scope and cash expenses during own open shift.
+- Browser screenshots/pixel diff and real admin/seller click-through were not run. Dashboard and shell remain source/test-verified first passes only, not accepted visual parity.
+- API remains disabled (blank URL, apiEnabled=false); no deploy/cutover or live resource change.
 
