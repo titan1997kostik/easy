@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EASY — перенос фотографий</title>
+<style>
+:root{color-scheme:light;--bg:#f5f5f7;--fg:#202124;--muted:#62666d;--line:#e1e3e7;--primary:#5b4ce2;--green:#16834a;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:15px/1.5 Arial,sans-serif}
+main{max-width:850px;margin:auto}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 14px}
+h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:0 0 10px}.muted{color:var(--muted);font-size:13px}
+label{display:block;font-weight:700;margin:12px 0 6px}input[type=file]{width:100%;padding:12px;background:#fafafa;border:1px solid var(--line);border-radius:9px}
+button{border:0;border-radius:9px;padding:12px 16px;background:var(--primary);color:#fff;font-weight:700;cursor:pointer;margin:12px 8px 0 0}button.secondary{background:#eef0f4;color:#25272a}button.danger{background:#b42318}button:disabled{opacity:.5;cursor:not-allowed}
+#status{white-space:pre-wrap;margin-top:12px;padding:12px;border-radius:9px;background:#f4f5f7;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px}.metric{background:#f7f7fa;border-radius:10px;padding:12px}.metric b{font-size:23px;display:block}.metric span{font-size:12px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted)}.ok{color:var(--green)}.err{color:var(--red)}ul{padding-left:20px}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="./photo-config.js"></script>
+</head>
+<body>
+<main>
+<section class="card">
+<h1>Перенос фотографий EASY</h1>
+<div class="muted">Одноразовая утилита для переноса встроенных в HTML-архив фотографий в Yandex Object Storage.</div>
+<p class="note">Открывай эту страницу в том же браузере, где ты вошёл в EASY. Утилита использует существующую локальную сессию администратора и не показывает пароль.</p>
+<p id="session" class="note">Проверяем сессию…</p>
+<label for="archive">1. Выбери HTML-архив карточек от 3 декабря 2026 года</label>
+<input id="archive" type="file" accept=".html,.htm,text/html">
+<button id="preview" disabled>Проверить архив и базу</button>
+<div id="status" role="status">Выбери файл архива. Пока проверка не выполнена, данные не меняются.</div>
+</section>
+<section id="report" class="card" hidden>
+<h2>Результат проверки</h2>
+<div id="metrics" class="grid"></div>
+<p id="details" class="note"></p>
+<p class="note">При выполнении утилита сначала скачает резервную копию карточек склада и остатков. Затем перенесёт все найденные встроенные фотографии в Яндекс Облако. Карточки из архива без доступной фотографии будут перемещены в отдельный архив и исчезнут из действующего списка. Остатки и историю движений утилита не удаляет; каталог продаж не изменяет.</p>
+<button id="run" disabled>Перенести фото и убрать карточки без фото</button>
+<button id="reset" class="secondary">Сбросить проверку</button>
+</section>
+</main>
+<script>
+(function(){
+'use strict';
+var DB_URL='https://easy-f555c-default-rtdb.europe-west1.firebasedatabase.app';
+var FIREBASE_CONFIG={
+ apiKey:'AIzaSyDjoFHy9N7wRuNu6Hc6FoYGdaKoSkuGnP0',
+ authDomain:'easy-f555c.firebaseapp.com',
+ databaseURL:DB_URL,
+ projectId:'easy-f555c',
+ storageBucket:'easy-f555c.appspot.com',
+ messagingSenderId:'366399249985',
+ appId:'1:366399249985:web:376e70dabbb0ad49b3bc0'
+};
+var $=function(id){return document.getElementById(id);};
+var session=null,db=null,archiveRows=[],products={},balances={},matches=[],photoMatches=[],cleanupMatches=[],previewReady=false,previewBusy=false;
+var markerPath='stock_photo_migrations/archive_2026_12_03';
+function status(message,isError){$('status').textContent=message;$('status').className=isError?'err':'';}
+function normalize(value){return String(value||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim().replace(/\s+/g,' ');}
+function getSession(){
+ try{var v=JSON.parse(localStorage.getItem('easyAppSync_session')||'null');return v&&v.username&&v.password&&v.id!=null?v:null;}catch(e){return null;}
+}
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function readArchive(file){
+ return file.text().then(function(html){
+  var doc=new DOMParser().parseFromString(html,'text/html');
+  var cards=Array.prototype.slice.call(doc.querySelectorAll('article.product'));
+  if(!cards.length)throw new Error('В файле не найдены карточки article.product.');
+  var rows=cards.map(function(card,index){
+   var title=card.querySelector('h2'),details=card.querySelector('.details'),state=card.querySelector('.state'),img=card.querySelector('.photo img'),source=card.querySelector('a.source-link');
+   var detailText=details?details.textContent.trim():'';
+   var article=detailText.split('·')[0].trim();
+   var src=img?(img.getAttribute('src')||''):'';
+   return {position:index+1,name:title?title.textContent.trim():'',article:article,details:detailText,state:state?state.textContent.trim():'',dataUrl:src.indexOf('data:image/')===0?src:'',oldUrl:source?source.getAttribute('href')||'':''};
+  }).filter(function(row){return row.article;});
+  if(!rows.length)throw new Error('В архиве нет артикулов товаров.');
+  var seen=Object.create(null);
+  rows.forEach(function(row){seen[row.article]=(seen[row.article]||0)+1;});
+  var duplicated=Object.keys(seen).filter(function(k){return seen[k]>1;});
+  if(duplicated.length)throw new Error('В архиве повторяются артикулы: '+duplicated.slice(0,10).join(', '));
+  return rows;
+ });
+}
+function matchRows(rows,source){
+ var byArticle=Object.create(null);
+ Object.keys(source||{}).forEach(function(key){
+  var p=source[key];if(!p||typeof p!=='object')return;
+  var item=Object.assign({},p,{id:String(p.id||key)});
+  var article=String(item.article||'').trim().toUpperCase();
+  if(!article)return;
+  (byArticle[article]||(byArticle[article]=[])).push(item);
+ });
+ return rows.map(function(row){
+  var candidates=byArticle[String(row.article).trim().toUpperCase()]||[];
+  if(candidates.length>1){
+   var named=candidates.filter(function(p){return normalize(p.name)===normalize(row.name);});
+   if(named.length)candidates=named;
+  }
+  candidates=candidates.filter(function(p){return !p.mergedInto;});
+  return {row:row,product:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1,unmatched:candidates.length===0};
+ });
+}
+function loadImage(url){
+ return new Promise(function(resolve){
+  var img=new Image(),done=false,timer=setTimeout(function(){finish(false);},12000);
+  function finish(ok){if(done)return;done=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(ok);}
+  img.onload=function(){finish(!!(img.naturalWidth&&img.naturalHeight));};
+  img.onerror=function(){finish(false);};
+  img.src=url;
+ });
+}
+function allowedProduct(p,account,isSuper){
+ return !!p&&(isSuper||String(p.org||'mine')===String(account.org||'mine'));
+}
+function makeMetric(label,value){return '<div class="metric"><b>'+esc(value)+'</b><span>'+esc(label)+'</span></div>';}
+function showReport(){
+ $('report').hidden=false;
+ $('metrics').innerHTML=[
+  makeMetric('Карточек в архиве',archiveRows.length),
+  makeMetric('Встроенных фото',photoMatches.length),
+  makeMetric('Фото уже доступны в Yandex',cleanupMatches.filter(function(x){return x.keepExisting;}).length),
+  makeMetric('Карточек в архиве без фото',cleanupMatches.filter(function(x){return !x.keepExisting;}).length),
+  makeMetric('Неоднозначные совпадения',matches.filter(function(x){return x.ambiguous;}).length),
+  makeMetric('Не найдены в текущей базе',matches.filter(function(x){return x.unmatched;}).length)
+ ].join('');
+ var orgs=Object.create(null);matches.forEach(function(x){if(x.product)orgs[String(x.product.org||'mine')]=true;});
+ $('details').textContent='Организации в найденных карточках: '+(Object.keys(orgs).join(', ')||'нет')+'. Карточки без однозначного совпадения и записи, не входящие в этот архив, останутся без изменений.';
+}
+function reset(){
+ previewReady=false;archiveRows=[];products={};balances={};matches=[];photoMatches=[];cleanupMatches=[];
+ $('report').hidden=true;$('run').disabled=true;$('preview').disabled=!session||!$('archive').files.length;
+ status('Проверка сброшена. Данные не менялись.');
+}
+function verifyCredentials(){
+ if(!session||session.role!=='admin')throw new Error('Нужен активный вход в EASY под учётной записью администратора.');
+ return db.ref('users_data').once('value').then(function(snap){
+  var users=snap.val()||{},entry=Object.keys(users).map(function(k){return {key:k,user:users[k]};}).find(function(x){return x.user&&String(x.user.username||'')===String(session.username);});
+  if(!entry||String(entry.user.password||'')!==String(session.password)||entry.user.disabled===true||entry.user.active===false||entry.user.status==='disabled')throw new Error('Сессия не прошла проверку в Firebase. Войди в EASY заново.');
+  if(entry.user.role!=='admin')throw new Error('Для этой операции нужны права администратора.');
+  var isSuper=entry.user.isSuperAdmin===true||String(entry.user.store||'')==='all'||entry.key.indexOf('super_')===0;
+  return {account:entry.user,isSuper:isSuper};
+ });
+}
+function preview(){
+ if(previewBusy)return;
+ var file=$('archive').files[0];if(!file)return;
+ previewBusy=true;$('preview').disabled=true;$('run').disabled=true;
+ status('Проверяем учётную запись и загружаем данные Firebase…');
+ Promise.all([readArchive(file),verifyCredentials(),db.ref('stock_products_data').once('value'),db.ref('stock_balances_data').once('value'),db.ref(markerPath).once('value')])
+ .then(function(results){
+  if(results[4].exists())throw new Error('Одноразовая миграция по этому архиву уже отмечена как выполненная. Повторный запуск заблокирован.');
+  archiveRows=results[0];var auth=results[1];products=results[2].val()||{};balances=results[3].val()||{};
+  matches=matchRows(archiveRows,products);
+  var forbidden=matches.filter(function(x){return x.product&&!allowedProduct(x.product,auth.account,auth.isSuper);});
+  matches=matches.map(function(x){if(x.product&&!allowedProduct(x.product,auth.account,auth.isSuper))return Object.assign({},x,{product:null,unmatched:true});return x;});
+  var embedded=matches.filter(function(x){return x.row.dataUrl;});
+  var unresolved=embedded.filter(function(x){return !x.product||x.ambiguous;});
+  if(unresolved.length)throw new Error('Не удалось однозначно сопоставить '+unresolved.length+' из '+embedded.length+' встроенных фото по артикулу. Ничего не изменено. Проверь архив или текущую базу; очистка заблокирована.');
+  photoMatches=embedded;
+  var missing=matches.filter(function(x){return !x.row.dataUrl&&x.product&&x.product.status==='active'&&!x.product.mergedInto;});
+  status('Фото сопоставлены. Проверяем уже загруженные внешние фотографии…');
+  var yandexCandidates=missing.filter(function(x){var u=String(x.product.photoUrl||'');return u&&/^https?:\/\//i.test(u)&&u.indexOf('storage.yandexcloud.net')!==-1;});
+  var cursor=0,workers=[];
+  for(var w=0;w<Math.min(5,yandexCandidates.length);w++)workers.push((function(){return new Promise(function(resolve){function next(){if(cursor>=yandexCandidates.length){resolve();return;}var item=yandexCandidates[cursor++];loadImage(item.product.photoUrl).then(function(ok){item.keepExisting=ok;next();});}next();});})());
+  return Promise.all(workers).then(function(){
+   cleanupMatches=missing.map(function(x){
+    var url=String(x.product.photoUrl||'');
+    var yandex=url.indexOf('storage.yandexcloud.net')!==-1;
+    var knownCloudinary=url.indexOf('res.cloudinary.com')!==-1;
+    var dataImage=url.indexOf('data:image/')===0;
+    var checked=yandex?x.keepExisting===true:false;
+    var shouldArchive=!dataImage&&!checked&&(knownCloudinary||!url||yandex);
+    return Object.assign({},x,{keepExisting:checked,shouldArchive:shouldArchive,unknownUrl:!!url&&!knownCloudinary&&!yandex&&!dataImage});
+   });
+   previewReady=true;
+   showReport();
+   var archiveCount=cleanupMatches.filter(function(x){return x.shouldArchive;}).length;
+   var unknownCount=cleanupMatches.filter(function(x){return x.unknownUrl;}).length;
+   status('Проверка завершена. Найдено '+photoMatches.length+' встроенных фото. К архивированию подготовлено '+archiveCount+' карточек без доступного фото.'+(unknownCount?' Неизвестные адреса фото пропущены: '+unknownCount+'.':'')+' База пока не менялась.');
+   $('run').disabled=!photoMatches.length;
+  });
+ })
+ .catch(function(e){status('Проверка остановлена: '+String(e&&e.message||e),true);})
+ .finally(function(){previewBusy=false;$('preview').disabled=!session||!$('archive').files.length;});
+}
+function dataUrlParts(dataUrl){
+ var m=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl||'');
+ if(!m)throw new Error('Встроенный файл имеет неподдерживаемый формат.');
+ return {type:m[1].toLowerCase(),base64:m[2]};
+}
+function compressDataUrl(dataUrl){
+ return new Promise(function(resolve,reject){
+  var parts;try{parts=dataUrlParts(dataUrl);}catch(e){reject(e);return;}
+  var raw=atob(parts.base64),bytes=new Uint8Array(raw.length);
+  for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  var blob=new Blob([bytes],{type:parts.type});
+  if(blob.size<=2*1024*1024){resolve({type:parts.type,base64:parts.base64,size:blob.size});return;}
+  var img=new Image(),url=URL.createObjectURL(blob);
+  img.onload=function(){
+   try{
+    var scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    var ctx=canvas.getContext('2d');if(!ctx)throw new Error('Не удалось подготовить фото.');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    var quality=.82;
+    function attempt(){canvas.toBlob(function(out){if(!out){URL.revokeObjectURL(url);reject(new Error('Не удалось сжать фото.'));return;}
+      if(out.size>2*1024*1024&&quality>.68){quality-=.07;attempt();return;}
+      if(out.size>2*1024*1024){URL.revokeObjectURL(url);reject(new Error('Фото превышает лимит 2 МБ после сжатия.'));return;}
+      var reader=new FileReader();reader.onload=function(){var d=String(reader.result||'');URL.revokeObjectURL(url);resolve({type:'image/jpeg',base64:d.split(',')[1],size:out.size});};reader.onerror=function(){URL.revokeObjectURL(url);reject(new Error('Не удалось прочитать подготовленное фото.'));};reader.readAsDataURL(out);
+    },'image/jpeg',quality);}
+    attempt();
+   }catch(e){URL.revokeObjectURL(url);reject(e);}
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);reject(new Error('Встроенное изображение повреждено.'));};img.src=url;
+ });
+}
+function uploadPhoto(item,index,total){
+ return compressDataUrl(item.row.dataUrl).then(function(photo){
+  var p=item.product;
+  var payload={username:String(session.username),password:String(session.password),org:String(p.org||'mine'),productId:String(p.id),fileName:String(item.row.article||'product')+'.jpg',contentType:photo.type,fileBase64:photo.base64};
+  return fetch(String(window.EASY_PHOTO_API_URL||''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+   .then(function(r){return r.json().then(function(data){if(!r.ok||!data.url||!data.key)throw new Error(data.error||('Ошибка Yandex Photo API HTTP '+r.status));return data;});})
+   .then(function(result){status('Загружено фотографий: '+index+' из '+total+'…');return {id:String(p.id),org:String(p.org||'mine'),url:result.url,key:result.key,size:result.size};});
+ });
+}
+function downloadBackup(){
+ var backup={createdAt:new Date().toISOString(),description:'Снимок до одноразового переноса фото EASY',stock_products_data:products,stock_balances_data:balances};
+ var blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+ var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='EASY-before-photo-migration-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},60000);
+}
+function runMigration(){
+ if(!previewReady||!photoMatches.length)return;
+ var toArchive=cleanupMatches.filter(function(x){return x.shouldArchive;});
+ var msg='Будет перенесено фотографий: '+photoMatches.length+'.\nКарточек без доступного фото будет убрано из действующего списка: '+toArchive.length+'.\n\nОстатки и история движений сохраняются; сами карточки будут помещены в архив для возможного восстановления. Продолжить?';
+ if(!confirm(msg))return;
+ $('run').disabled=true;$('preview').disabled=true;
+ downloadBackup();
+ status('Резервная копия скачивается. Загружаем фотографии в Yandex Cloud…');
+ var uploads=[],chain=Promise.resolve();
+ photoMatches.forEach(function(item,index){chain=chain.then(function(){return uploadPhoto(item,index+1,photoMatches.length).then(function(result){uploads.push(result);});});});
+ chain.then(function(){
+  if(uploads.length!==photoMatches.length)throw new Error('Не все фотографии загружены. Изменения Firebase не применялись.');
+  var patch={},now=Date.now();
+  uploads.forEach(function(u){
+   patch['stock_products_data/'+u.id+'/photoUrl']=u.url;
+   patch['stock_products_data/'+u.id+'/photoKey']=u.key;
+   patch['stock_products_data/'+u.id+'/photoStorage']='yandex';
+   patch['stock_products_data/'+u.id+'/photoPublicId']=null;
+   patch['stock_products_data/'+u.id+'/photoMigrationSource']='EASY-карточки-2026-12-03.html';
+   patch['stock_products_data/'+u.id+'/updatedAt']=now;
+   patch['stock_products_data/'+u.id+'/updatedById']=String(session.id);
+  });
+  toArchive.forEach(function(x){
+   var p=x.product,id=String(p.id);
+   var saved=Object.assign({},p,{photoCleanup:{archivedAt:now,archivedById:String(session.id),reason:'Нет доступной фотографии в архиве от 03.12.2026; Cloudinary недоступен.'}});
+   patch['stock_products_photo_archive_data/'+id]=saved;
+   patch['stock_products_data/'+id]=null;
+  });
+  patch[markerPath]={completedAt:now,completedById:String(session.id),completedByUsername:String(session.username),uploadedPhotos:uploads.length,archivedCards:toArchive.length,source:'EASY-карточки-2026-12-03.html'};
+  status('Все изображения загружены. Сохраняем ссылки и архив карточек в Firebase…');
+  return db.ref().update(patch).then(function(){
+   return Promise.all([
+    db.ref('stock_products_data').once('value'),
+    db.ref('stock_products_photo_archive_data').once('value'),
+    db.ref(markerPath).once('value')
+   ]);
+  }).then(function(checks){
+   var after=checks[0].val()||{},archived=checks[1].val()||{},meta=checks[2].val()||{};
+   var verified=uploads.filter(function(u){var p=after[u.id];return p&&p.photoStorage==='yandex'&&p.photoUrl===u.url;}).length;
+   var hidden=toArchive.filter(function(x){return !after[String(x.product.id)]&&archived[String(x.product.id)];}).length;
+   if(verified!==uploads.length||hidden!==toArchive.length)throw new Error('Изменения записаны, но контрольная проверка прошла не полностью. Перенесено фото: '+verified+'/'+uploads.length+'. В архиве: '+hidden+'/'+toArchive.length+'. Не повторяй запуск; свяжись с поддержкой.');
+   status('Готово. Перенесено фотографий: '+verified+'. Карточек без доступного фото убрано из действующего списка: '+hidden+'. Остатки и историю движений не меняли. Резервная копия скачана. Одноразовая миграция отмечена в Firebase.');
+   $('run').disabled=true;
+  });
+ }).catch(function(e){status('Миграция остановлена: '+String(e&&e.message||e)+'. Если фотографии успели загрузиться, но Firebase не принял пакет обновлений, карточки не удалены. Резервная копия уже скачана; не запускай повторно до проверки.',true);});
+}
+function init(){
+ session=getSession();
+ $('session').textContent=session&&session.role==='admin'?'Сессия администратора найдена: '+session.username+'. Пароль не отображается.':'Не найдена действующая сессия администратора. Сначала войди в EASY в этой же вкладке браузера, затем вернись на эту страницу.';
+ $('session').className=session&&session.role==='admin'?'ok':'err';
+ if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
+ db=firebase.database();db.goOnline();
+ $('preview').disabled=!(session&&session.role==='admin'&&$('archive').files.length);
+ $('archive').addEventListener('change',function(){reset();$('preview').disabled=!(session&&session.role==='admin'&&this.files.length);});
+ $('preview').addEventListener('click',preview);
+ $('run').addEventListener('click',runMigration);
+ $('reset').addEventListener('click',reset);
+}
+init();
+})();
+</script>
+</body>
+</html>
