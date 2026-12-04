@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  FileScopeError,
   validateStockPhotoKey
 } from "../storage/file-scope.js";
 import {
@@ -36,6 +37,22 @@ function normalizeId(value, label) {
   const id = String(value || "");
   if (!ID_RE.test(id)) throw new CleanFilesError(`${label} is invalid.`);
   return id;
+}
+
+// Keep storage-scope validation inside the clean API's public error contract.
+function parsePhotoKey(key, orgId) {
+  try {
+    return validateStockPhotoKey(key, orgId);
+  } catch (error) {
+    if (error instanceof FileScopeError) {
+      throw new CleanFilesError(
+        error.message,
+        error.statusCode || 403,
+        "forbidden"
+      );
+    }
+    throw error;
+  }
 }
 
 async function resolveOrganization(sql, orgId) {
@@ -139,7 +156,7 @@ export function createCleanFilesService(sql, {
 
     const keys = [...new Set(input.keys)];
     for (const key of keys) {
-      const parsed = validateStockPhotoKey(key, orgId);
+      const parsed = parsePhotoKey(key, orgId);
       await requireProduct(sql, orgId, parsed.productId);
     }
 
@@ -160,7 +177,7 @@ export function createCleanFilesService(sql, {
     if (typeof input?.key !== "string") {
       throw new CleanFilesError("A photo object key is required.");
     }
-    const parsed = validateStockPhotoKey(input.key, orgId);
+    const parsed = parsePhotoKey(input.key, orgId);
     if (parsed.productId !== productId) {
       throw new CleanFilesError("Photo object key does not belong to this product.", 403, "forbidden");
     }
