@@ -106,3 +106,52 @@ button{cursor:pointer}
 @media(max-width:900px){.auth-screen{grid-template-columns: minmax(300px,.85fr) minmax(390px,1.15fr)}.auth-art{padding:36px}.art-card{right:30px;width:55%;bottom:14%}.workspace-screen{grid-template-columns:215px minmax(0,1fr)}.sidebar{padding-left:12px;padding-right:12px}.setup-grid{grid-template-columns:1fr}}
 @media(max-width:680px){.auth-screen{display:block}.auth-art{display:none}.auth-side{min-height:100vh;padding:28px 23px 18px}.mobile-brand{display:flex}.auth-card h2{font-size:30px}.auth-subtitle{margin-bottom:26px}.side-footer{padding-top:22px}.workspace-screen{display:block}.sidebar{position:relative;height:auto;padding:12px 14px;border-right:0;border-bottom:1px solid var(--line)}.sidebar-brand{padding:0 4px 12px;font-size:18px}.sidebar-brand .brand-mark{width:30px;height:30px}.workspace-switcher{display:none}.nav-caption{display:none}.main-nav{display:flex;gap:5px;overflow-x:auto;padding:4px 0 8px}.nav-item{width:auto;flex:0 0 auto;height:35px;padding:0 10px;font-size:10px}.nav-item span{display:none}.sidebar-bottom{display:none}.topbar{height:60px;padding:0 17px}.topbar>div:first-child{font-size:10px}.topbar-user b{font-size:10px}.page-content{padding:29px 16px 45px}.page-welcome{display:block;margin-bottom:23px}.page-welcome h1{font-size:25px}.date-pill{display:inline-block;margin-top:14px}.setup-banner{align-items:flex-start;padding:16px}.setup-step{display:none}.setup-card{grid-template-columns:34px 1fr;min-height:auto}.setup-state{grid-column:2;margin-top:-4px}.section-heading{margin-top:25px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+.module-data-card{
+  padding:18px 19px;margin-top:14px;border:1px solid var(--line);
+  border-radius:13px;background:#fff;
+}
+.module-card-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.module-card-header h3{margin:0;color:#363a52;font-size:13px}
+.record-count{display:inline-grid;place-items:center;min-width:26px;height:24px;padding:0 8px;
+  border-radius:20px;background:#f0efff;color:#5c52bb;font-size:10px;font-weight:800}
+.record-list{display:grid;gap:8px}
+.record-card{display:grid;gap:5px;padding:12px 13px;border:1px solid #eef0f5;border-radius:9px;background:#fff}
+.record-card strong{color:#3a3e55;font-size:12px}
+.record-meta{color:#9296a9;font-size:10px;line-height:1.5}
+.record-price{color:#5f55c0;font-size:12px}
+.empty-copy{margin:2px 0 6px;color:#9296a9;font-size:11px;line-height:1.65}
+.inline-create-form{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;
+  margin-top:18px;padding-top:17px;border-top:1px solid var(--line)
+}
+.form-field{display:grid;align-content:start;gap:6px;min-width:0}
+.field-label{color:#555a70;font-size:10px;font-weight:750}
+.form-input{
+  width:100%;min-width:0;min-height:40px;padding:9px 11px;border:1px solid #e5e7ef;
+  border-radius:8px;outline:none;background:#fff;color:var(--ink);font-size:12px;
+  transition:border-color .18s,box-shadow .18s
+}
+textarea.form-input{resize:vertical}
+.form-input:focus{border-color:#9a91ed;box-shadow:0 0 0 3px rgba(103,89,213,.09)}
+.form-input::placeholder{color:#a6a9b8}
+.field-help{color:#999dae;font-size:9px;line-height:1.5}
+.action-button{
+  align-self:end;min-height:40px;padding:0 14px;border:0;border-radius:8px;
+  background:var(--purple);color:white;font-size:11px;font-weight:750;
+  transition:background .18s,transform .18s
+}
+.action-button:hover:not(:disabled){background:var(--purple-dark);transform:translateY(-1px)}
+.action-button:disabled{opacity:.55;cursor:wait}
+.inline-status{grid-column:1/-1;min-height:15px;margin:0;color:#7e8198;font-size:10px;line-height:1.5}
+.inline-status.error{color:#b24752}
+.inline-status.success{color:#287b54}
+.product-form .form-field:nth-child(6){grid-column:1/-1}
+.product-list{margin-top:16px}
+.placeholder-panel .inline-status{margin-top:14px}
+@media(max-width:680px){
+  .module-data-card{padding:14px}
+  .inline-create-form{grid-template-columns:1fr}
+  .product-form .form-field:nth-child(6){grid-column:auto}
+  .action-button{width:100%}
+}
