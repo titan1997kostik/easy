@@ -337,7 +337,9 @@ function openWorkspace(user, workspace) {
     state.dashboardStoreFilter = user.storeId || "";
   } else {
     if (!validStores.includes(state.selectedStoreId)) state.selectedStoreId = validStores[0] || "";
-    if (state.dashboardStoreFilter !== "all" && !validStores.includes(state.dashboardStoreFilter)) {
+    if (validStores.length === 1 && state.dashboardStoreFilter === "all") {
+      state.dashboardStoreFilter = validStores[0];
+    } else if (state.dashboardStoreFilter !== "all" && !validStores.includes(state.dashboardStoreFilter)) {
       state.dashboardStoreFilter = "all";
     }
   }
@@ -494,7 +496,6 @@ function renderDashboardCalendar(container) {
   const firstDay = new Date(year, month, 1).getDay() || 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const salesDays = new Set(state.dashboardSales
-    .filter((sale) => sale.status !== "returned")
     .map((sale) => formatDashboardDateKey(sale.createdAt))
     .filter(Boolean));
 
@@ -618,7 +619,7 @@ function renderOverview() {
 
   const quickActions = createElement("div", "quick-actions");
   const actions = [
-    { target: "purchaseJournal", icon: "📦", label: "Закупка товара", restricted: true },
+    { target: "purchaseJournal", icon: "📦", label: "Закупка товара" },
     { target: "sale", icon: "＋", label: "Записать продажу" },
     { target: "expense", icon: "↘", label: "Записать расход" },
     { target: "cash", icon: "▤", label: "Проверить кассу" },
@@ -652,8 +653,10 @@ function renderOverview() {
         firstSelect?.focus();
         return;
       }
-      if (action.target === "purchaseJournal") state.activePage = "purchase";
-      else if (action.target === "costs") {
+      if (action.target === "purchaseJournal") {
+        if (!isSuperAdmin) return;
+        state.activePage = "purchase";
+      } else if (action.target === "costs") {
         if (!isSuperAdmin) return;
         state.activePage = "costs";
       } else {
@@ -764,7 +767,7 @@ function renderOverview() {
   toolbar.append(filterField, shiftButton, reportButton, reopenButton, shiftStatus);
   overviewPage.append(toolbar);
 
-  const grid = createElement("div", "dashboard-grid");
+  const grid = createElement("div", "dashboard-grid " + (isAdmin ? "is-admin" : "is-seller"));
   const expenseCard = createElement("section", "card dashboard-expense-card");
   expenseCard.append(createElement("h3", "", "Расход из кассы"));
   const expenseForm = createElement("form", "dashboard-expense-form");
@@ -914,7 +917,9 @@ function renderOverview() {
           body: { name: storeName.value.trim(), address: address.value.trim() }
         });
         state.workspace = await apiRequest("/api/v1/workspace");
-        state.dashboardStoreFilter = "all";
+        state.dashboardStoreFilter = state.workspace?.stores?.length === 1
+          ? state.workspace.stores[0].id
+          : "all";
         state.selectedStoreId = state.workspace?.stores?.[0]?.id || "";
         renderHeaderContext();
         await loadDashboardData();
