@@ -302,3 +302,16 @@ Backend CI [47310988940](https://github.com/titan1997kostik/easy/actions/runs/47
 
 Backend CI [47312043302](https://github.com/titan1997kostik/easy/actions/runs/47312043302) — success: **62 tests passed, 0 failed**. Отдельный более ранний run на промежуточном коммите был failure из-за отсутствовавшего fake-YDB matcher для новой query; после исправления тестовый run на актуальном head успешен.
 
+
+
+## 2026-12-04 — idempotent CAS receipts for client retries
+
+Метод compareAndSet расширен обязательными authenticated userId и idempotencyKey:
+- request hash строится по нормализованному path, expected revision и value;
+- проверка предыдущего receipt и запись результата в easy_idempotency выполняются внутри одной YDB транзакции;
+- повтор того же запроса с тем же user/key возвращает прежний result без повторной записи события;
+- reuse того же ключа с другим payload/revision отклоняется;
+- при новой оценке callback после revision conflict клиент должен выдать новый idempotency key, а повтор идентичного HTTP запроса — использовать прежний.
+
+Backend CI [47312370840](https://github.com/titan1997kostik/easy/actions/runs/47312370840) — success, **62 tests passed, 0 failed**. Это пока низкоуровневый CAS-примитив: browser Firebase transaction adapter и data HTTP route не реализованы.
+
