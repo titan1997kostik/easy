@@ -562,3 +562,36 @@ Clean app не deployed: API URL пустой, API feature flags выключе�
 
 ### Следующий кодовый шаг
 Сначала `backend/src/clean/shifts.js` + fake-YDB tests; затем handler routes и UI. В одной транзакции: идемпотентное open, уникальная active-shift запись по org/store, expected cash snapshot и opening variance; close с owner/admin permission, actual cash count, expected cash, variance, closed record, удаление active row и audit. Протестировать duplicate/concurrent open/close, права, cash sales/expenses/returns, retry hash и variance. Отдельно решить перенос legacy offline-open и salary accrual.
+
+
+---
+
+## 2026-12-04 — блок 1: backend кассовых смен
+
+Реализован отдельный backend-блок управления сменами в clean Easy 2.0. Изменения находятся только в ветке `easy-v2/yandex-cloud`.
+
+### Реализовано
+- Новый сервис `backend/src/clean/shifts.js`: `openShift`, `closeShift`, `listShifts`, `getShiftReport`.
+- Открытие смены принимает фактически пересчитанную наличность в целых копейках. В транзакции сохраняются учётный остаток кассы на момент открытия и разница между фактом и учётом.
+- Таблица `app_active_shifts` обеспечивает одну активную смену на организацию/магазин; запись активной смены и самой смены создаётся в одной YDB-транзакции.
+- Повторное открытие/закрытие защищено UUID и hash запроса. Повтор не создаёт новую запись или повторный кассовый эффект; повторное использование ID с другими параметрами отклоняется.
+- Закрытие считает ожидаемую сумму из фактической наличности при открытии плюс signed cash-ledger movements с момента открытия (наличные продажи, возвраты и наличные расходы). Фактическое закрытие, ожидаемая сумма, отклонение, пользователь и время сохраняются транзакционно.
+- Продавец может закрыть и просмотреть собственную смену; администратор может закрыть смену другого сотрудника, override фиксируется в аудите.
+- История смен и отчёт по движению кассы ограничены доступным магазином. Отчёт закрытой смены исключает операции, созданные после времени закрытия.
+- В `backend/src/clean/handler.js` добавлены маршруты:
+  - `POST /api/v1/shifts/open`
+  - `POST /api/v1/shifts/close`
+  - `GET /api/v1/shifts`
+  - `GET /api/v1/shifts/report?storeId=...&shiftId=...`
+
+### Проверка
+- Добавлен `backend/test/clean-shifts.test.js`: проверка открытия/повтора, запрета второй активной смены, cash reconciliation (sale/return/expense), повтора закрытия и конфликтующего запроса, owner/admin permissions, audit override, валидации и store scope, history/report.
+- В `backend/package.json` добавлены syntax checks нового сервиса и теста.
+- GitHub Actions [run 47325699681](https://github.com/titan1997kostik/easy/actions/runs/47325699681) — success, **122 tests passed, 0 failed**; backend/frontend syntax checks прошли.
+- Проверка использует fake YDB executor. Live YDB integration, гонки конкурентных открытий/закрытий и e2e в Yandex Cloud пока не выполнялись.
+
+### Границы этого блока / следующий шаг
+- Это backend/API часть кассовых смен, не end-to-end UI.
+- Не реализованы: UI открытия/закрытия/истории/отчёта смен; cash collections и ручные корректировки; legacy same-day reopen с одноразовым admin permission; offline shift-open queue; legacy проверки незакрытых задач и начисление зарплаты при закрытии. Эти процессы требуют отдельных шагов и отдельного сопоставления с legacy.
+- API остаётся выключенным, deployment/cutover не выполнялся. `main`, production Firebase, Android production URL и live Yandex Cloud resources не менялись.
+- Следующий отдельный блок: frontend UI кассовых смен поверх четырёх готовых API routes.
