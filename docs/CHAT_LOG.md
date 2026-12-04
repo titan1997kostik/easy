@@ -239,3 +239,27 @@ Backend CI run `47304996230` завершился success на commit `cfcfa67fe
 
 Следующие этапы: дописать и протестировать Firebase-compatible API или клиентскую замену; role/org/store authorization; server-side transactions and idempotent offline replay; Object Storage HTTP integration; real YDB integration tests; Gateway/Function deploy bundle and abuse/metering; fresh data + photo migration; full frontend/Android/offline parity. Перед apply нужен fresh authenticated plan, cost estimate, billing quota review и отдельное согласие пользователя. `main` остался неизменным.
 
+
+
+## 2026-12-04 — продолжение: YDB auth и Yandex Object Storage signed photo flow
+
+После подключения безопасной сессии консоли выполнен read-only осмотр target folder: YDB `easy-v2-data` отсутствует, Object Storage bucket `easy-v2-assets-b1gqbp89r7p9jt0khnf4` отсутствует, бюджетные alerts не видны. Никакие облачные ресурсы не создавались и не менялись.
+
+В backend добавлена безопасная основа для фото в закрытом Yandex Object Storage:
+- seller org определяется через `stores_data` и `store_orgs_data`; super-admin может выбрать существующую org;
+- photo object keys ограничены `stock-products/<org>/<product>/<uuid>.<ext>`; чтение дополнительно проверяет запись продукта в той же org;
+- backend запрашивает Yandex ephemeral access keys для фиксированного отдельного signer service account;
+- каждая временная session policy даёт только exact-object `s3:PutObject` или `s3:GetObject`;
+- upload выдаёт presigned POST на 5 минут с JPEG/PNG/WebP и max 8 MiB; GET ссылки живут 3 минуты; ephemeral credentials запрашиваются на 15 минут;
+- API endpoints `/v1/files/upload-policy` и `/v1/files/download-urls` защищены DB-backed Bearer session и feature gates; feature gates оставлены выключенными;
+- файлы идут напрямую из браузера в Yandex Object Storage, так как API Gateway ограничивает request/response 2,5 MB;
+- Terraform описывает отдельные runtime и storage-signer service accounts; bucket остаётся private.
+
+Добавлен документ `docs/EASY2_PHOTO_STORAGE_MIGRATION.md` с форматом старых R2 объектов, browser upload/read flow и проверками перед cutover. Обновлены backend README, infrastructure README/WINDOWS, backend contract, migration plan и budget plan.
+
+CI:
+- Backend [47309088608](https://github.com/titan1997kostik/easy/actions/runs/47309088608) — success, **52 tests passed, 0 failed**, в том числе AWS SDK presigned signing smoke tests.
+- Terraform [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230) — success: fmt/init/validate.
+- `main` по-прежнему не менялся.
+
+Production cutover НЕ сделан: backend data routes/RTDB compatibility, server-side financial/stock transactions, Function/Gateway deployment and ingress abuse controls не готовы; frontend всё ещё использует Firebase RTDB и R2; свежие Firebase/R2 export/import/checksum tests не делались; live YDB schema не применялась; ресурсов Yandex в target folder нет. Публичные flags auth/files остаются false. Перед `terraform apply` обязательны свежий authenticated plan, смета и отдельное согласие пользователя.
