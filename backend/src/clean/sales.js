@@ -334,6 +334,324 @@ export function createCleanSalesService(sql) {
     };
   }
 
+
+  async function createReturn(principal, input) {
+    requireMember(principal);
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new CleanSalesError("Return body must be an object.");
+    }
+    const returnId = String(input.returnId || "");
+    const saleId = String(input.saleId || "");
+    if (!UUID_RE.test(returnId) || !UUID_RE.test(saleId)) {
+      throw new CleanSalesError("UUID returnId and saleId are required.");
+    }
+    const reason = String(input.reason || "Возврат товара").trim().slice(0, 200);
+    const requestHash = createHash("sha256")
+      .update(JSON.stringify({ saleId, reason }))
+      .digest("hex");
+    const orgId = normalizeId(principal.org, "Organization");
+    const { storeId } = await getStore(sql, principal, input.storeId);
+    const [previous] = await sql`SELECT sale_id, status, total_kopecks,
+      request_hash, payment_breakdown_json
+      FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
+        AND return_id = ${returnId};`;
+    if (previous?.[0]) {
+      if (String(previous[0].request_hash) !== requestHash ||
+          String(previous[0].sale_id) !== saleId) {
+        throw new CleanSalesError("Return ID was already used for another request.", 409, "idempotency_conflict");
+      }
+      return {
+        returnId, saleId,
+        totalKopecks: Number(previous[0].total_kopecks),
+        status: String(previous[0].status),
+        replayed: true
+      };
+    }
+
+    try {
+      let result;
+      await sql.begin({ idempotent: true }, async (tx) => {
+        const [existingReturn] = await tx`SELECT sale_id, status, total_kopecks,
+          request_hash, payment_breakdown_json
+          FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND return_id = ${returnId};`;
+        if (existingReturn?.[0]) {
+          if (String(existingReturn[0].request_hash) !== requestHash ||
+              String(existingReturn[0].sale_id) !== saleId) {
+            throw new CleanSalesError("Return ID was already used for another request.", 409, "idempotency_conflict");
+          }
+          result = {
+            returnId, saleId,
+            totalKopecks: Number(existingReturn[0].total_kopecks),
+            status: String(existingReturn[0].status),
+            replayed: true
+          };
+          return;
+        }
+
+        const [sales] = await tx`SELECT sale_id, status, subtotal_kopecks,
+          total_kopecks, currency
+          FROM app_sales WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND sale_id = ${saleId};`;
+        const sale = sales?.[0];
+        if (!sale) throw new CleanSalesError("Sale was not found in this store.", 404, "sale_not_found");
+        if (String(sale.status) !== "paid") {
+          throw new CleanSalesError("Only a paid sale can be returned.", 409, "sale_not_returnable");
+        }
+
+        const [activeReturns] = await tx`SELECT return_id FROM app_returns
+          WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND sale_id = ${saleId} AND status = "returned";`;
+        if (activeReturns?.length) {
+          throw new CleanSalesError("This sale already has an active return. Cancel it before creating another return.", 409, "return_already_active");
+        }
+
+        const [saleItems] = await tx`SELECT line_id, product_id,
+          product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks
+          FROM app_sale_items WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND sale_id = ${saleId};`;
+        const [salePayments] = await tx`SELECT payment_method, amount_kopecks
+          FROM app_sale_payments WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND sale_id = ${saleId};`;
+        const lines = saleItems || [];
+        const payments = (salePayments || []).map((row) => ({
+          paymentMethod: String(row.payment_method),
+          amountKopecks: Number(row.amount_kopecks)
+        }));
+        if (!lines.length || !payments.length) {
+          throw new CleanSalesError("Sale items or payment details are missing; the return cannot be reconciled.", 409, "sale_details_missing");
+        }
+
+        const subtotalKopecks = lines.reduce((sum, line) => sum + Number(line.line_total_kopecks), 0);
+        const totalKopecks = Number(sale.total_kopecks);
+        const paymentTotal = payments.reduce((sum, row) => sum + row.amountKopecks, 0);
+        if (!Number.isSafeInteger(totalKopecks) || totalKopecks <= 0 ||
+            !Number.isSafeInteger(paymentTotal) || paymentTotal !== totalKopecks ||
+            subtotalKopecks !== Number(sale.subtotal_kopecks)) {
+          throw new CleanSalesError("Sale totals do not reconcile; the return was not applied.", 409, "sale_totals_mismatch");
+        }
+
+        const stockAfter = [];
+        for (const line of lines) {
+          const productId = normalizeId(line.product_id, "Product");
+          const quantity = Number(line.quantity);
+          if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+            throw new CleanSalesError("Sale contains an invalid item quantity.", 409, "sale_items_invalid");
+          }
+          const [balances] = await tx`SELECT quantity FROM app_stock_balances
+            WHERE org_id = ${orgId} AND store_id = ${storeId}
+              AND product_id = ${productId};`;
+          const before = Number(balances?.[0]?.quantity || 0);
+          const after = before + quantity;
+          if (!Number.isSafeInteger(after) || after > MAX_QUANTITY) {
+            throw new CleanSalesError("Returned stock exceeds the allowed quantity.", 409, "stock_limit");
+          }
+          stockAfter.push({ line, productId, quantity, before, after, movementId: randomUUID() });
+        }
+
+        const paymentBreakdownJson = JSON.stringify(payments);
+        await tx`INSERT INTO app_returns
+          (org_id, store_id, return_id, sale_id, status, total_kopecks,
+           reason, actor_user_id, request_hash, payment_breakdown_json,
+           created_at, updated_at)
+          VALUES (${orgId}, ${storeId}, ${returnId}, ${saleId}, "returned",
+            ${totalKopecks}, ${reason}, ${principal.sub}, ${requestHash},
+            ${paymentBreakdownJson}, CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
+
+        for (const line of lines) {
+          await tx`INSERT INTO app_return_items
+            (org_id, store_id, return_id, line_id, product_id,
+             product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks)
+            VALUES (${orgId}, ${storeId}, ${returnId}, ${randomUUID()},
+              ${String(line.product_id)}, ${String(line.product_name_snapshot)},
+              ${Number(line.quantity)}, ${Number(line.unit_price_kopecks)},
+              ${Number(line.line_total_kopecks)});`;
+        }
+
+        for (const row of stockAfter) {
+          await tx`UPSERT INTO app_stock_balances
+            (org_id, store_id, product_id, quantity, updated_at)
+            VALUES (${orgId}, ${storeId}, ${row.productId}, ${row.after},
+              CurrentUtcTimestamp());`;
+          await tx`INSERT INTO app_stock_movements
+            (org_id, store_id, movement_id, product_id, related_store_id,
+             movement_type, quantity_delta, quantity_after, reason,
+             actor_user_id, created_at)
+            VALUES (${orgId}, ${storeId}, ${row.movementId}, ${row.productId},
+              "", "return", ${row.quantity}, ${row.after},
+              ${`Возврат продажи ${saleId}`}, ${principal.sub},
+              CurrentUtcTimestamp());`;
+        }
+
+        const cashMethods = new Set(["cash", "cash_check", "cash_no_check"]);
+        for (const payment of payments.filter((row) => cashMethods.has(row.paymentMethod))) {
+          await tx`INSERT INTO app_cash_entries
+            (org_id, store_id, entry_id, entry_type, amount_kopecks,
+             currency, note, actor_user_id, created_at)
+            VALUES (${orgId}, ${storeId}, ${randomUUID()}, "sale_return",
+              ${-payment.amountKopecks}, ${String(sale.currency)},
+              ${`Возврат продажи ${saleId} · ${payment.paymentMethod}`},
+              ${principal.sub}, CurrentUtcTimestamp());`;
+        }
+
+        await tx`UPDATE app_sales SET status = "returned",
+          updated_at = CurrentUtcTimestamp()
+          WHERE org_id = ${orgId} AND store_id = ${storeId} AND sale_id = ${saleId};`;
+        await tx`UPSERT INTO app_audit_events
+          (org_id, event_id, actor_user_id, entity_type, entity_id,
+           action, details_json, created_at)
+          VALUES (${orgId}, ${randomUUID()}, ${principal.sub}, "sale_return",
+            ${returnId}, "created",
+            ${JSON.stringify({ saleId, storeId, totalKopecks, itemCount: lines.length })},
+            CurrentUtcTimestamp());`;
+        result = { returnId, saleId, totalKopecks, status: "returned", replayed: false };
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof CleanSalesError) throw error;
+      const [replayed] = await sql`SELECT sale_id, status, total_kopecks,
+        request_hash FROM app_returns WHERE org_id = ${orgId}
+          AND store_id = ${storeId} AND return_id = ${returnId};`;
+      if (replayed?.[0] &&
+          String(replayed[0].sale_id) === saleId &&
+          String(replayed[0].request_hash) === requestHash) {
+        return {
+          returnId, saleId,
+          totalKopecks: Number(replayed[0].total_kopecks),
+          status: String(replayed[0].status),
+          replayed: true
+        };
+      }
+      throw error;
+    }
+  }
+
+  async function cancelReturn(principal, input) {
+    requireMember(principal);
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new CleanSalesError("Return cancellation body must be an object.");
+    }
+    const returnId = String(input.returnId || "");
+    if (!UUID_RE.test(returnId)) throw new CleanSalesError("A UUID returnId is required.");
+    const orgId = normalizeId(principal.org, "Organization");
+    const { storeId } = await getStore(sql, principal, input.storeId);
+    let result;
+
+    await sql.begin({ idempotent: true }, async (tx) => {
+      const [rows] = await tx`SELECT return_id, sale_id, status, total_kopecks,
+        currency, payment_breakdown_json
+        FROM app_returns WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND return_id = ${returnId};`;
+      const returned = rows?.[0];
+      if (!returned) throw new CleanSalesError("Return was not found in this store.", 404, "return_not_found");
+      const saleId = String(returned.sale_id);
+      if (String(returned.status) === "cancelled") {
+        result = {
+          returnId, saleId,
+          totalKopecks: Number(returned.total_kopecks),
+          status: "cancelled",
+          replayed: true
+        };
+        return;
+      }
+      if (String(returned.status) !== "returned") {
+        throw new CleanSalesError("This return cannot be cancelled.", 409, "return_not_active");
+      }
+
+      const [returnItems] = await tx`SELECT product_id, product_name_snapshot,
+        quantity, unit_price_kopecks, line_total_kopecks
+        FROM app_return_items WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND return_id = ${returnId};`;
+      if (!returnItems?.length) {
+        throw new CleanSalesError("Return item details are missing.", 409, "return_items_missing");
+      }
+
+      const stockBefore = [];
+      for (const item of returnItems) {
+        const productId = normalizeId(item.product_id, "Product");
+        const quantity = Number(item.quantity);
+        if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+          throw new CleanSalesError("Return contains an invalid item quantity.", 409, "return_items_invalid");
+        }
+        const [balances] = await tx`SELECT quantity FROM app_stock_balances
+          WHERE org_id = ${orgId} AND store_id = ${storeId}
+            AND product_id = ${productId};`;
+        const before = Number(balances?.[0]?.quantity || 0);
+        const after = before - quantity;
+        if (after < 0) {
+          throw new CleanSalesError(
+            `Cannot cancel this return because stock for "${String(item.product_name_snapshot)}" has already been sold or transferred.`,
+            409,
+            "return_stock_unavailable"
+          );
+        }
+        stockBefore.push({ item, productId, quantity, before, after, movementId: randomUUID() });
+      }
+
+      let payments;
+      try {
+        payments = JSON.parse(String(returned.payment_breakdown_json || "[]"));
+      } catch {
+        throw new CleanSalesError("Return payment details are invalid.", 409, "return_payment_details_invalid");
+      }
+      if (!Array.isArray(payments)) {
+        throw new CleanSalesError("Return payment details are invalid.", 409, "return_payment_details_invalid");
+      }
+
+      for (const row of stockBefore) {
+        await tx`UPSERT INTO app_stock_balances
+          (org_id, store_id, product_id, quantity, updated_at)
+          VALUES (${orgId}, ${storeId}, ${row.productId}, ${row.after},
+            CurrentUtcTimestamp());`;
+        await tx`INSERT INTO app_stock_movements
+          (org_id, store_id, movement_id, product_id, related_store_id,
+           movement_type, quantity_delta, quantity_after, reason,
+           actor_user_id, created_at)
+          VALUES (${orgId}, ${storeId}, ${row.movementId}, ${row.productId},
+            "", "sale_return_cancel", ${-row.quantity}, ${row.after},
+            ${`Отмена возврата ${returnId}`}, ${principal.sub},
+            CurrentUtcTimestamp());`;
+      }
+
+      const cashMethods = new Set(["cash", "cash_check", "cash_no_check"]);
+      for (const payment of payments) {
+        const method = String(payment?.paymentMethod || "");
+        const amount = Number(payment?.amountKopecks);
+        if (!cashMethods.has(method) || !Number.isSafeInteger(amount) || amount <= 0) continue;
+        await tx`INSERT INTO app_cash_entries
+          (org_id, store_id, entry_id, entry_type, amount_kopecks,
+           currency, note, actor_user_id, created_at)
+          VALUES (${orgId}, ${storeId}, ${randomUUID()}, "sale_return_cancel",
+            ${amount}, ${String(returned.currency || "RUB")},
+            ${`Отмена возврата ${returnId} · ${method}`},
+            ${principal.sub}, CurrentUtcTimestamp());`;
+      }
+
+      await tx`UPDATE app_returns SET status = "cancelled",
+        updated_at = CurrentUtcTimestamp()
+        WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND return_id = ${returnId};`;
+      await tx`UPDATE app_sales SET status = "paid",
+        updated_at = CurrentUtcTimestamp()
+        WHERE org_id = ${orgId} AND store_id = ${storeId}
+          AND sale_id = ${saleId};`;
+      await tx`UPSERT INTO app_audit_events
+        (org_id, event_id, actor_user_id, entity_type, entity_id,
+         action, details_json, created_at)
+        VALUES (${orgId}, ${randomUUID()}, ${principal.sub}, "sale_return",
+          ${returnId}, "cancelled",
+          ${JSON.stringify({ saleId, storeId, totalKopecks: Number(returned.total_kopecks) })},
+          CurrentUtcTimestamp());`;
+      result = {
+        returnId, saleId,
+        totalKopecks: Number(returned.total_kopecks),
+        status: "cancelled",
+        replayed: false
+      };
+    });
+    return result;
+  }
+
   async function listSales(principal, { storeId, limit = 100 } = {}) {
     requireMember(principal);
     const orgId = normalizeId(principal.org, "Organization");
@@ -355,5 +673,5 @@ export function createCleanSalesService(sql) {
     }));
   }
 
-  return Object.freeze({ createSale, listSales });
+  return Object.freeze({ createSale, createReturn, cancelReturn, listSales });
 }
