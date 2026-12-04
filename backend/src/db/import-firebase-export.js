@@ -125,9 +125,12 @@ async function upsertEntityBatch(sql, batch) {
 }
 
 async function upsertAuthBatch(sql, batch) {
+  const hashedUsers = await Promise.all(batch.map(async (user) => ({
+    ...user,
+    passwordHash: await hashLegacyPassword(user.legacyPassword)
+  })));
   await sql.begin(async (tx) => {
-    for (const user of batch) {
-      const passwordHash = await hashLegacyPassword(user.legacyPassword);
+    for (const user of hashedUsers) {
       await tx`UPSERT INTO easy_auth_users
         (username, user_id, password_hash, role, org_id, store_ids_json,
          profile_json, is_disabled, updated_at)
@@ -168,10 +171,28 @@ export async function importFirebaseExport({
   try {
     await ensureYdbSchema(client.sql);
 
-    const [existing] = await client.sql`SELECT run_id
+    const [existing] = await client.sql`SELECT run_id, status
       FROM easy_import_runs WHERE run_id = ${sourceSha256};`;
-    if (existing?.length) {
+    if (existing?.[0]?.status === "completed") {
       return { applied: false, alreadyImported: true, summary };
+    }
+
+    if (!existing?.length) {
+      const [otherRuns] = await client.sql`SELECT run_id, status
+        FROM easy_import_runs LIMIT 1;`;
+      const [existingEntities] = await client.sql`SELECT root
+        FROM easy_entities LIMIT 1;`;
+      const [existingUsers] = await client.sql`SELECT username
+        FROM easy_auth_users LIMIT 1;`;
+      if (otherRuns?.length || existingEntities?.length || existingUsers?.length) {
+        throw new Error("Import target is not empty. Refusing to overwrite existing YDB data.");
+      }
+      await client.sql`UPSERT INTO easy_import_runs
+        (run_id, source_sha256, entity_count, auth_user_count, status,
+         started_at, completed_at)
+        VALUES (${sourceSha256}, ${sourceSha256}, ${BigInt(plan.entities.length)},
+          ${BigInt(plan.authUsers.length)}, "running",
+          CurrentUtcTimestamp(), NULL);`;
     }
 
     for (let offset = 0; offset < plan.entities.length; offset += BATCH_SIZE) {
@@ -181,10 +202,9 @@ export async function importFirebaseExport({
       await upsertAuthBatch(client.sql, plan.authUsers.slice(offset, offset + BATCH_SIZE));
     }
 
-    await client.sql`UPSERT INTO easy_import_runs
-      (run_id, source_sha256, entity_count, auth_user_count, completed_at)
-      VALUES (${sourceSha256}, ${sourceSha256}, ${BigInt(plan.entities.length)},
-        ${BigInt(plan.authUsers.length)}, CurrentUtcTimestamp());`;
+    await client.sql`UPDATE easy_import_runs
+      SET status = "completed", completed_at = CurrentUtcTimestamp()
+      WHERE run_id = ${sourceSha256};`;
 
     return { applied: true, summary };
   } finally {
