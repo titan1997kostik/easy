@@ -7,6 +7,10 @@ import {
   CleanWorkspaceError,
   createCleanWorkspaceService
 } from "./workspace.js";
+import {
+  CleanSalesError,
+  createCleanSalesService
+} from "./sales.js";
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_CLEAN_ALLOWED_ORIGINS ||
@@ -154,6 +158,8 @@ export async function handleCleanRequest(event = {}, context = {}) {
     "POST /api/v1/products",
     "GET /api/v1/stock",
     "POST /api/v1/stock/movements",
+    "GET /api/v1/sales",
+    "POST /api/v1/sales",
     "GET /api/v1/users",
     "POST /api/v1/users"
   ]);
@@ -235,6 +241,17 @@ export async function handleCleanRequest(event = {}, context = {}) {
     if (method === "POST" && path === "/api/v1/stock/movements") {
       return response(201, await workspace.createStockMovement(principal, body), cors.headers);
     }
+    if (method === "GET" && path === "/api/v1/sales") {
+      const storeId = event.queryStringParameters?.storeId;
+      const sales = createCleanSalesService(client.sql);
+      return response(200, {
+        sales: await sales.listSales(principal, { storeId })
+      }, cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/sales") {
+      const sales = createCleanSalesService(client.sql);
+      return response(201, await sales.createSale(principal, body), cors.headers);
+    }
     if (method === "GET" && path === "/api/v1/users") {
       return response(200, { users: await workspace.listUsers(principal) }, cors.headers);
     }
@@ -244,7 +261,7 @@ export async function handleCleanRequest(event = {}, context = {}) {
 
     return response(404, { error: "not_found" }, cors.headers);
   } catch (error) {
-    if (error instanceof CleanWorkspaceError) {
+    if (error instanceof CleanWorkspaceError || error instanceof CleanSalesError) {
       return response(error.statusCode, { error: error.code }, cors.headers);
     }
     if (error instanceof CleanAuthenticationError) {
