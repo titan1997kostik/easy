@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { buildStockPhotoKey, validateStockPhotoKey } from "./file-scope.js";
@@ -241,6 +241,52 @@ export async function createStockPhotoDownloadUrls({
       urls,
       expiresIn: PRESIGNED_READ_TTL_SECONDS,
       credentialExpiresAt: credentials.expiresAt
+    };
+  } finally {
+    s3.destroy();
+  }
+}
+
+
+export async function assertStockPhotoObjectExists({
+  iamToken,
+  signerServiceAccountId,
+  bucket = process.env.ASSETS_BUCKET_NAME,
+  orgId,
+  key,
+  fetchImpl = fetch,
+  s3ClientFactory = createS3Client,
+  headObject = (client, command) => client.send(command)
+}) {
+  const safeBucket = validateBucket(bucket);
+  const parsed = validateStockPhotoKey(key, orgId);
+  const credentials = await issueEphemeralStorageCredentials({
+    iamToken,
+    subjectId: signerServiceAccountId,
+    bucket: safeBucket,
+    keys: [parsed.key],
+    action: "s3:GetObject",
+    fetchImpl
+  });
+  const s3 = s3ClientFactory(credentials);
+  try {
+    const result = await headObject(
+      s3,
+      new HeadObjectCommand({ Bucket: safeBucket, Key: parsed.key })
+    );
+    const contentType = String(result?.ContentType || "").toLowerCase();
+    const contentLength = Number(result?.ContentLength);
+    const extension = ALLOWED_MIME_TYPES.get(contentType);
+    if (!extension || extension !== parsed.extension ||
+        !Number.isSafeInteger(contentLength) ||
+        contentLength < 1 || contentLength > MAX_PHOTO_BYTES) {
+      throw new TypeError("Uploaded photo does not match the allowed type or size.");
+    }
+    return {
+      key: parsed.key,
+      contentType,
+      contentLength,
+      etag: typeof result.ETag === "string" ? result.ETag : ""
     };
   } finally {
     s3.destroy();
