@@ -109,7 +109,13 @@ function createFakeYdb() {
       throw new Error("Unexpected fake YDB statement: " + query);
     };
 
-    sql.begin = async (callback) => {
+    sql.begin = async (optionsOrCallback, maybeCallback) => {
+      const callback = typeof optionsOrCallback === "function"
+        ? optionsOrCallback
+        : maybeCallback;
+      if (typeof callback !== "function") {
+        throw new TypeError("A YDB transaction callback is required.");
+      }
       const draft = cloneState(getState());
       const tx = bind(() => draft);
       const result = await callback(tx);
