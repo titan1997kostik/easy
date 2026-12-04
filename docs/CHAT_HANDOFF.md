@@ -70,14 +70,17 @@ Public clean API flag `EASY_CLEAN_API_ENABLED` remains false. Frontend config re
 
 ## Remaining engineering work
 
-1. Finish update/delete and org/store/user management, including concurrency-safe uniqueness for product SKUs/usernames.
-2. Implement atomic sales, payment/returns, cash, expenses, stock movements/transfers, purchases, payroll and shift operations with idempotency.
-3. Add indexed/paginated reads, durable change-feed delivery, reconnect and offline outbox replay.
-4. Implement clean private Yandex Object Storage photo/file API and browser upload/download flow; do not use the legacy R2 Worker as target storage.
-5. Run live YDB DDL/query/transaction integration tests, concurrency/load tests, and measure RU/storage.
-6. Add Cloud Function + API Gateway deployment, ingress abuse protection, rate/cost metering and budget alerts. Keep on-demand, no minimum instances.
-7. Complete mobile/WebView, web, multi-user/multi-store and offline acceptance tests.
-8. Before resource creation, review a fresh authenticated Terraform plan, itemized estimated bill and shared billing-account free-tier headroom; obtain separate approval before any `terraform apply`.
+1. Complete editing/deactivation workflows for stores, products and staff; add concurrency-safe uniqueness/error handling for duplicate SKU/user creation.
+2. Expand checkout from a single product to multi-line carts, discounts/promotions, receipt details, split payments and product search/barcode flow.
+3. Build returns/refunds with quantity caps, stock restoration and cash/card refund records; add stock transfers, stocktakes, purchasing and supplier balances.
+4. Add opening cash, shift open/close, cash-count reconciliation and cashier close reports. The current cash summary is a signed ledger total and has no opening-cash workflow yet.
+5. Implement recurring expenses, payroll, tasks, reports/analytics, exports and remaining settings.
+6. Implement clean private Yandex Object Storage photo/file endpoints plus frontend upload/download/linking. The old R2 signer route belongs to the legacy compatibility backend, not the clean app.
+7. Add durable offline outbox, idempotent reconnect replay, paginated/cursor sync and realtime event delivery.
+8. Run live YDB DDL/query/transaction integration tests, multi-user concurrency tests and load/RU/storage measurements.
+9. Add Cloud Function + API Gateway deployment, current supported ingress abuse protection, rate/cost metering and budget alerts. Keep on-demand, no minimum instances.
+10. Complete mobile/WebView, web, multi-user/multi-store and offline acceptance tests.
+11. Before resource creation, review a fresh authenticated Terraform plan, itemized estimated bill and shared billing-account free-tier headroom; obtain separate approval before any `terraform apply`.
 
 The <=500 RUB/month goal remains a target, not a hard spend cap. Free-tier quotas are shared across the billing account.
 
