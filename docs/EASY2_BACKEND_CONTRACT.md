@@ -9,6 +9,10 @@ Status: initial design contract, not yet an implemented production API.
 - Preserve Firebase root names, child IDs, unknown fields and original JSON payload shape unless a sensitive authentication field must be moved/redacted.
 - Do not convert all operations into naïve CRUD. The current client relies on transactions, atomic updates, listeners, ordered queries and offline replay.
 
+## Source inventory
+
+The observed Firebase roots, nested path conventions, operation counts, query fields and migration notes are catalogued in [`EASY2_FIREBASE_INVENTORY.md`](./EASY2_FIREBASE_INVENTORY.md). This inventory is derived from code and must be reconciled against a fresh live export before import.
+
 ## Data model
 
 The first compatibility release stores one JSONB document per original top-level RTDB root in `easy2.rtdb_roots`. The document keeps Firebase child keys and nested object structure. A revision number changes atomically with every committed mutation.
