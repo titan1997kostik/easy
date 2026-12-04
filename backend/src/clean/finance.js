@@ -19,6 +19,12 @@ function requireAdmin(principal) {
   }
 }
 
+function requireMember(principal) {
+  if (!principal || !["admin", "seller"].includes(principal.role)) {
+    throw new CleanFinanceError("An active workspace member is required.", 403, "forbidden");
+  }
+}
+
 function normalizeId(value, label) {
   const id = String(value || "");
   if (!ID_RE.test(id)) throw new CleanFinanceError(`${label} is invalid.`);
@@ -96,7 +102,7 @@ export function createCleanFinanceService(sql) {
   }
 
   async function getSummary(principal, { storeId } = {}) {
-    requireAdmin(principal);
+    requireMember(principal);
     const orgId = normalizeId(principal.org, "Organization");
     const store = await resolveStore(sql, principal, storeId || principal.store);
     const organization = await resolveOrganization(sql, orgId);
@@ -125,11 +131,14 @@ export function createCleanFinanceService(sql) {
   }
 
   async function createExpense(principal, input) {
-    requireAdmin(principal);
+    requireMember(principal);
     const orgId = normalizeId(principal.org, "Organization");
     const store = await resolveStore(sql, principal, input?.storeId);
     const organization = await resolveOrganization(sql, orgId);
     const expense = normalizeExpense(input);
+    if (principal.role === "seller" && expense.paymentMethod !== "cash") {
+      throw new CleanFinanceError("Sellers may record only cash expenses during their own shift.", 403, "forbidden");
+    }
 
     const readExisting = async (executor) => {
       const [rows] = await executor`SELECT request_hash, amount_kopecks, currency,
@@ -159,6 +168,19 @@ export function createCleanFinanceService(sql) {
       const outcome = await sql.begin({ idempotent: true }, async (tx) => {
         const existing = await readExisting(tx);
         if (existing) return replay(existing);
+
+        if (principal.role === "seller") {
+          const [activeShifts] = await tx`SELECT shift_id FROM app_store_shifts
+            WHERE org_id = ${orgId} AND store_id = ${store.storeId}
+              AND status = "open" AND opened_by = ${principal.sub} LIMIT 1;`;
+          if (!activeShifts?.[0]) {
+            throw new CleanFinanceError(
+              "Open your own shift before recording a cash expense.",
+              403,
+              "active_shift_required"
+            );
+          }
+        }
 
         await tx`INSERT INTO app_expenses
           (org_id, store_id, expense_id, category, amount_kopecks,
