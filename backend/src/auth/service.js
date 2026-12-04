@@ -51,17 +51,16 @@ function toMillis(value) {
 export function buildAuthPrincipal(userRow, sessionId) {
   const profile = parseJsonObject(userRow.profile_json, {});
   const storeIds = parseStringArray(userRow.store_ids_json);
-  if (userRow.role === "seller" && profile.store &&
-      !storeIds.includes(String(profile.store))) {
-    storeIds.push(String(profile.store));
-  }
+  const role = String(userRow.role);
+  const store = role === "seller" ? String(storeIds[0] || "") : "all";
+
   return {
     sub: String(userRow.user_id),
     sid: String(sessionId),
     username: String(userRow.username),
-    role: String(userRow.role),
-    org: String(profile.org || userRow.org_id || "mine"),
-    store: String(profile.store || ""),
+    role,
+    org: String(userRow.org_id || "mine"),
+    store,
     storeIds,
     isSuperAdmin: userRow.is_super_admin === true
   };
@@ -77,8 +76,11 @@ export function sanitizeAuthProfile(userRow) {
   profile.id = String(userRow.user_id);
   profile.username = String(userRow.username);
   profile.role = String(userRow.role);
-  profile.org = String(profile.org || userRow.org_id || "mine");
+  profile.org = String(userRow.org_id || "mine");
   profile.isSuperAdmin = userRow.is_super_admin === true;
+  if (userRow.role === "seller") {
+    profile.store = parseStringArray(userRow.store_ids_json)[0] || "";
+  }
   return profile;
 }
 
