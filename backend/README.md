@@ -24,7 +24,7 @@ This is an initial clean-start workflow, not a complete production POS. Detailed
 
 No old Firebase export or user accounts are imported. The legacy RTDB adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep EASY_CLEAN_API_ENABLED=false until live YDB integration, API Gateway ingress protection, supported rate controls, cost metering, clean Object Storage and end-to-end tests are ready.
 
-The clean frontend API URL remains blank and apiEnabled false by default. It is a local preview, not deployed. Session tokens stay in page memory only; a browser reload requires a fresh login. Latest backend/frontend CI [47323595694](https://github.com/titan1997kostik/easy/actions/runs/47323595694) passed syntax checks and **116 unit tests, 0 failed**. Tests use fake YDB executors; live YDB integration remains outstanding.
+The clean frontend API URL remains blank and apiEnabled false by default. It is a local preview, not deployed. Session tokens stay in page memory only; a browser reload requires a fresh login. Latest backend/frontend CI [47324167413](https://github.com/titan1997kostik/easy/actions/runs/47324167413) passed syntax checks and **116 unit tests, 0 failed**. Tests use fake YDB executors; live YDB integration remains outstanding.
 
 See docs/EASY2_CLEAN_START.md for the authoritative clean-start decision and provisioning gates.
 
