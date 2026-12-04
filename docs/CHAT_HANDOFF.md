@@ -1,39 +1,88 @@
 # Easy 2.0 — current Yandex Cloud delivery status (2026-12-04)
 
-**Read this section first.** It supersedes earlier status notes further down in this handoff. All changes remain on easy-v2/yandex-cloud; main remains unchanged at 0eb7932064cd8f105d5f43969d303ae050b04d01.
+**Read this section first.** It supersedes earlier status notes further down this handoff. All changes remain on `easy-v2/yandex-cloud`; `main` remains unchanged at `0eb7932064cd8f105d5f43969d303ae050b04d01`.
 
-## CURRENT PRODUCT DECISION — CLEAN RESTART, 2026-12-04 (READ FIRST)
+## CURRENT PRODUCT DECISION — COMPLETELY CLEAN START (2026-12-04)
 
-The user asked to start Easy 2.0 as a **completely clean application**. Important clarification: old user data is NOT what prevents Yandex Cloud connectivity. The old app is directly coupled to Firebase RTDB semantics and a legacy R2 Worker photo contract; a simple database URL change would not preserve its behavior.
+The user explicitly chose a **new application with a completely empty database**.
 
-The chosen approach is a greenfield app with empty data:
-- Do not import or copy any old Firebase users, passwords, sales, products, inventory, finances or employee records.
-- Do not import the repository's committed Firebase JSON export.
-- Do not delete the old Firebase database, old user data, current root frontend, Android wrapper, or legacy R2 objects. Leave the old app available separately as a fallback/archive.
-- Keep the target cloud/storage provider **Yandex Cloud only**: YDB Serverless for application records and private Yandex Object Storage STANDARD for every new file.
-- Do not publish/switch GitHub Pages or Android app to the new frontend until explicit acceptance/cutover approval.
+Important clarification: the amount of old user data does not prevent connecting Yandex Cloud. The blocker was the legacy app's direct dependency on Firebase RTDB semantics (transactions, listeners, reconnect/offline behavior) and the old Cloudflare R2 Worker photo contract. A simple database URL replacement would not preserve the existing application behavior.
 
-### Clean application files added
+The chosen approach is greenfield:
+- Do not copy or migrate Firebase users, passwords, sales, products, stock, salaries, finances, staff or old photo references.
+- Do not import the committed Firebase JSON export.
+- Do not delete the old Firebase database, old users/data, root frontend, Android wrapper or legacy R2 objects.
+- Keep the old app separately available as the live fallback/archive.
+- Keep all new app data and files in **Yandex Cloud only**: YDB Serverless + private Yandex Object Storage STANDARD.
+- Do not switch GitHub Pages or Android WebView to the new app until full acceptance and explicit production cutover approval.
 
-- `easy2/`: isolated clean frontend shell, styles, navigation, config, PWA manifest and shell-only service worker. It is not deployed to GitHub Pages yet. The login button stays disabled while no HTTPS API is configured.
-- `backend/src/clean/schema.js`: clean domain-first YDB schema version 001 with `app_*` tables for organization/store/user/auth, products, stock balances/movements, sales/items/payments, returns/items, cash, expenses/recurring expenses, payroll, shifts, suppliers/purchases, tasks/settings, idempotency, audit and change events.
-- `backend/src/clean/auth.js`: clean login/session/refresh/logout logic reads only `app_users` and `app_auth_sessions`; it does not read `easy_auth_users` or Firebase root tables.
-- `backend/src/clean/provision-admin.js`: dry-run-first creation of a new clean super-admin, refusing to proceed if any clean user already exists.
-- `backend/src/clean/handler.js`: separate clean HTTP handler with `/api/v1/auth/*` endpoints and `EASY_CLEAN_API_ENABLED=false` by default.
-- `backend/index.js` and local `backend/src/server.js` now point at the clean handler. Older RTDB compatibility modules remain in the repository as historical/prototype work and are not used by the clean Function entry point.
-- `docs/EASY2_CLEAN_START.md`: authoritative clean-start rules, schema model, Windows local preview and provisioning gates.
+## Current clean implementation
 
-Latest clean app CI [47313837598](https://github.com/titan1997kostik/easy/actions/runs/47313837598) passed at commit `a9f4a066c0365a485783ab7014b0fcff9b4c1b22`: JavaScript syntax checks (including `easy2/app.js`) and **70 unit tests passed, 0 failed**. Earlier run 47313570780 passed 75 tests before five duplicate tests were removed with redundant files; 70 is the final suite count.
+### Frontend — `easy2/`
 
-### Current clean app status
+The separate frontend is isolated from root `index.html`, Firebase and R2. It has:
+- responsive login and workspace shell, navigation and PWA static-asset cache;
+- no demo/test business records;
+- in-memory access/refresh tokens only (not localStorage/service-worker cache), with refresh-on-401;
+- overview that loads the clean organization/stores and lets an administrator add stores;
+- product catalogue page that loads and creates clean products (prices sent/stored as integer kopecks);
+- team page that lists new accounts and allows admin to create sellers bound to a store; only the initial super-admin can create another administrator;
+- seller navigation hides finance/team/settings. Server-side role checks remain authoritative;
+- Sales, stock operations, finance, returns, payroll, shifts and settings are visibly marked as future implementation stages, not populated with fake numbers.
 
-Implemented: separate frontend shell, explicit app data schema, isolated auth, new-admin bootstrap, clean Function entry point and unit/syntax tests.
+`easy2/config.js` still intentionally has an empty API URL and `apiEnabled: false`. The login button remains disabled until a real HTTPS Yandex API Gateway is deployed and ingress/security/cost controls pass review. GitHub Pages and Android still serve the old production app.
 
-Not yet implemented: full CRUD/API authorization for orgs/stores/users/products; atomic sales/returns/cash/stock/expenses/payroll/shifts/purchases; real-time change-feed transport/offline queue; clean app Object Storage endpoints/UI flow; Function/Gateway deployment and ingress protections; full business screens and mobile regression coverage.
+### Clean backend — `backend/src/clean/`
 
-The clean frontend intentionally contains no fake/demo records. API URL is blank; auth/file public flags remain disabled. The database and bucket still do not exist in the target folder. No schema has been applied to YDB. No cloud resources have been created.
+- `schema.js`: independent domain-first YDB schema v001 with `app_*` tables for organizations, stores, users/sessions, products, stock, sales/payments, returns, cash, expenses, payroll, shifts, suppliers/purchases, tasks/settings, idempotency, audit and change feed.
+- `auth.js`: clean auth/session service reads only `app_users` and `app_auth_sessions`; it does not read Firebase or legacy compatibility tables.
+- `provision-admin.js`: creates a new super-admin and a default empty organization/store. Dry-run is default; `--apply` requires `EASY_CLEAN_BOOTSTRAP_CONFIRM=CREATE_CLEAN_EASY_ADMIN`, and refuses when any clean user already exists. Use a new credential, never an old Easy login/password.
+- `workspace.js`: database-backed org/store authorization and APIs for reading workspace, creating stores, listing/creating products, listing users and creating seller accounts. It writes audit events.
+- `handler.js`: feature-gated clean API; `backend/index.js` and local server point to it.
 
-First admin bootstrap is only to run **after** YDB exists, its clean schema is applied, a dry run is reviewed and separate user approval to initialize the cloud/database has been obtained. Generate a new password; never reuse old Easy credentials.
+Current clean API routes:
+- Auth: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
+- Workspace: `GET /api/v1/workspace`.
+- Stores: `POST /api/v1/stores`.
+- Products: `GET /api/v1/products`, `POST /api/v1/products`.
+- Staff: `GET /api/v1/users`, `POST /api/v1/users`.
+
+These are foundation routes, not a complete production business system. Update/delete operations, the sales/stock/finance domain transactions, offline replay, real-time change delivery, clean photo upload/download, and full reporting are still missing.
+
+### Latest validation
+
+Backend CI [47314703097](https://github.com/titan1997kostik/easy/actions/runs/47314703097) completed successfully at code commit `06e03ccc5d09bb86af2e82e92376dac7d2946b33`: JavaScript syntax checks (including `easy2/app.js`, config and service worker) and **78 unit tests passed, 0 failed**.
+
+Terraform validation [47308493230](https://github.com/titan1997kostik/easy/actions/runs/47308493230) previously passed `fmt`, provider `init -backend=false`, and `validate` for the YDB/private bucket/two-service-account IAM baseline. This is not an authenticated live cloud plan.
+
+### Cloud and release status — NOT DEPLOYED
+
+Last read-only Yandex Console check: no `easy-v2-data` YDB database and no `easy-v2-assets-b1gqbp89r7p9jt0khnf4` Object Storage bucket in the target folder. No budget alerts were visible in that inspection.
+
+No cloud resources have been created. No authenticated Terraform plan or apply has run. The clean schema has not been applied to live YDB, the first admin has not been provisioned, and no API Gateway/Cloud Function has been deployed. No Firebase or R2 export/copy has been performed. Old data and old production app remain untouched.
+
+Public clean API flag `EASY_CLEAN_API_ENABLED` remains false. Frontend config remains blank/off. Do not enable public API routes or change production routing until abuse protection, supported ingress rate limits, metering, live YDB integration tests and end-to-end authorization tests pass.
+
+## Remaining engineering work
+
+1. Finish update/delete and org/store/user management, including concurrency-safe uniqueness for product SKUs/usernames.
+2. Implement atomic sales, payment/returns, cash, expenses, stock movements/transfers, purchases, payroll and shift operations with idempotency.
+3. Add indexed/paginated reads, durable change-feed delivery, reconnect and offline outbox replay.
+4. Implement clean private Yandex Object Storage photo/file API and browser upload/download flow; do not use the legacy R2 Worker as target storage.
+5. Run live YDB DDL/query/transaction integration tests, concurrency/load tests, and measure RU/storage.
+6. Add Cloud Function + API Gateway deployment, ingress abuse protection, rate/cost metering and budget alerts. Keep on-demand, no minimum instances.
+7. Complete mobile/WebView, web, multi-user/multi-store and offline acceptance tests.
+8. Before resource creation, review a fresh authenticated Terraform plan, itemized estimated bill and shared billing-account free-tier headroom; obtain separate approval before any `terraform apply`.
+
+The <=500 RUB/month goal remains a target, not a hard spend cap. Free-tier quotas are shared across the billing account.
+
+## Key documents
+
+- `docs/EASY2_CLEAN_START.md` — clean-start decision, bootstrap and cutover gates.
+- `easy2/README.md` — previewing the new frontend and clean API routes.
+- `backend/README.md` — backend setup and route status.
+- `docs/EASY2_BUDGET_PLAN.md` — monthly budget/free-tier limits.
+- `docs/EASY2_PHOTO_STORAGE_MIGRATION.md` — legacy photo export and Yandex-only target plan.
 
 ## Legacy Firebase-compatibility backend prototype (not the clean app target)
 
