@@ -39,15 +39,20 @@ function validateBucket(bucket) {
 
 export function buildEphemeralStoragePolicy({ bucket, keys, action }) {
   const safeBucket = validateBucket(bucket);
-  if (!Array.isArray(keys) || keys.length < 1 || keys.length > 50) {
-    throw new RangeError("A storage policy must contain between 1 and 50 object keys.");
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_PHOTO_BATCH) {
+    throw new RangeError(`A photo policy must contain between 1 and ${MAX_PHOTO_BATCH} object keys.`);
   }
   const allowedActions = new Set(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]);
   if (!allowedActions.has(action)) throw new TypeError("Object Storage action is not allowed.");
   const resources = [...new Set(keys.map((key) => {
-    if (typeof key !== "string" || !key || key.length > 1024 ||
-        key.startsWith("/") || key.includes("..") || key.includes("\\")) {
+    if (typeof key !== "string" || key.length > 256) {
       throw new TypeError("Object Storage key is invalid.");
+    }
+    const parts = key.split("/");
+    if (parts.length !== 4 || parts[0] !== "stock-products" ||
+        parts.slice(1, 3).some((part) => !/^[A-Za-z0-9_-]{1,64}$/u.test(part)) ||
+        !/^[0-9a-f-]{36}\.(jpg|png|webp)$/iu.test(parts[3])) {
+      throw new TypeError("Object Storage key is outside the photo namespace.");
     }
     return `arn:aws:s3:::${safeBucket}/${key}`;
   }))];
