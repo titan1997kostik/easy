@@ -409,7 +409,7 @@ export function createCleanSalesService(sql) {
         const [saleItems] = await tx`SELECT line_id, product_id,
           product_name_snapshot, quantity, unit_price_kopecks, line_total_kopecks
           FROM app_sale_items WHERE org_id = ${orgId} AND store_id = ${storeId}
-            AND sale_id = ${saleId};`;
+            AND sale_id = ${saleId} ORDER BY product_id;`;
         const [salePayments] = await tx`SELECT payment_method, amount_kopecks
           FROM app_sale_payments WHERE org_id = ${orgId} AND store_id = ${storeId}
             AND sale_id = ${saleId};`;
@@ -431,8 +431,26 @@ export function createCleanSalesService(sql) {
           throw new CleanSalesError("Sale totals do not reconcile; the return was not applied.", 409, "sale_totals_mismatch");
         }
 
+        let discountRemaining = Number(sale.subtotal_kopecks) - totalKopecks;
+        const returnLines = lines.map((line, index) => {
+          const grossLineTotal = Number(line.line_total_kopecks);
+          const discountShare = index === lines.length - 1
+            ? discountRemaining
+            : Math.floor((Number(sale.subtotal_kopecks) - totalKopecks) *
+              grossLineTotal / subtotalKopecks);
+          discountRemaining -= discountShare;
+          return {
+            ...line,
+            returnLineTotalKopecks: grossLineTotal - discountShare
+          };
+        });
+        const returnLineTotal = returnLines.reduce((sum, line) => sum + line.returnLineTotalKopecks, 0);
+        if (returnLineTotal !== totalKopecks) {
+          throw new CleanSalesError("Return items do not reconcile with the sale total.", 409, "sale_totals_mismatch");
+        }
+
         const stockAfter = [];
-        for (const line of lines) {
+        for (const line of returnLines) {
           const productId = normalizeId(line.product_id, "Product");
           const quantity = Number(line.quantity);
           if (!Number.isSafeInteger(quantity) || quantity <= 0) {
@@ -466,7 +484,7 @@ export function createCleanSalesService(sql) {
             VALUES (${orgId}, ${storeId}, ${returnId}, ${randomUUID()},
               ${String(line.product_id)}, ${String(line.product_name_snapshot)},
               ${Number(line.quantity)}, ${Number(line.unit_price_kopecks)},
-              ${Number(line.line_total_kopecks)});`;
+              ${Number(line.returnLineTotalKopecks)});`;
         }
 
         for (const row of stockAfter) {
