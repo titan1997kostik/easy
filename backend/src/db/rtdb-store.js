@@ -285,7 +285,7 @@ export class YdbRtdbStore {
             root,
             scopeKey,
             path: `${root}/${scopeKey}`,
-            type: "update",
+            type: next === null || next === undefined ? "remove" : "update",
             revision
           });
         }
