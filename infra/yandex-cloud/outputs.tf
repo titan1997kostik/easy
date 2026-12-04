@@ -37,3 +37,8 @@ output "runtime_service_account_id" {
   value       = yandex_iam_service_account.runtime.id
   description = "Service account ID for the future Cloud Function."
 }
+
+output "storage_signer_service_account_id" {
+  value       = yandex_iam_service_account.storage_signer.id
+  description = "Service account ID fixed as the subject for scoped ephemeral Object Storage keys."
+}
