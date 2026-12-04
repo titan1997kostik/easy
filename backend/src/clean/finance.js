@@ -155,12 +155,9 @@ export function createCleanFinanceService(sql) {
     if (previous) return replay(previous);
 
     try {
-      await sql.begin({ idempotent: true }, async (tx) => {
+      const outcome = await sql.begin({ idempotent: true }, async (tx) => {
         const existing = await readExisting(tx);
-        if (existing) {
-          replay(existing);
-          return;
-        }
+        if (existing) return replay(existing);
 
         await tx`INSERT INTO app_expenses
           (org_id, store_id, expense_id, category, amount_kopecks,
@@ -193,7 +190,9 @@ export function createCleanFinanceService(sql) {
               amountKopecks: expense.amountKopecks,
               paymentMethod: expense.paymentMethod
             })}, CurrentUtcTimestamp());`;
+        return null;
       });
+      if (outcome?.replayed) return outcome;
     } catch (error) {
       if (error instanceof CleanFinanceError) throw error;
       const existing = await readExisting(sql);
