@@ -10,19 +10,22 @@ Clean start files:
 - Create a new clean super-admin: `npm run db:bootstrap-clean-admin` (dry-run by default, explicit confirmation required for `--apply`).
 - Clean HTTP handler: `src/clean/handler.js`.
 - Clean API routes currently implemented:
-- Authentication: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
-- Workspace: `GET /api/v1/workspace`.
-- Stores: `POST /api/v1/stores` (admin only).
-- Products: `GET /api/v1/products`, `POST /api/v1/products` (admin create).
-- Staff: `GET /api/v1/users`, `POST /api/v1/users` (seller accounts bound to an existing store; only the initial super-admin can create an additional admin).
+- Authentication: POST /api/v1/auth/login, POST /api/v1/auth/refresh, POST /api/v1/auth/logout, GET /api/v1/auth/me.
+- Workspace/store: GET /api/v1/workspace, POST /api/v1/stores.
+- Products/staff: GET|POST /api/v1/products, GET|POST /api/v1/users.
+- Inventory: GET /api/v1/stock, POST /api/v1/stock/movements (admin adjustments; UUID idempotency and no-negative-balance validation).
+- Sales: GET|POST /api/v1/sales (single sale request; transactional sale/lines/payments, stock deduction/movement, cash entry for cash payments and audit; exact payment equality and sale UUID/request-hash replay protection).
+- Finance: GET /api/v1/finance, POST /api/v1/expenses (cash expenses post negative cash-ledger entries in the same transaction; card/transfer expenses do not change cash).
 
-Workspace operations derive organization/store scope from the authenticated database-backed principal, validate active organization/store records, and write audit events. Prices are stored as integer kopecks and passwords are scrypt-hashed. Seller navigation hides finance/team/settings; API role checks remain authoritative.
+Workspace operations derive organization/store scope from the authenticated database-backed principal, validate active organization/store records and write audit events. SKU uniqueness is stored in app_product_skus; product/user inserts do not overwrite existing keys. Prices/money use integer kopecks, stock uses integer units, passwords are scrypt-hashed, and sellers are restricted to assigned stores. API role checks are authoritative.
 
-No old Firebase export or user accounts are imported. The legacy RTDB storage adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep `EASY_CLEAN_API_ENABLED=false` until YDB, API Gateway abuse controls, metering, Object Storage integration and end-to-end tests are ready.
+This is an initial clean-start workflow, not a complete production POS. Multi-line carts/discounts, returns/refunds, stock transfers, purchases/suppliers, shifts/cash reconciliation, payroll, recurring expenses, offline sync, realtime update delivery, reporting, clean Object Storage photo endpoints and edit/disable workflows remain outstanding.
 
-The clean frontend API URL remains blank and `apiEnabled` false by default. It is a local preview, not deployed. Session tokens stay in memory only, with refresh-on-401; a browser reload requires a fresh login. Sales, stock movements, finance, returns, payroll, shifts, offline sync and photo uploads are not implemented yet.
+No old Firebase export or user accounts are imported. The legacy RTDB adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep EASY_CLEAN_API_ENABLED=false until live YDB integration, API Gateway ingress protection, supported rate controls, cost metering, clean Object Storage and end-to-end tests are ready.
 
-See `docs/EASY2_CLEAN_START.md` for the authoritative clean-start decision and provisioning gates.
+The clean frontend API URL remains blank and apiEnabled false by default. It is a local preview, not deployed. Session tokens stay in page memory only; a browser reload requires a fresh login. Backend CI 47317181845 passed syntax checks and 97 unit tests, 0 failed.
+
+See docs/EASY2_CLEAN_START.md for the authoritative clean-start decision and provisioning gates.
 
 ---
 
