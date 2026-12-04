@@ -155,3 +155,21 @@ textarea.form-input{resize:vertical}
   .product-form .form-field:nth-child(6){grid-column:auto}
   .action-button{width:100%}
 }
+
+.sale-total{
+  grid-column:1/-1;padding:14px 15px;border-radius:10px;
+  background:#f2f0ff;color:#5148a8;font-size:18px;font-weight:850;letter-spacing:-.02em
+}
+.sale-history-heading{margin-top:28px}
+.sales-list{margin-top:12px}
+.sale-record{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.sale-record .record-meta:last-child{grid-column:1/-1}
+.stock-store-filter{max-width:360px;margin-bottom:14px}
+.stock-list{margin-bottom:18px}
+.stock-record{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.stock-record>strong{color:#29856e;font-size:13px}
+.sale-form .action-button{grid-column:1/-1}
+@media(max-width:680px){
+  .sale-total{font-size:16px}
+  .sale-record{grid-template-columns:1fr auto}
+}
