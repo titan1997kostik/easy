@@ -193,3 +193,27 @@ Terraform снова содержит Yandex Object Storage bucket: private, max
 Terraform CI runs 47300957732 and 47300950263 both completed successfully: formatting check, provider init without backend, and Terraform validate all passed with `yandex_ydb_database_serverless`, private `yandex_storage_bucket`, runtime service account, YDB database IAM member, bucket IAM binding and logging IAM member.
 
 Final target is Yandex Cloud only: YDB Serverless for structured data + Yandex Object Storage for all files. R2 is not to be used; previous R2-retention recommendation was an error and is superseded. Legacy R2/Worker code is only a source to export/migrate, verify checksums, then retire. Terraform scripts remain plan-only. No authenticated live plan/apply and no cloud resource creation. Production/default `main` unchanged.
+
+
+## 2026-12-04 — closeout / handoff for the next chat
+
+Проведена повторная сверка состояния GitHub перед завершением чата. Работа ведётся только в `easy-v2/yandex-cloud`; head до этих двух документационных коммитов: `fc989d03642aec66f77738e094f6cb19996c0d49`. `main` проверен отдельно и остался на `0eb7932064cd8f105d5f43969d303ae050b04d01`.
+
+Зафиксировано и подтверждено окончательное решение пользователя: **в Easy 2.0 все данные и файлы хранятся только в Yandex Cloud. Cloudflare R2 не используется.** Существующий R2/Worker-код — только legacy-источник для экспорта файлов; после переноса в Yandex Object Storage нужно сверить количество объектов и SHA-256, переключить приложение и вывести legacy-интеграцию из эксплуатации. Гибридное хранение не проектировать.
+
+Целевая архитектура: GitHub Pages (переходный frontend), Yandex API Gateway и Cloud Functions Node.js 22 (будущий API/backend), YDB Serverless (структурированные и транзакционные данные), приватный Yandex Object Storage STANDARD (все фото/файлы). В Terraform описаны YDB с лимитом хранения 1 GiB, приватный bucket с лимитом 1 GiB и выключенным versioning, runtime service account и IAM-права на YDB, bucket и logging. PostgreSQL, VPC, NAT, Serverless Containers и Container Registry не входят в выбранную конфигурацию.
+
+Подтверждены безопасные правила Object Storage: S3 API вызывается backend-ом с IAM token runtime service account; токен не передавать браузеру. Не добавлять статические ключи или pre-signed URLs без спроектированного безопасного хранения/ротации. Начальную загрузку и скачивание можно проксировать через backend.
+
+Бюджетная цель остаётся **не более 500 ₽/месяц**, но free-tier квоты общие для всего billing account и не являются жёстким ограничителем расходов. Нельзя обещать гарантированный платёж до проверки остатка квот и измерения фактической нагрузки.
+
+Проверены CI-запуски:
+- Terraform `47300957732` — success.
+- Terraform `47300950263` — success.
+- Backend `47300884311` — success (синтаксис JS и unit tests; в проектных заметках указано 15 тестов).
+
+Terraform CI — это fmt/init/validate, **не** authenticated live plan. Оба deploy-скрипта остаются plan-only и не содержат `terraform apply`. Live plan/apply не проводились, ресурсы в Yandex Cloud не создавались. Backend пока остаётся PostgreSQL prototype + health-only HTTP server; для production его нужно перевести на YDB SDK/YQL. Изменений в `main` нет.
+
+Документы ветки актуализированы/согласованы: `docs/CHAT_HANDOFF.md`, `docs/CHAT_LOG.md`, `docs/EASY2_BUDGET_PLAN.md`, `docs/EASY2_MIGRATION.md`, `docs/EASY2_BACKEND_CONTRACT.md`, `backend/README.md`, `infra/yandex-cloud/README.md`, `infra/yandex-cloud/WINDOWS.md`, а также Terraform и deploy scripts в `infra/yandex-cloud/`.
+
+Следующий шаг без повторения проверок: разрабатывать YDB backend (YQL/schema, auth и role/org/store enforcement, транзакции, idempotency, batched/cursor sync), затем backend-прокси для Object Storage; только после тестов подключать Cloud Function и API Gateway. Перед любым `terraform apply` обязательны свежий authenticated plan, смета, проверка shared quota и отдельное согласие пользователя. `main` и production не трогать.
