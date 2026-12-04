@@ -37,11 +37,9 @@
 - **Существующий Cloudflare R2 Standard + Worker** — фотографии товаров; не создавать дубликат фотоархива в Cloudflare R2.
 - **Один runtime service account** — узкие YDB/logging IAM права.
 
-Не использовать Managed PostgreSQL, Compute VM, NAT Gateway, пользовательскую VPC, Serverless Containers, Container Registry, постоянно работающие экземпляры или отдельный Yandex Object Storage bucket для фото.
+Не использовать Managed PostgreSQL, Compute VM, NAT Gateway, пользовательскую VPC, Serverless Containers, Container Registry, постоянно работающие экземпляры или Cloudflare R2.
 
-В существующем репозитории есть Worker/R2 integration с binding на bucket `easy-stock-product-photos`. Фактическое развёртывание Worker и текущий тариф Cloudflare пока не подтверждены. R2 Standard free tier: 10 GB-month, 1 млн Class A, 10 млн Class B и бесплатный egress. Workers Free: 100 000 запросов/день, 10 ms CPU на вызов. Workers Paid имеет минимальную стоимость $5/мес и может нарушить бюджет 500 ₽; не апгрейдить без согласования.
-
-Текущий Worker проверяет логин/пароль через Firebase. До отключения Firebase необходимо заменить это на short-lived signed token от YDB backend, проверяемый Worker-ом (signature, expiry, org/store scope, key prefix, MIME/size). Не передавать raw Easy password Worker-у.
+В репозитории остался legacy Cloudflare R2/Worker код, но он не является целевой частью Easy 2.0. Фотографии и файлы нужно перенести в единый Yandex Object Storage bucket. Старый Worker/R2 не удалять до экспорта, проверки SHA-256 и подтверждения, что приложение полностью читает и пишет в Yandex.
 
 ## Стратегия совместимости без потери функций
 
@@ -49,7 +47,7 @@
 2. Добавить единый клиентский адаптер данных. Он должен закрыть реально используемый в проекте поднабор Firebase RTDB API: чтение/запись, multi-location update, push IDs, транзакции, запросы и подписки.
 3. На сервере реализовать эквивалентные атомарные операции средствами транзакций YDB и версионирования.
 4. В YDB хранить данные по root/entity keys, сохраняя исходный путь/ключ и JSON payload для неизвестных полей. Не хранить всю горячую RTDB root в одной строке/документе; подобрать ключи партиционирования для продаж, остатков, кассы и смен.
-5. Сохранить существующий Cloudflare R2 Worker/bucket для фото. Заменить только Firebase-based password check на short-lived signed upload token от YDB backend.
+5. Перевести фото и вложения в Yandex Object Storage. Backend должен выдавать доступ только к конкретным объектам после проверки пользователя/org/store; использовать IAM-token auth на сервере, не передавать IAM-токен браузеру.
 6. Сохранить офлайн-outbox. Подтверждать операцию на устройстве только после серверного ACK; повторная отправка должна быть идемпотентной.
 7. Заменить Firebase backup/restore на YDB export/reconciliation; автоматически доступные YDB backups использовать для короткого восстановления, долгосрочные архивы согласовать отдельно.
 8. Обновить Android WebView URL и список доверенных доменов после появления рабочего домена Easy 2.0.
@@ -66,8 +64,10 @@
 - Реализовать адаптер/контракт API, чтение, запись, транзакции, запросы и подписки.
 - Добавить журнал операций и идемпотентную обработку повторов.
 
-### Этап C — фотографии и файлы
-- Сохранить фото в текущем R2 bucket; обновить авторизацию Worker на signed tokens от YDB backend.
+### Этап C — Yandex Object Storage и файлы
+- Реализовать приватный bucket и backend endpoints на Yandex Object Storage.
+- Перенести старые R2 объекты в Yandex, сверить counts и SHA-256.
+- Переключить фото upload/download; только затем вывести legacy Worker/R2 из эксплуатации.
 - Перенести/заменить механизм резервных копий.
 - Опубликовать статику и проверить PWA/service worker.
 
@@ -105,18 +105,21 @@
 
 The user explicitly requires total recurring cloud costs to remain at or below 500 RUB/month. The earlier PostgreSQL + Serverless Containers target described in this document is superseded. Managed PostgreSQL was checked in the target folder and shown at 11,882.88 RUB/month including VAT for the smallest standard two-host configuration; it is rejected and must not be reintroduced as the default.
 
-New target: keep GitHub Pages frontend; API Gateway; Node.js 22 Cloud Functions without prepared instances; YDB Serverless without provisioned RCU; existing Cloudflare R2 for photos; one runtime service account. No Managed PostgreSQL, VM, NAT, VPC, Serverless Containers, Yandex bucket or Container Registry. The new Terraform contains only YDB and IAM foundation; functions and gateway follow after the YDB backend code is tested.
+New target: keep GitHub Pages frontend; API Gateway; Node.js 22 Cloud Functions without prepared instances; YDB Serverless without provisioned RCU; Yandex Object Storage STANDARD as the only file store; one runtime service account. No Managed PostgreSQL, VM, NAT, VPC, Serverless Containers, Cloudflare R2 or Container Registry. Terraform creates YDB + private Yandex Object Storage + IAM; functions and gateway follow after the backend code is tested.
 
 Free-tier allowances are shared by all clouds attached to the billing account and are not a hard spend cap. Do not claim a guaranteed <=500 RUB invoice until actual Easy request/RU/storage usage is measured and remaining billing-account quotas are checked. The new Windows and shell scripts only run init/fmt/validate/plan; they do not apply infrastructure. Details: docs/EASY2_BUDGET_PLAN.md.
 
 
-## Additional cost optimization — reuse the existing R2 integration
+## Legacy file migration — retire the old R2 integration
 
-The repository already contains the Cloudflare Worker/R2 photo flow and wrangler configuration binding the bucket named `easy-stock-product-photos`. This integration's actual deployment and the user's current Cloudflare account plan have not been independently verified. Do not create a duplicate Yandex Object Storage bucket unless there is a demonstrated need.
-
-Cloudflare R2 Standard currently includes 10 GB-month storage, 1 million Class A operations and 10 million Class B operations per month, with free egress. Workers Free currently includes 100,000 requests/day and 10 ms CPU per invocation. The Workers Paid plan has a $5/month minimum charge, which may be incompatible with the 500 RUB whole-app budget; verify the current Cloudflare plan and do not upgrade without approval. The latest official pricing docs are linked in the budget plan.
+The repository contains legacy Cloudflare Worker/R2 code and a binding named `easy-stock-product-photos`. This is the source of the old photo archive only, not the target storage. Export the objects, record counts and SHA-256 hashes, upload them to the Yandex Object Storage bucket, compare the results and switch the app to Yandex. Do not remove the legacy source until a rollback window and verification have passed. The latest official pricing docs are linked in the budget plan.
 
 The current Worker still authenticates uploads by checking username/password against Firebase. Before Firebase is retired, replace that path with a short-lived signed upload token generated by the YDB backend. The Worker must validate signature, expiration, organization/store and key prefix; never pass raw Easy passwords to the Worker.
 
 
 **Важно:** текущие YDB/Cloud Functions + R2 решения supersede предыдущие PostgreSQL/Serverless Containers и Yandex Object Storage предложения. См. начало секции «Целевая инфраструктура» и docs/EASY2_BUDGET_PLAN.md.
+
+
+## Final correction — single Yandex storage provider
+
+The user explicitly confirmed that they do not want R2. All persistent Easy 2.0 data and files must be stored in Yandex Cloud only: YDB Serverless for structured/transactional data and Yandex Object Storage for photos/attachments/exports. The old Cloudflare R2/Worker is a legacy source to migrate away from, not part of the target design. This decision supersedes the immediately preceding R2 reuse note.
