@@ -37,7 +37,7 @@
 - **Существующий Cloudflare R2 Standard + Worker** — фотографии товаров; не создавать дубликат фотоархива в Cloudflare R2.
 - **Один runtime service account** — узкие YDB/logging IAM права.
 
-Не использовать Managed PostgreSQL, Compute VM, NAT Gateway, пользовательскую VPC, Serverless Containers, Container Registry, постоянно работающие экземпляры или отдельный Yandex Cloudflare R2 bucket для фото.
+Не использовать Managed PostgreSQL, Compute VM, NAT Gateway, пользовательскую VPC, Serverless Containers, Container Registry, постоянно работающие экземпляры или отдельный Yandex Object Storage bucket для фото.
 
 В существующем репозитории есть Worker/R2 integration с binding на bucket `easy-stock-product-photos`. Фактическое развёртывание Worker и текущий тариф Cloudflare пока не подтверждены. R2 Standard free tier: 10 GB-month, 1 млн Class A, 10 млн Class B и бесплатный egress. Workers Free: 100 000 запросов/день, 10 ms CPU на вызов. Workers Paid имеет минимальную стоимость $5/мес и может нарушить бюджет 500 ₽; не апгрейдить без согласования.
 
