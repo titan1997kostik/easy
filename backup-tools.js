@@ -221,7 +221,7 @@ async function verifyBackup(){
  try{
   if(password.length<12)throw Error('Введите пароль архива длиной не менее 12 символов.');
   selectedBackupVerified=false;restoreButton.disabled=true;verifyButton.disabled=true;verifyButton.textContent='Проверяем…';
-  var buffer=await selectedBackup.arrayBuffer(),prefix=new Uint8Array(buffer.slice(0,4));
+  var prefixBuffer=await selectedBackup.slice(0,4).arrayBuffer(),prefix=new Uint8Array(prefixBuffer);
   if(prefix.length===4&&prefix[0]===0x50&&prefix[1]===0x4b){
    var archive=await decodeArchive(selectedBackup,password),photos=archive.manifest.photos;
    for(var i=0;i<photos.length;i++){
@@ -311,11 +311,11 @@ async function restoreBackup(){
  try{
   if(password.length<12)throw Error('Введите пароль архива длиной не менее 12 символов.');
   b.disabled=true;b.textContent='Проверяем архив…';
-  var fileBuffer=await selectedBackup.arrayBuffer(),prefix=new Uint8Array(fileBuffer.slice(0,4)),restored=null,photos=[],archive=null,legacy=false;
+  var prefixBuffer=await selectedBackup.slice(0,4).arrayBuffer(),prefix=new Uint8Array(prefixBuffer),restored=null,photos=[],archive=null,legacy=false;
   if(prefix.length===4&&prefix[0]===0x50&&prefix[1]===0x4b){
    archive=await decodeArchive(selectedBackup,password);restored=archive.manifest.database;photos=archive.manifest.photos;
   }else{
-   var parsed=JSON.parse(new TextDecoder().decode(fileBuffer));
+   var parsed=JSON.parse(await selectedBackup.text());
    if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===2&&parsed.encrypted===false&&parsed.data&&typeof parsed.data==='object'&&!Array.isArray(parsed.data)){
     restored=parsed.data;legacy=true;
    }else if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===1&&parsed.encryption){
