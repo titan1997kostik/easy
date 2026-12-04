@@ -38,6 +38,7 @@ test("limits non-super-admin users to their assigned organization", async () => 
     get: async (path) => {
       if (path === "stores_data/store-1") return "Store 1";
       if (path === "store_orgs_data/store-1") return "org-a";
+      if (path === "orgs_data/org-a") return "Org A";
       return null;
     }
   };
