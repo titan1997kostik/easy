@@ -431,13 +431,14 @@ export function createCleanSalesService(sql) {
           throw new CleanSalesError("Sale totals do not reconcile; the return was not applied.", 409, "sale_totals_mismatch");
         }
 
-        let discountRemaining = Number(sale.subtotal_kopecks) - totalKopecks;
+        const receiptDiscount = Number(sale.subtotal_kopecks) - totalKopecks;
+        let discountRemaining = receiptDiscount;
         const returnLines = lines.map((line, index) => {
           const grossLineTotal = Number(line.line_total_kopecks);
           const discountShare = index === lines.length - 1
             ? discountRemaining
-            : Math.floor((Number(sale.subtotal_kopecks) - totalKopecks) *
-              grossLineTotal / subtotalKopecks);
+            : Number((BigInt(receiptDiscount) * BigInt(grossLineTotal)) /
+              BigInt(subtotalKopecks));
           discountRemaining -= discountShare;
           return {
             ...line,
