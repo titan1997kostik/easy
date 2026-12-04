@@ -1079,155 +1079,6 @@
     return html;
   }
 
-  async function stockBlobToDataUrl(blob){
-    // Embed a compact JPEG copy, not an original full-resolution image.
-    // This keeps exports small and avoids building one enormous JavaScript string.
-    var bitmap=null,objectUrl='';
-    try{
-      if(typeof createImageBitmap==='function')bitmap=await createImageBitmap(blob);
-      if(!bitmap){
-        objectUrl=URL.createObjectURL(blob);
-        bitmap=await new Promise(function(resolve,reject){
-          var image=new Image();
-          image.onload=function(){resolve(image);};
-          image.onerror=function(){reject(new Error('Не удалось открыть изображение.'));};
-          image.src=objectUrl;
-        });
-      }
-      var width=Number(bitmap.width||bitmap.naturalWidth||0);
-      var height=Number(bitmap.height||bitmap.naturalHeight||0);
-      if(!width||!height)throw new Error('У изображения нет размеров.');
-      var maxSide=640,scale=Math.min(1,maxSide/Math.max(width,height));
-      var canvas=document.createElement('canvas');
-      canvas.width=Math.max(1,Math.round(width*scale));
-      canvas.height=Math.max(1,Math.round(height*scale));
-      var context=canvas.getContext('2d',{alpha:false});
-      if(!context)throw new Error('Не удалось подготовить изображение.');
-      context.fillStyle='#ffffff';
-      context.fillRect(0,0,canvas.width,canvas.height);
-      context.drawImage(bitmap,0,0,canvas.width,canvas.height);
-      return canvas.toDataURL('image/jpeg',0.78);
-    }finally{
-      if(bitmap&&typeof bitmap.close==='function')bitmap.close();
-      if(objectUrl)URL.revokeObjectURL(objectUrl);
-    }
-  }
-  async function stockGetExportPhoto(product,cache){
-    var original=String(product&&product.photoUrl||'');
-    if(!original)return null;
-    var urls=[];
-    var thumbnail=cardPhotoUrl(original);
-    if(thumbnail)urls.push(thumbnail);
-    if(original&&urls.indexOf(original)===-1)urls.push(original);
-    if(cache){
-      for(var i=0;i<urls.length;i++){
-        try{
-          var cached=await cache.match(urls[i]);
-          if(cached&&cached.ok!==false&&cached.type!=='opaque')return await cached.blob();
-        }catch(cacheError){}
-      }
-    }
-    for(var j=0;j<urls.length;j++){
-      try{
-        var response=await fetch(urls[j],{mode:'cors',credentials:'omit'});
-        if(response&&response.ok&&response.type!=='opaque')return await response.blob();
-      }catch(fetchError){}
-    }
-    return null;
-  }
-  function stockExportStyles(){
-    return '*{box-sizing:border-box}body{margin:0;padding:24px;background:#f5f5f7;color:#202124;font:15px/1.45 Arial,sans-serif}.wrap{max-width:1000px;margin:0 auto}.top{background:#fff;border-radius:14px;padding:18px;margin-bottom:16px}.top h1{margin:0 0 6px;font-size:24px}.muted{color:#62666d;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.product{display:flex;gap:14px;align-items:flex-start;background:#fff;border-radius:14px;padding:14px;break-inside:avoid;box-shadow:0 1px 3px #0000000d}.photo{width:120px;height:120px;flex:0 0 120px;border-radius:10px;overflow:hidden;background:#f1f2f4;display:flex;align-items:center;justify-content:center}.photo img{width:100%;height:100%;object-fit:cover}.no-photo{text-align:center;color:#8a8f98;font-size:12px;padding:8px}.info{min-width:0}.info h2{font-size:17px;margin:0 0 6px}.info p{margin:5px 0}.details,.state{font-size:12px;color:#62666d}.source-link{font-size:12px;display:inline-block;margin-top:6px;color:#2458a6}footer{margin:18px 0;color:#777;font-size:12px}@media(max-width:520px){body{padding:12px}.product{gap:10px;padding:10px}.photo{width:92px;height:92px;flex-basis:92px}.top h1{font-size:20px}}@media print{body{padding:0;background:#fff}.product,.top{box-shadow:none;border:1px solid #ddd}.grid{display:block}.product{margin-bottom:10px}}';
-  }
-  function stockExportCardHtml(product,photoData){
-    var details=[product.article,product.category,product.color,product.brand,product.model].filter(Boolean).map(esc).join(' · ');
-    var state=product.status==='pending'?'Ожидает проверки':product.status==='active'?'Опубликован':'Архив';
-    var direction=product.direction==='krossy'?'Кроссы':product.direction==='easy'?'Изи':String(product.direction||'');
-    var image=photoData
-      ?'<img src="'+photoData+'" alt="'+esc(product.name||'')+'">'
-      :'<div class="no-photo">Фотография недоступна на этом устройстве</div>';
-    var sourceLink=!photoData&&/^https?:\/\//i.test(String(product.photoUrl||''))
-      ?'<a class="source-link" href="'+esc(product.photoUrl)+'" target="_blank" rel="noopener noreferrer">Открыть исходную ссылку на фото</a>'
-      :'';
-    return '<article class="product" data-product-id="'+esc(product.id||'')+'" data-article="'+esc(product.article||'')+'"><div class="photo">'+image+'</div><div class="info"><h2>'+esc(product.name||'Без названия')+'</h2>'
-      +(details?'<p class="details">'+details+'</p>':'')
-      +(product.description?'<p>'+esc(product.description)+'</p>':'')
-      +'<p class="state">'+esc(direction)+' · '+esc(state)+'</p>'+sourceLink+'</div></article>';
-  }
-  function stockAppendNativeText(text){
-    var chunkSize=24*1024;
-    for(var i=0;i<text.length;i+=chunkSize){
-      if(!window.EasyFileBridge.appendText(text.slice(i,i+chunkSize)))throw new Error('Не удалось записать часть файла на телефон.');
-    }
-  }
-  async function downloadCardsWithPhotos(){
-    if(!user())return;
-    var button=document.querySelector('[data-stock-export-cards]');
-    var cards=allProducts().filter(function(product){
-      return product&&!product.mergedInto&&(isAdmin()||sellerCanSee(product));
-    }).sort(function(a,b){
-      return String(a.name||'').localeCompare(String(b.name||''),'ru');
-    });
-    if(!cards.length){setStatus('В каталоге нет карточек для экспорта.',true);return;}
-    if(button){button.disabled=true;button.textContent='Готовим каталог…';}
-    var withPhotos=0,withoutPhotos=0,cache=null,nativeBridge=!!(window.EasyFileBridge&&typeof window.EasyFileBridge.beginTextSave==='function');
-    var fileName='EASY-карточки-'+new Date().toISOString().slice(0,10)+'.html';
-    var browserParts=[];
-    var startedNative=false;
-    try{
-      if(window.caches&&typeof window.caches.open==='function'){
-        try{cache=await window.caches.open('easy-app-sync-product-images-v2');}catch(cacheOpenError){}
-      }
-      var head='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Каталог EASY</title><style>'+stockExportStyles()+'</style></head><body><main class="wrap"><header class="top"><h1>Каталог товаров EASY</h1><div class="muted">Автономная копия карточек. Фотографии встроены в файл, если их удалось получить при экспорте.</div></header><section class="grid">';
-      if(nativeBridge){
-        startedNative=!!window.EasyFileBridge.beginTextSave(fileName,'text/html');
-        if(!startedNative)throw new Error('Приложение не смогло подготовить файл для сохранения.');
-        stockAppendNativeText(head);
-      }else{
-        browserParts.push(head);
-      }
-      for(var i=0;i<cards.length;i++){
-        var product=cards[i],photoData='';
-        if(product.photoUrl){
-          try{
-            var imageBlob=await stockGetExportPhoto(product,cache);
-            if(imageBlob)photoData=await stockBlobToDataUrl(imageBlob);
-          }catch(photoError){
-            console.warn('Не удалось добавить фото карточки '+String(product.id||''),photoError);
-          }
-        }
-        if(photoData)withPhotos++;else withoutPhotos++;
-        var cardHtml=stockExportCardHtml(product,photoData);
-        if(nativeBridge)stockAppendNativeText(cardHtml);else browserParts.push(cardHtml);
-        photoData='';
-        setStatus('Собираем каталог: '+(i+1)+' из '+cards.length+' карточек. Фото встроено: '+withPhotos+'…',false);
-      }
-      var tail='</section><footer>Карточек: '+cards.length+' · Фотографий встроено: '+withPhotos+' · Фотографии недоступны: '+withoutPhotos+' · Дата экспорта: '+esc(new Date().toLocaleString('ru-RU'))+'</footer></main></body></html>';
-      if(nativeBridge){
-        stockAppendNativeText(tail);
-        window.EasyFileBridge.finishTextSave();
-        startedNative=false;
-        setStatus('Каталог собран: '+cards.length+' карточек, фотографий встроено '+withPhotos+', недоступно '+withoutPhotos+'. Выберите место сохранения.',withoutPhotos>0);
-      }else{
-        browserParts.push(tail);
-        var blobOut=new Blob(browserParts,{type:'text/html;charset=utf-8'});
-        var objectUrl=URL.createObjectURL(blobOut),anchor=document.createElement('a');
-        anchor.href=objectUrl;anchor.download=fileName;
-        document.body.appendChild(anchor);anchor.click();anchor.remove();
-        setTimeout(function(){URL.revokeObjectURL(objectUrl);},60000);
-        browserParts.length=0;
-        setStatus('Каталог скачан: '+cards.length+' карточек, фотографий встроено '+withPhotos+', недоступно '+withoutPhotos+'.',withoutPhotos>0);
-      }
-    }catch(error){
-      if(startedNative&&window.EasyFileBridge&&typeof window.EasyFileBridge.cancelTextSave==='function'){
-        try{window.EasyFileBridge.cancelTextSave();}catch(cancelError){}
-      }
-      console.error('Не удалось экспортировать карточки EASY:',error);
-      setStatus('Не удалось создать каталог: '+String(error&&error.message||error),true);
-    }finally{
-      browserParts.length=0;
-      if(button){button.disabled=false;button.textContent='↓ Скачать карточки с фото';}
-    }
-  }
   function renderLoadState(root,message,canRetry){
     root.innerHTML='<div class="card" style="white-space:pre-line;">'+esc(message)+
       (canRetry?'<div style="margin-top:12px;"><button type="button" class="btn btn-secondary" data-stock-retry>Повторить загрузку</button></div>':'')+
@@ -1281,7 +1132,7 @@
       if(adminTab==='review') html+=renderSizeReviewRequestsHtml();
     }
     if(!isAdmin() || adminTab==='shops'){
-    html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;"><div><h3 style="margin:0 0 4px;">'+(isAdmin()?(selectedStoreId==='all'?'Все товары':'Товары: «'+esc(stockLocationName(selectedStoreId))+'»'):'Товары')+'</h3><div style="font-size:12px;color:var(--text-light);">'+(isAdmin()?'Общий каталог организации':'Каталог вашего магазина')+'</div></div>'+(isAdmin()&&selectedStoreId!=='all'?'<button class="btn btn-secondary" type="button" id="stockOpenCatalog">＋ Из общего каталога</button>':'')+'<button class="btn btn-secondary" type="button" data-stock-export-cards onclick="stockDownloadCardsWithPhotos()">↓ Скачать карточки с фото</button><button class="btn btn-primary" type="button" onclick="stockOpenForm()">＋ Новая карточка</button>'+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><input id="stockSearch" type="search" placeholder="Поиск по названию, артикулу, цвету…" value="'+esc(searchText)+'" oninput="stockSetSearch(this.value)" style="flex:1;min-width:180px;">';
+    html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;"><div><h3 style="margin:0 0 4px;">'+(isAdmin()?(selectedStoreId==='all'?'Все товары':'Товары: «'+esc(stockLocationName(selectedStoreId))+'»'):'Товары')+'</h3><div style="font-size:12px;color:var(--text-light);">'+(isAdmin()?'Общий каталог организации':'Каталог вашего магазина')+'</div></div>'+(isAdmin()&&selectedStoreId!=='all'?'<button class="btn btn-secondary" type="button" id="stockOpenCatalog">＋ Из общего каталога</button>':'')+'<button class="btn btn-primary" type="button" onclick="stockOpenForm()">＋ Новая карточка</button>'+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><input id="stockSearch" type="search" placeholder="Поиск по названию, артикулу, цвету…" value="'+esc(searchText)+'" oninput="stockSetSearch(this.value)" style="flex:1;min-width:180px;">';
     if(isAdmin()) html+='<select id="stockFilter" onchange="stockSetFilter(this.value)" style="min-width:150px;"><option value="all" '+(activeFilter==='all'?'selected':'')+'>Все карточки</option><option value="pending" '+(activeFilter==='pending'?'selected':'')+'>Ожидают проверки</option><option value="active" '+(activeFilter==='active'?'selected':'')+'>Опубликованные</option><option value="krossy" '+(activeFilter==='krossy'?'selected':'')+'>Кроссы</option><option value="easy" '+(activeFilter==='easy'?'selected':'')+'>Изи</option><option value="error" '+(activeFilter==='error'?'selected':'')+'>С ошибкой</option></select>';
     html+='</div><div id="stockStatus" style="font-size:12px;margin-top:8px;color:var(--text-light);"></div></div>';
     if(isAdmin()&&mergeSelectingId){
@@ -2792,11 +2643,33 @@
     return result;
   }
   function expose(){
-    window.stockOpenForm=openForm;window.stockCloseForm=closeForm;window.stockSave=save;window.stockReview=review;window.stockDownloadCardsWithPhotos=downloadCardsWithPhotos;
+    window.stockOpenForm=openForm;window.stockCloseForm=closeForm;window.stockSave=save;window.stockReview=review;
     window.stockAdjust=adjust;window.stockEditSizes=editSizes;window.stockAddSizes=editSizes;window.stockDelete=deleteProduct;window.stockMove=moveProduct;window.stockSetSearch=setSearch;window.stockSetFilter=setFilter;window.stockGetSaleOptions=getSaleOptions;window.stockGetPendingSaleReservationCount=getPendingStockSaleReservationCount;window.stockGetPendingSaleSyncConflictCount=getPendingStockSaleSyncConflictCount;window.stockQueueSale=queueStockSaleFromStock;window.stockGetStoreDirection=getStoreDirectionSetting;window.stockSaveStoreDirection=saveStoreDirectionSetting;window.stockCompleteSale=completeSaleFromStock;window.stockPrepareSaleReturn=prepareSaleReturn;window.stockPrepareSaleDelete=prepareSaleDelete;window.stockRefresh=render;window.stockGetFinancialSummary=getFinancialSummary;window.stockGetReplenishmentRecommendations=getReplenishmentRecommendations;window.stockGetStoreCategoryStockSummary=getStoreCategoryStockSummary;window.stockGetCardSalesRanking=getCardSalesRanking;window.stockGetCardSalesAntiRanking=getCardSalesAntiRanking;window.stockGetStockConsolidationRecommendations=getStockConsolidationRecommendations;window.stockInvalidateReplenishmentCache=invalidateReplenishmentCache;window.stockSyncSubscriptions=syncStockSubscriptions;window.stockRetryFailedLoads=retryFailedLoads;
   }
   function start(){
     expose();initPage();window.stockFlushOfflineOperations=flushStockOps;
+    window.stockPrepareForBackup=function(){
+      return Promise.all([flushStockOps(),flushMoveQueuePendingOps()]).then(function(){
+        var scope=String(org());
+        var stockItems=Object.keys(stockOfflineOps).map(function(k){return stockOfflineOps[k];}).filter(Boolean);
+        loadMoveQueueLocal(scope);
+        var moveIds=Object.create(null);
+        moveQueuePendingOps.forEach(function(op){if(op&&op.id)moveIds[String(op.id)]=true;});
+        try{
+          for(var i=0;i<localStorage.length;i++){
+            var storageKey=localStorage.key(i);
+            if(!storageKey||storageKey.indexOf('easy_stock_move_queue_outbox_v1_')!==0)continue;
+            var queued=JSON.parse(localStorage.getItem(storageKey)||'[]');
+            if(Array.isArray(queued))queued.forEach(function(op){if(op&&op.id)moveIds[String(op.id)]=true;});
+          }
+        }catch(storageError){}
+        return {
+          stockPending:stockItems.length,
+          stockConflicts:stockItems.filter(function(op){return op.state==='conflict';}).length,
+          movePending:Object.keys(moveIds).length
+        };
+      });
+    };
     restoreStockCache();restoreStockOps().then(function(){if(user()){restoreStockCache();applyStockOpsLocally();render();if(canWriteOnline())flushStockOps();}});
     if(user())load();startMoveQueueSync();
     // A browser 'online' event can fire before Firebase has re-established its
