@@ -121,10 +121,10 @@ No API Gateway or Serverless Container should be deployed until all of these are
 
 The user's mandatory target is no more than 500 RUB/month in recurring cloud costs. The earlier PostgreSQL JSONB/Serverless Containers design in this document is superseded. The Managed PostgreSQL option was rejected after Yandex Cloud showed 11,882.88 RUB/month for the smallest standard two-host cluster.
 
-The production target is Node.js 22 Cloud Functions + API Gateway + YDB Serverless + private Object Storage. Do not deploy Managed PostgreSQL, Serverless Containers, VM, NAT, VPC or Container Registry. The PostgreSQL files under backend/ are a provisional prototype and must be replaced with YDB SDK/YQL before deployment.
+The production target is Node.js 22 Cloud Functions + API Gateway + YDB Serverless + existing Cloudflare R2 for product photos. Do not deploy Managed PostgreSQL, Serverless Containers, VM, NAT, VPC or Container Registry. The PostgreSQL files under backend/ are a provisional prototype and must be replaced with YDB SDK/YQL before deployment.
 
 YDB persistence must be keyed/partitioned by original root and entity key; do not store an entire hot Firebase root as one YDB document. Preserve root/path/key and JSON payload for unknown fields. Move sales, stock, cash, returns, payroll and shifts to explicit atomic YDB transactional commands. Keep offline writes idempotent and batch realtime events to stay within free-tier call/RU budgets.
 
-The current Terraform builds only Serverless YDB with storage cap 1 GB, private Object Storage with cap 1 GiB, service account and narrow IAM. Cloud Function/API Gateway are deliberately not created until the YDB backend bundle is complete. Scripts are plan-only and must not execute apply.
+The current Terraform builds only Serverless YDB with storage cap 1 GB, runtime service account and narrow IAM. Existing Cloudflare R2 is kept for photos; no new Yandex bucket is created. Cloud Function/API Gateway are deliberately not created until the YDB backend bundle is complete. Scripts are plan-only and must not execute apply.
 
 See docs/EASY2_BUDGET_PLAN.md for free-tier quotas/rates, billing-account sharing, internal usage ceilings and the fact that free tier is not a hard spending cap. No production API should be published until measured traffic and billing-account headroom support the <=500 RUB target, with abuse throttling and monitoring in place.
