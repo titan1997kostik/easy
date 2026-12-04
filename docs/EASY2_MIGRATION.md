@@ -35,7 +35,7 @@
 - **Yandex Cloud Functions, Node.js 22** — backend on-demand, без prepared/minimum instances.
 - **Yandex Managed Service for YDB, Serverless** — транзакционная БД, on-demand RU, без provisioned RCU.
 - **Yandex Object Storage STANDARD** — все фотографии товаров, вложения, экспорты и файлы.
-- **Один runtime service account** — узкие YDB/logging IAM права.
+- **Runtime service account + отдельный storage-signer service account** — runtime использует YDB/logging и выпускает краткоживущие ключи для фиксированного signer; signer имеет bucket-scoped Storage права.
 
 Не использовать Managed PostgreSQL, Compute VM, NAT Gateway, пользовательскую VPC, Serverless Containers, Container Registry, постоянно работающие экземпляры или Cloudflare R2.
 
@@ -47,7 +47,7 @@
 2. Добавить единый клиентский адаптер данных. Он должен закрыть реально используемый в проекте поднабор Firebase RTDB API: чтение/запись, multi-location update, push IDs, транзакции, запросы и подписки.
 3. На сервере реализовать эквивалентные атомарные операции средствами транзакций YDB и версионирования.
 4. В YDB хранить данные по root/entity keys, сохраняя исходный путь/ключ и JSON payload для неизвестных полей. Не хранить всю горячую RTDB root в одной строке/документе; подобрать ключи партиционирования для продаж, остатков, кассы и смен.
-5. Перевести фото и вложения в Yandex Object Storage. Backend должен выдавать доступ только к конкретным объектам после проверки пользователя/org/store; использовать IAM-token auth на сервере, не передавать IAM-токен браузеру.
+5. Перевести фото и вложения в Yandex Object Storage. Backend выдаёт краткоживущие presigned POST/GET с IAM ephemeral access keys и exact-object session policy после проверки пользователя/org/store. IAM-токен и S3 secret не передавать браузеру.
 6. Сохранить офлайн-outbox. Подтверждать операцию на устройстве только после серверного ACK; повторная отправка должна быть идемпотентной.
 7. Заменить Firebase backup/restore на YDB export/reconciliation; автоматически доступные YDB backups использовать для короткого восстановления, долгосрочные архивы согласовать отдельно.
 8. Обновить Android WebView URL и список доверенных доменов после появления рабочего домена Easy 2.0.
@@ -65,8 +65,9 @@
 - Добавить журнал операций и идемпотентную обработку повторов.
 
 ### Этап C — Yandex Object Storage и файлы
-- Реализовать приватный bucket и backend endpoints на Yandex Object Storage.
-- Перенести старые R2 объекты в Yandex, сверить counts и SHA-256.
+- Реализовать приватный bucket, отдельный signer SA, узкие ephemeral IAM policies и backend endpoints на Yandex Object Storage.
+- Перенести старые R2 объекты в Yandex, сохранив прежние `stock-products/<org>/<product>/<uuid>.<ext>` keys, сверить counts и SHA-256.
+- Заменить legacy photo upload/read flow: POST на /v1/files/upload-policy → прямой POST браузер-to-Object Storage; batch POST на /v1/files/download-urls → короткоживущие GET URLs.
 - Переключить фото upload/download; только затем вывести legacy Worker/R2 из эксплуатации.
 - Перенести/заменить механизм резервных копий.
 - Опубликовать статику и проверить PWA/service worker.
