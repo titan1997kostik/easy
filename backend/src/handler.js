@@ -1,5 +1,11 @@
 import { createYdbClient } from "./db/ydb.js";
 import { AuthenticationError, createAuthService } from "./auth/service.js";
+import { YdbRtdbStore } from "./db/rtdb-store.js";
+import { FileScopeError, resolvePhotoOrgScope } from "./storage/file-scope.js";
+import {
+  createStockPhotoDownloadUrls,
+  createStockPhotoUploadPost
+} from "./storage/presigned-urls.js";
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.EASY_ALLOWED_ORIGINS ||
@@ -98,7 +104,27 @@ function getBearerToken(event) {
 
 function isAuthEnabled() {
   return process.env.EASY_PUBLIC_AUTH_ENABLED === "true" &&
-    process.env.EASY_ACCESS_TOKEN_SECRET;
+    typeof process.env.EASY_ACCESS_TOKEN_SECRET === "string";
+}
+
+function isFilesEnabled() {
+  return process.env.EASY_PUBLIC_FILES_ENABLED === "true" && isAuthEnabled();
+}
+
+function requireSignerServiceAccountId() {
+  const value = process.env.OBJECT_STORAGE_SIGNER_SERVICE_ACCOUNT_ID;
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Object Storage signer identity is not configured.");
+  }
+  return value.trim();
+}
+
+function requireBucketName() {
+  const value = process.env.ASSETS_BUCKET_NAME;
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Object Storage bucket is not configured.");
+  }
+  return value.trim();
 }
 
 export async function handleRequest(event = {}, context = {}) {
@@ -132,6 +158,88 @@ export async function handleRequest(event = {}, context = {}) {
       }, cors.headers);
     } catch {
       return response(503, { ok: false, database: "unavailable" }, cors.headers);
+    } finally {
+      client?.close();
+    }
+  }
+
+
+  if (path.startsWith("/v1/files/")) {
+    if (!isFilesEnabled()) {
+      return response(503, { error: "file_api_not_enabled" }, cors.headers);
+    }
+    if (method !== "POST" ||
+        !["/v1/files/upload-policy", "/v1/files/download-urls"].includes(path)) {
+      return response(404, { error: "not_found" }, cors.headers);
+    }
+
+    let client;
+    try {
+      const body = parseRequestBody(event);
+      client = await createYdbClient({
+        connectionString: process.env.YDB_CONNECTION_STRING,
+        token: getContextIamToken(context)
+      });
+      const auth = createAuthService(client.sql);
+      const principal = await auth.resolveAccessToken(getBearerToken(event));
+      const store = new YdbRtdbStore(client.sql);
+      const requestedOrgId = typeof body.orgId === "string" ? body.orgId : undefined;
+      const orgId = await resolvePhotoOrgScope(principal, store, requestedOrgId);
+      const signerServiceAccountId = requireSignerServiceAccountId();
+      const bucket = requireBucketName();
+      const iamToken = getContextIamToken(context);
+
+      if (path === "/v1/files/upload-policy") {
+        if (typeof body.productId !== "string" ||
+            typeof body.contentType !== "string") {
+          return response(400, { error: "product_id_and_content_type_required" }, cors.headers);
+        }
+        const post = await createStockPhotoUploadPost({
+          iamToken,
+          signerServiceAccountId,
+          bucket,
+          orgId,
+          productId: body.productId,
+          contentType: body.contentType
+        });
+        return response(200, {
+          objectKey: post.key,
+          url: post.url,
+          fields: post.fields,
+          method: post.method,
+          maxBytes: post.maxBytes,
+          expiresIn: post.expiresIn,
+          credentialExpiresAt: post.credentialExpiresAt
+        }, cors.headers);
+      }
+
+      if (!Array.isArray(body.keys) || body.keys.length < 1 || body.keys.length > 50 ||
+          body.keys.some((key) => typeof key !== "string")) {
+        return response(400, { error: "one_to_fifty_photo_keys_required" }, cors.headers);
+      }
+      const signed = await createStockPhotoDownloadUrls({
+        iamToken,
+        signerServiceAccountId,
+        bucket,
+        orgId,
+        keys: body.keys
+      });
+      return response(200, signed, cors.headers);
+    } catch (error) {
+      if (error instanceof AuthenticationError) {
+        return response(401, { error: "unauthorized" }, cors.headers);
+      }
+      if (error instanceof FileScopeError) {
+        return response(403, { error: "file_scope_forbidden" }, cors.headers);
+      }
+      if (Number.isInteger(error?.statusCode) &&
+          error.statusCode >= 400 && error.statusCode < 500) {
+        return response(error.statusCode, { error: "invalid_request" }, cors.headers);
+      }
+      if (error instanceof TypeError || error instanceof RangeError) {
+        return response(400, { error: "invalid_file_request" }, cors.headers);
+      }
+      return response(503, { error: "file_service_unavailable" }, cors.headers);
     } finally {
       client?.close();
     }
