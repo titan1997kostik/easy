@@ -9,11 +9,18 @@ Clean start files:
 - Clean authentication: `src/clean/auth.js`, tables `app_users` and `app_auth_sessions`.
 - Create a new clean super-admin: `npm run db:bootstrap-clean-admin` (dry-run by default, explicit confirmation required for `--apply`).
 - Clean HTTP handler: `src/clean/handler.js`.
-- Clean API routes: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
+- Clean API routes currently implemented:
+- Authentication: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
+- Workspace: `GET /api/v1/workspace`.
+- Stores: `POST /api/v1/stores` (admin only).
+- Products: `GET /api/v1/products`, `POST /api/v1/products` (admin create).
+- Staff: `GET /api/v1/users`, `POST /api/v1/users` (seller accounts bound to an existing store; only the initial super-admin can create an additional admin).
 
-No old Firebase export or user accounts are imported. The legacy RTDB storage adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep `EASY_CLEAN_API_ENABLED=false` until YDB, API Gateway abuse controls, metering and end-to-end tests are ready.
+Workspace operations derive organization/store scope from the authenticated database-backed principal, validate active organization/store records, and write audit events. Prices are stored as integer kopecks and passwords are scrypt-hashed. Seller navigation hides finance/team/settings; API role checks remain authoritative.
 
-The clean frontend currently has no API base URL and no fake demo data. It is a local preview shell; login stays disabled until the HTTPS API has been deployed.
+No old Firebase export or user accounts are imported. The legacy RTDB storage adapter, legacy auth prototype and R2 Worker are not part of the clean Function entry point. Keep `EASY_CLEAN_API_ENABLED=false` until YDB, API Gateway abuse controls, metering, Object Storage integration and end-to-end tests are ready.
+
+The clean frontend API URL remains blank and `apiEnabled` false by default. It is a local preview, not deployed. Session tokens stay in memory only, with refresh-on-401; a browser reload requires a fresh login. Sales, stock movements, finance, returns, payroll, shifts, offline sync and photo uploads are not implemented yet.
 
 See `docs/EASY2_CLEAN_START.md` for the authoritative clean-start decision and provisioning gates.
 
