@@ -41,7 +41,7 @@ The new `easy2/index.html` exposes: Overview, Sales, Products, Stock, Finance, T
 | Новая продажа | Multi-product cart, per-line quantities, whole-sale discount, cash with/without receipt, card, SBP, transfer and two-part split payment; atomic YDB checkout | Partial | Receipt detail, payment/receipt printer and acquiring/tax report parity still need review |
 | История продаж | Recent sales list with sold/returned/remaining quantity per item; partial and full returns; proportional split-payment reversal; reverse-order return cancellation; stock and cash ledger changes in one YDB transaction | Partial | Search/filter by date, store, employee and payment; detailed receipt view; export |
 | Расходы | Create one-off expense and finance summary | Partial | Full expense ledger/history, categories and filters, edit/reversal policy, recurring expenses |
-| Касса магазинов | Cash ledger balance; sale cash parts and cash returns/cancellations post signed entries; card/SBP/transfer do not change till cash. Shift tables exist with opening/closing expected cash, variance snapshots and request hashes, but there is no shift service/API/UI yet | Partial (cash ledger only; shift schema prepared) | Implement open/close commands, active-shift uniqueness, actual cash count, variance report, cash collections and shift history |
+| Касса магазинов | Cash ledger balance; sale cash parts, cash returns/cancellations and cash expenses post signed entries. Transactional backend shifts service/API now supports idempotent open/close, one active shift per org/store, counted-vs-expected cash snapshots, variance, owner/admin override audit, scoped history and shift report | Partial (backend shifts API; no shift UI, collections or offline/reopen parity) | Frontend open/close and current-shift UI, report/history screens, cash collections/adjustments, legacy same-day reopen permission, offline-open flow and any legacy close preconditions/payroll rules |
 | Аналитика | No full analytics page | Not implemented | Sales dashboard, period/store comparisons, plans vs actuals, best/worst products, employee and store metrics |
 | Задания | Not present in clean UI/API | Not implemented | Organization-shared and admin-personal tasks, assignment, status, due dates, notices |
 | Достижения | Not present in clean UI/API | Not implemented | Achievement catalog, rules, progress, rewards, notices and history |
@@ -70,13 +70,13 @@ The new `easy2/index.html` exposes: Overview, Sales, Products, Stock, Finance, T
 
 ## Important backend distinction
 
-The clean YDB schema already contains tables for returns, payroll, recurring expenses, shifts, suppliers, purchase orders, tasks and change events. A table existing in the schema does **not** mean a complete API, UI or business workflow exists. Until there are server-side commands, authorization tests, frontend flows and reconciliation tests, those features remain not implemented.
+The clean YDB schema contains tables for returns, payroll, recurring expenses, shifts, suppliers, purchase orders, tasks and change events. A table existing in the schema does **not** mean a complete feature exists. Status in the matrix distinguishes backend from UI: shifts now have a transactional backend service, routes and fake-YDB tests, but their frontend UI and several legacy workflows remain pending. Other schema-only features still need server-side commands, authorization tests, frontend flows and reconciliation tests.
 
 ## Recommended implementation order
 
 1. Finish POS parity: multi-line checkout, discount, split payment and partial/full line returns are implemented; add detailed receipt view and confirm receipt/acquiring/tax reporting rules.
 2. Finish inventory/purchasing: purchases, suppliers, receive-to-store, transfers, stock thresholds, queue and offline replay.
-3. Finish shift/cash: open/close, opening cash, collections, cash count and variance.
+3. Finish shift/cash: backend open/close, cash snapshots, variance and history API are implemented; add frontend screens, collections/adjustments, offline/reopen parity and live YDB reconciliation.
 4. Finish employee operations: edit/disable, breaks, payroll and salary rates/payments.
 5. Finish reporting and work management: analytics, plans, tasks, achievements, cost attribution and audit screens.
 6. Finish organization/settings, exports, Android, realtime and offline acceptance.
