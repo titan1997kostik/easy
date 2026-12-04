@@ -76,28 +76,29 @@ Open `http://localhost:8080`. The login button remains disabled until a deployed
 ## Current implementation status
 
 Implemented:
-- isolated clean frontend shell, responsive login, PWA static-shell cache and navigation;
-- session-memory auth client with refresh-on-401 (no localStorage/service-worker token persistence);
-- overview that loads the clean organization and stores and lets an administrator create a store;
-- product catalogue list/create UI connected to the clean API; prices are stored as integer kopecks;
-- team list/create UI for seller users bound to an existing store; additional administrators can only be created by the initial super-admin;
-- clean domain-first YDB schema with `app_*` tables;
-- isolated clean auth/session service and dry-run-first first-admin bootstrap;
-- clean Function entry point and feature-gated API routes:
-  `/api/v1/auth/*`, `GET /api/v1/workspace`, `POST /api/v1/stores`,
-  `GET|POST /api/v1/products`, `GET|POST /api/v1/users`;
-- workspace/service authorization based on DB-backed role/org/store scope and audit entries;
-- syntax and fake-YDB/unit tests.
+- isolated clean frontend shell, responsive login, mobile navigation and static-only PWA cache;
+- in-memory session tokens and refresh-on-401; no tokens in localStorage or service worker cache;
+- clean organization/store overview and administrator store creation;
+- product list/create; SKU uniqueness is backed by a separate YDB primary-key table; prices are integer kopecks;
+- staff list/create; seller users must belong to an existing store; only the initial super-admin can create another admin;
+- store-scoped inventory reads and administrator stock adjustments; UUID idempotency and no-negative-stock validation;
+- single-line sale checkout and history; backend verifies catalog prices, payment-total equality and stock, then commits the sale, payment, stock deduction/movement, cash entry (cash only) and audit in one YDB transaction; sale UUID protects retry;
+- administrator finance summary and expense list/create; cash expenses reduce the cash ledger transactionally, card/transfer expenses do not; expense UUID protects retry;
+- clean domain-first schema, auth/session service, dry-run-first initial admin provisioning and feature-gated API;
+- syntax checks for backend and frontend plus fake-YDB/unit coverage.
+
+Latest backend CI: [47317181845](https://github.com/titan1997kostik/easy/actions/runs/47317181845) — syntax checks passed, **97 tests passed, 0 failed**. These are unit/fake-YDB tests, not live YDB integration tests.
 
 Not implemented yet:
-1. Update/delete workflows for organizations, stores, products and staff; organization creation is currently performed by the first-admin bootstrap.
-2. Atomic sales, payments, returns, cash, expenses, stock transfers, purchase orders, payroll and shift operations.
-3. Stock balances/movement UI and APIs, reports/analytics and settings.
-4. Idempotent offline queue, durable change-feed transport and multi-device reconnect.
-5. Clean Yandex Object Storage upload/download API and product photo UI.
-6. Live YDB integration tests, concurrency testing and measured RU/storage/load.
-7. API Gateway/Cloud Function deployment, ingress abuse protection, supported rate limits and cost metering.
-8. Browser/mobile/Android WebView regression and acceptance tests.
+1. Update/delete and fuller organization/store/product/user management, including safe editing/disable flows.
+2. Multi-line carts, discounts/promotions, partial/refund workflows, returns, stock transfers, purchasing/suppliers and supplier balances.
+3. Shift opening/closing, cash-count reconciliation, opening-cash entry and cashier close reports.
+4. Payroll, recurring expenses, tasks, analytics and exports.
+5. Durable offline outbox, conflict/retry reconciliation, realtime event delivery and reconnect across devices.
+6. Clean private Yandex Object Storage API and photo/file UI using Yandex-only storage.
+7. Live YDB integration tests, concurrency/load testing and measured RU/storage usage.
+8. API Gateway/Cloud Function deployment, ingress abuse protection, supported rate limits and cost metering.
+9. Browser/mobile/Android WebView, multi-user/multi-store and offline acceptance tests.
 
 ## Cloud and budget gate
 
