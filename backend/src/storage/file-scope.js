@@ -1,6 +1,6 @@
 const ORG_ID_RE = /^[A-Za-z0-9_-]{1,64}$/u;
 const PRODUCT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/u;
-const PHOTO_KEY_RE = /^stock-products\/([A-Za-z0-9_-]{1,128})\/([A-Za-z0-9_-]{1,128})\/([0-9a-f-]{36})\.(jpg|png|webp)$/iu;
+const PHOTO_KEY_RE = /^stock-products\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})\/([0-9a-f-]{36})\.(jpg|png|webp)$/iu;
 
 export class FileScopeError extends Error {
   constructor(message = "File access is not allowed.") {
@@ -45,6 +45,16 @@ export function validateStockPhotoKey(key, expectedOrgId) {
     throw new FileScopeError("Photo key is outside the authorized organization.");
   }
   return { orgId, productId: match[2], objectId: match[3], extension: match[4].toLowerCase(), key };
+}
+
+export async function assertPhotoKeyProductScope(dataStore, key, expectedOrgId) {
+  const parsed = validateStockPhotoKey(key, expectedOrgId);
+  const product = await dataStore.get(`stock_products_data/${parsed.productId}`);
+  if (!product || typeof product !== "object" ||
+      String(product.org || "mine") !== parsed.orgId) {
+    throw new FileScopeError("Photo does not belong to an accessible stock product.");
+  }
+  return parsed;
 }
 
 export async function resolvePhotoOrgScope(principal, dataStore, requestedOrgId) {
