@@ -6,6 +6,7 @@ const state = {
   refreshToken: "",
   workspace: null,
   products: [],
+  productPhotoUrls: {},
   users: [],
   stock: [],
   sales: [],
@@ -333,6 +334,73 @@ function renderOverview() {
   overviewPage.append(guide);
 }
 
+async function loadProductPhotoUrls(products) {
+  const keys = (products || []).map((product) => product.photoKey).filter(Boolean);
+  const urls = {};
+  for (let index = 0; index < keys.length; index += 5) {
+    const batch = keys.slice(index, index + 5);
+    try {
+      const result = await apiRequest("/api/v1/files/download-urls", {
+        method: "POST",
+        body: { keys: batch }
+      });
+      Object.assign(urls, result.urls || {});
+    } catch {
+      // Keep product cards usable even when one photo is missing or temporarily unavailable.
+    }
+  }
+  state.productPhotoUrls = urls;
+}
+
+async function uploadProductPhoto(productId, file, status, control) {
+  if (!file || file.size < 1 || file.size > 8 * 1024 * 1024) {
+    throw new Error("Фото должно занимать не более 8 МиБ.");
+  }
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Поддерживаются только JPEG, PNG и WebP.");
+  }
+
+  control.disabled = true;
+  setStatus(status, "Получаем разрешение на загрузку…");
+  try {
+    const policy = await apiRequest("/api/v1/files/upload-policy", {
+      method: "POST",
+      body: { productId, contentType: file.type }
+    });
+
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(policy.fields || {})) {
+      formData.append(key, String(value));
+    }
+    formData.append("file", file, file.name || "photo");
+
+    let uploadResponse;
+    try {
+      uploadResponse = await fetch(policy.url, {
+        method: "POST",
+        body: formData,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error"
+      });
+    } catch {
+      throw new Error("Не удалось загрузить фото в Yandex Object Storage. Проверьте соединение и CORS.");
+    }
+    if (!uploadResponse.ok) {
+      throw new Error("Object Storage отклонил загрузку фотографии.");
+    }
+
+    setStatus(status, "Проверяем загруженный файл…");
+    await apiRequest("/api/v1/products/photo", {
+      method: "POST",
+      body: { productId, key: policy.objectKey }
+    });
+    setStatus(status, "Фото сохранено в Yandex Object Storage.", "success");
+  } finally {
+    control.disabled = false;
+  }
+}
+
 function renderProducts() {
   placeholderPage.classList.remove("placeholder-panel");
   placeholderPage.replaceChildren();
@@ -406,15 +474,54 @@ function renderProducts() {
   const list = createElement("div", "record-list product-list");
   for (const product of state.products) {
     const card = createElement("article", "record-card product-record");
+    const copy = createElement("div", "product-copy");
     const amount = (product.priceKopecks / 100).toLocaleString("ru-RU", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
-    card.append(
+    copy.append(
       createElement("strong", "", product.name),
       createElement("span", "record-meta", [product.sku, product.category, product.unit].filter(Boolean).join(" · ")),
       createElement("b", "record-price", `${amount} ₽`)
     );
+    if (product.photoKey && state.productPhotoUrls[product.photoKey]) {
+      const image = createElement("img", "product-photo");
+      image.src = state.productPhotoUrls[product.photoKey];
+      image.alt = product.name;
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      card.append(image);
+    }
+    card.append(copy);
+
+    if (state.session?.role === "admin") {
+      const photoForm = createElement("div", "product-photo-controls");
+      const fileInput = createElement("input", "product-photo-input");
+      fileInput.type = "file";
+      fileInput.accept = "image/jpeg,image/png,image/webp";
+      fileInput.setAttribute("aria-label", `Фотография товара ${product.name}`);
+      const uploadStatus = createElement("span", "inline-status");
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        try {
+          await uploadProductPhoto(product.id, file, uploadStatus, fileInput);
+          state.products = (await apiRequest("/api/v1/products")).products || [];
+          await loadProductPhotoUrls(state.products);
+          renderCurrentPage();
+        } catch (error) {
+          setStatus(uploadStatus, error.message || "Не удалось сохранить фото.", "error");
+        } finally {
+          fileInput.value = "";
+        }
+      });
+      photoForm.append(
+        createElement("span", "field-label", product.photoKey ? "Заменить фото" : "Добавить фото"),
+        fileInput,
+        uploadStatus
+      );
+      card.append(photoForm);
+    }
     list.append(card);
   }
   if (!state.products.length) list.append(createElement("p", "empty-copy", "Каталог пока пуст. Здесь появятся только товары, добавленные в новую систему."));
@@ -948,6 +1055,7 @@ async function renderCurrentPage() {
   if (state.activePage === "products") {
     try {
       state.products = (await apiRequest("/api/v1/products")).products || [];
+      await loadProductPhotoUrls(state.products);
       renderProducts();
     } catch (error) {
       renderPlaceholder("products");
