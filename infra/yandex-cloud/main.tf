@@ -21,21 +21,22 @@ locals {
       zone = "ru-central1-a"
       cidr = "10.42.1.0/24"
     }
-    b = {
-      zone = "ru-central1-b"
-      cidr = "10.42.2.0/24"
-    }
     d = {
       zone = "ru-central1-d"
-      cidr = "10.42.3.0/24"
+      cidr = "10.42.2.0/24"
     }
     e = {
       zone = "ru-central1-e"
+      cidr = "10.42.3.0/24"
+    }
+    f = {
+      zone = "ru-central1-f"
       cidr = "10.42.4.0/24"
     }
   }
 
-  primary_subnet_key = element(split("-", var.primary_zone), 2)
+  primary_subnet_key   = element(split("-", var.primary_zone), 2)
+  secondary_subnet_key = element(split("-", var.secondary_zone), 2)
 
   common_labels = {
     application = "easy"
@@ -108,6 +109,11 @@ resource "yandex_mdb_postgresql_cluster" "easy" {
   host {
     zone      = var.primary_zone
     subnet_id = yandex_vpc_subnet.easy[local.primary_subnet_key].id
+  }
+
+  host {
+    zone      = var.secondary_zone
+    subnet_id = yandex_vpc_subnet.easy[local.secondary_subnet_key].id
   }
 
   lifecycle {
