@@ -7,7 +7,7 @@ Target provider is **Yandex Cloud only**: YDB Serverless for application data an
 - Node.js 22.15+ Cloud Functions handler: `index.handler`.
 - YDB client through `@ydbjs/core`, `@ydbjs/query` and service-account IAM token authentication.
 - YDB schema version 007: Firebase-root/entity payloads, per-scope and per-root change feeds, per-root monotonic 20-digit event sequences, users, sessions, idempotency and migration records.
-- Initial YDB storage adapter with get/set/update/remove/push/cursor operations. Root-level multipath updates use one idempotent YDB transaction; root replacement/removal emits per-child tombstone events; empty nodes collapse to Firebase null semantics; overlapping multipath updates are rejected; event IDs use a per-root transactional counter.
+- Initial YDB storage adapter with get/set/update/remove/push/cursor operations, versioned reads and compare-and-set. Root-level multipath updates use one idempotent YDB transaction; root replacement/removal emits per-child tombstone events; empty nodes collapse to Firebase null semantics; overlapping multipath updates are rejected; event IDs use a per-root transactional counter. Entity revisions remain monotonic across deletion and recreation by consulting the durable scope event feed.
 - Login/session service: normalized usernames, scrypt password verification, short-lived HMAC access tokens, rotating opaque refresh tokens, logout/revocation checks and deleted-account checks.
 - Auth responses redact plaintext passwords and internal credential fields. Super-admin privilege is loaded from YDB, not trusted from client profile JSON.
 - Explicit initial super-admin provisioning and a guarded dry-run-first Firebase import tool.
@@ -120,7 +120,7 @@ Direct browser upload is necessary because Yandex API Gateway request size is li
 
 ## Data model limits and outstanding compatibility
 
-`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a complete Firebase-compatible HTTP API. It has no conditional RTDB transaction/CAS, indexed ordered query, listener snapshot/reconnect transport or browser offline outbox API yet.
+`easy_entities` stores one JSON entity per original Firebase root and first-level child key. Each payload is limited to 512 KiB. The store class is a persistence primitive only; it is not yet exposed as a complete Firebase-compatible HTTP API. It has a low-level compare-and-set primitive, but no browser RTDB transaction callback adapter/retry loop, indexed ordered query, listener snapshot/reconnect transport or browser offline outbox API yet.
 
 The current Firebase app also relies on:
 - realtime `value`, `child_added`, `child_changed` listeners and reconnect semantics;
