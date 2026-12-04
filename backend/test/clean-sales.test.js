@@ -200,9 +200,9 @@ function makeDb() {
         return [[]];
       }
       if (query.startsWith("UPDATE app_sales")) {
-        const [status, orgId, storeId, saleId] = values;
+        const [orgId, storeId, saleId] = values;
         const row = current.sales.get(`${orgId}|${storeId}|${saleId}`);
-        if (row) row.status = status;
+        if (row) row.status = query.includes('status = "returned"') ? "returned" : "paid";
         return [[]];
       }
       if (query.startsWith("UPDATE app_returns")) {
