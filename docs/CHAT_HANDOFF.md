@@ -711,3 +711,46 @@ A dedicated legacy-to-clean comparison is now maintained in [`docs/EASY2_FEATURE
 - `main`, old root UI, Firebase production, Android URL and live cloud resources remain unchanged.
 - API URL and frontend API flag remain off; no live YDB database/schema/admin or bucket provisioning has been performed according to checked-in deployment notes.
 - Do not claim full Easy parity: multiple legacy workflows remain. Do not perform deployment or cutover as part of ordinary feature work.
+
+
+---
+
+# Latest verified progress — 2026-12-04: partial returns completed
+
+## Partial returns by product and quantity
+- `backend/src/clean/sales.js`: `createReturn(principal, input)` accepts optional `items: [{ productId, quantity }]`. When omitted, it returns all remaining quantities; when supplied, it returns only selected quantities. Products must belong to the sale; quantities must be positive whole numbers and cannot exceed the not-yet-returned sold quantity.
+- Multiple partial returns against one receipt are supported. Each active return stores its selected return item snapshots and its exact payment-method refund breakdown in `app_return_items` / `app_returns`.
+- Whole-receipt discount is allocated proportionally to sale lines using integer arithmetic; each line's discounted amount is then split into per-unit kopeck amounts. Repeated returns of quantities for the same product consume the remaining unit amounts deterministically so all partial return totals add up exactly to the original discounted sale total.
+- Original split payments are grouped by payment method and refund portions are allocated proportionally to the cumulative returned amount. Each new return only posts the delta from previous active returns. Cash methods (`cash`, `cash_check`, `cash_no_check`) create negative cash-ledger entries; card/SBP/transfer never alter physical till cash.
+- Sale status is `paid`, `partially_returned`, or `returned` according to active returned quantities. Return records themselves stay `returned` until cancelled.
+- `cancelReturn` restores selected stock quantities and cash amounts from the saved payment breakdown. To preserve the deterministic unit/payment allocation, active partial returns must be cancelled in reverse order (latest first). Trying to cancel an older return while a newer one is active returns `return_cancellation_order`. If stock is no longer available, cancellation fails atomically and does not create negative stock.
+- Returns are UUID/idempotency protected. The history API exposes each sale's sold quantity, returned quantity and remaining quantity per product, plus the latest active return ID.
+
+## Partial-return UI
+- `easy2/app.js`: every sale card shows each product line with sold / returned / remaining quantity. Users can set return quantities per item, return the selected quantities, return everything remaining, or cancel the latest active return.
+- UI actions update the sale history after the API confirms success; invalid and insufficient-return requests show an error state.
+- `easy2/styles.css`: responsive per-item quantity controls and return actions.
+
+## Latest CI
+- Latest complete run [47323750033](https://github.com/titan1997kostik/easy/actions/runs/47323750033) — success, **116 tests passed, 0 failed**; syntax checks for backend and frontend succeeded.
+- Additional frontend/UI workflow [47323742755](https://github.com/titan1997kostik/easy/actions/runs/47323742755) — success, **116 tests passed, 0 failed**.
+- New coverage includes sequential partial returns, discounted mult-line totals, proportional split cash refunds, cancellation order, insufficient remaining quantity and item-level sales-history quantities.
+- Tests use fake YDB executors. Live YDB integration, concurrency/load testing and Cloud Function/API Gateway acceptance are not yet done.
+
+## Documentation refreshed
+- `docs/EASY2_FEATURE_PARITY.md`: partial/full line returns and reverse-order cancellation marked implemented.
+- `docs/EASY2_CLEAN_START.md`: outdated single-line checkout / no-photo / no-return status refreshed.
+- `easy2/README.md` and current clean section in `backend/README.md`: payment, return routes, limitations and latest CI updated.
+- `docs/CHAT_HANDOFF.md` and `docs/CHAT_LOG.md`: append latest state after each substantial work session.
+
+## Next implementation stage: store shifts and till reconciliation
+Compare legacy behavior, then add clean backend + UI for:
+1. Open shift for a store, opening physical cash balance and active-shift uniqueness.
+2. Show shift start time, employee, store and cash expected from opening balance plus signed cash ledger changes.
+3. Close shift with actual counted cash; persist expected cash, counted cash, variance, close time/user and note/report.
+4. Admin visibility for store shifts and shift history; seller sees only own active shift and assigned store.
+5. Tests for duplicate open, concurrent/duplicate close, cash sales, cash expenses, partial returns, collections and variance reconciliation.
+Use existing `app_store_shifts`, `app_active_shifts`, `app_cash_entries` and YDB transactions; add schema fields only when required by the verified legacy behavior.
+
+## Unchanged release boundary
+Continue on `easy-v2/yandex-cloud`. Do not alter `main`, the live legacy app/Firebase, Android production URL, API feature flags or live Yandex resources. API remains disabled until the separate deployment/integration/acceptance gates are completed.
