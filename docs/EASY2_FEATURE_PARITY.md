@@ -38,8 +38,8 @@ The new `easy2/index.html` exposes: Overview, Sales, Products, Stock, Finance, T
 | Legacy area | Current Easy 2.0 | Status | Required work for parity |
 |---|---|---|---|
 | Главная / dashboard | Overview with organization/store setup | Partial | Rebuild sales-plan widgets, quick actions, low-stock alerts, purchase journal and role-specific dashboard summaries |
-| Новая продажа | Multi-product cart, quantity per line, whole-sale discount, selected-store stock check; atomic YDB checkout | Partial / improved in latest work | Verify legacy checkout rules; add split payment only if confirmed in old behavior; add receipt details and user-facing success/error flows |
-| История продаж | Recent sales list; full-receipt return and return cancellation; stock and cash ledger reverse in the same YDB transaction | Partial | Search/filter by date, store, employee and payment; receipt detail; partial per-line returns; export |
+| Новая продажа | Multi-product cart, per-line quantities, whole-sale discount, cash with/without receipt, card, SBP, transfer and two-part split payment; atomic YDB checkout | Partial | Receipt detail, payment/receipt printer and acquiring/tax report parity still need review |
+| История продаж | Recent sales list with sold/returned/remaining quantity per item; partial and full returns; proportional split-payment reversal; reverse-order return cancellation; stock and cash ledger changes in one YDB transaction | Partial | Search/filter by date, store, employee and payment; detailed receipt view; export |
 | Расходы | Create one-off expense and finance summary | Partial | Full expense ledger/history, categories and filters, edit/reversal policy, recurring expenses |
 | Касса магазинов | Cash ledger balance; sale cash parts and cash returns/cancellations post signed entries; card/SBP/transfer do not change till cash | Partial | Opening cash, shifts, cash collection, actual cash count, discrepancy, close report and multi-store cash overview |
 | Аналитика | No full analytics page | Not implemented | Sales dashboard, period/store comparisons, plans vs actuals, best/worst products, employee and store metrics |
@@ -74,7 +74,7 @@ The clean YDB schema already contains tables for returns, payroll, recurring exp
 
 ## Recommended implementation order
 
-1. Finish POS parity: multi-line checkout, discount, split payment and full receipt return/cancel are in place; implement partial line returns, detailed receipt view and confirm receipt/acquiring/tax reporting rules.
+1. Finish POS parity: multi-line checkout, discount, split payment and partial/full line returns are implemented; add detailed receipt view and confirm receipt/acquiring/tax reporting rules.
 2. Finish inventory/purchasing: purchases, suppliers, receive-to-store, transfers, stock thresholds, queue and offline replay.
 3. Finish shift/cash: open/close, opening cash, collections, cash count and variance.
 4. Finish employee operations: edit/disable, breaks, payroll and salary rates/payments.
