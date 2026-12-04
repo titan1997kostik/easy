@@ -99,6 +99,7 @@ const statements = [
     discount_kopecks Int64 NOT NULL,
     total_kopecks Int64 NOT NULL,
     currency Utf8 NOT NULL,
+    request_hash Utf8 NOT NULL,
     created_at Timestamp NOT NULL,
     updated_at Timestamp NOT NULL,
     PRIMARY KEY (org_id, store_id, sale_id)
