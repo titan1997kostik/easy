@@ -57,14 +57,14 @@ function createDb() {
           .map((row) => ({ product_id: row.product_id, quantity: row.quantity }))];
       }
       if (query.startsWith("INSERT INTO app_stock_movements")) {
-        const [orgId, storeId, movementId, productId, relatedStoreId,
-          movementType, quantityDelta, quantityAfter, reason, actorUserId] = values;
+        const [orgId, storeId, movementId, productId, quantityDelta,
+          quantityAfter, reason, actorUserId] = values;
         const key = `${orgId}|${storeId}|${movementId}`;
         if (state.movements.has(key)) throw new Error("duplicate primary key");
         state.movements.set(key, {
           org_id: orgId, store_id: storeId, movement_id: movementId,
-          product_id: productId, related_store_id: relatedStoreId,
-          movement_type: movementType, quantity_delta: quantityDelta,
+          product_id: productId, related_store_id: "",
+          movement_type: "adjustment", quantity_delta: quantityDelta,
           quantity_after: quantityAfter, reason, actor_user_id: actorUserId
         });
         return [[]];
