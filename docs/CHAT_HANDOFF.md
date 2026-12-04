@@ -42,9 +42,11 @@ The user supplied these non-secret resource identifiers in the prior chat:
 - Billing status: `Active`
 - User confirmed that the target cloud is visible among the billing account's linked clouds.
 
-The previous conversation inferred the Russia region from the console hostname and configured a default zone `ru-central1-a`. This zone has NOT been independently verified against the user's actual Yandex Cloud configuration. Confirm the available zones/region before applying Terraform.
+The previous conversation inferred the Russia region from the console hostname and configured a default PostgreSQL host zone `ru-central1-a`. This zone has NOT been independently verified against the user's actual Yandex Cloud configuration. Confirm the selected host class and available zones/quota before applying Terraform.
 
-Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, or service-account keys in chat. No Yandex Cloud credentials were provided. The current environment does not expose a direct Yandex Cloud management connector; GitHub access is available.
+TinyFish status as of 2026-12-04: a read-only browser run using the current saved profile redirected to `https://auth.yandex.cloud/login`; the profile has no saved sign-in for `yandex.cloud`. A new secure TinyFish setup session was opened and its one-time setup URL was shown to the user in chat. The user must complete sign-in in that session and click **Save profile**; do not store the setup URL, cookies, or session data in GitHub. After the user confirms saving, verify access and inspect existing cloud/folder state read-only.
+
+Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, or service-account keys in chat. No Yandex Cloud credentials were provided. There is no direct Yandex Cloud management API connector; TinyFish browser automation is available, but it requires a saved Yandex Cloud sign-in in its browser profile.
 
 ## Current project files added to the working branch
 
@@ -58,7 +60,7 @@ Do not ask the user to send passwords, IAM tokens, OAuth tokens, private keys, o
 - `infra/yandex-cloud/README.md` — deployment notes and prerequisites.
 - `infra/yandex-cloud/WINDOWS.md` — Windows setup guide.
 
-Important: these Terraform files and scripts are **an initial draft, not a verified deployment**. They have not been executed with Terraform in the user's environment and have not been applied to Yandex Cloud. Do not tell the user resources exist. Before running/applying:
+Important: these Terraform files and scripts are **an initial draft, not a verified deployment**. They have not been executed with Terraform in the user's environment and have not been applied to Yandex Cloud. No resources have been created by this workflow. Do not tell the user resources exist. The latest review pinned the Yandex provider to `0.258.0` (the current release as of 2026-12-04), added the `ru-central1-e` VPC subnet for Serverless Containers networking, and documented that the current one-host PostgreSQL configuration is not highly available. Terraform CLI is not installed in the current assistant execution environment, so `terraform fmt`, `validate`, and `plan` remain unrun. Before running/applying:
 1. Inspect current contents of these files on the branch.
 2. Validate every Terraform resource and attribute against the current Yandex provider schema/version.
 3. Check provider authentication behavior and the correct Yandex Cloud networking rules for Serverless Containers to PostgreSQL.
