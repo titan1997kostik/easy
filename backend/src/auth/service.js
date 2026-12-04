@@ -63,7 +63,7 @@ export function buildAuthPrincipal(userRow, sessionId) {
     org: String(profile.org || userRow.org_id || "mine"),
     store: String(profile.store || ""),
     storeIds,
-    isSuperAdmin: false
+    isSuperAdmin: userRow.is_super_admin === true
   };
 }
 
@@ -78,6 +78,7 @@ export function sanitizeAuthProfile(userRow) {
   profile.username = String(userRow.username);
   profile.role = String(userRow.role);
   profile.org = String(profile.org || userRow.org_id || "mine");
+  profile.isSuperAdmin = userRow.is_super_admin === true;
   return profile;
 }
 
@@ -88,7 +89,7 @@ async function getDummyPasswordHash() {
 
 async function selectUser(executor, username) {
   const [rows] = await executor`SELECT username, user_id, password_hash, role,
-    org_id, store_ids_json, profile_json, is_disabled
+    is_super_admin, org_id, store_ids_json, profile_json, is_disabled
     FROM easy_auth_users WHERE username = ${username};`;
   return rows?.[0] ?? null;
 }
