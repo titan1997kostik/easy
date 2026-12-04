@@ -488,3 +488,38 @@ YDB/bucket/API Gateway/Function в target folder не созданы; schema н�
 
 ### Документы
 Обновлены `docs/EASY2_FEATURE_PARITY.md`, `easy2/README.md`, clean status section в `backend/README.md`; разделы показывают реальный статус нового checkout и receipt return/cancel. `CHAT_HANDOFF.md` содержит следующий implementation order. Legacy `main`, production Firebase, Android URL и live Yandex resources не трогались.
+
+
+---
+
+## 2026-12-04 — partial item/quantity returns and sales-history UI completed
+
+Продолжена работа только в `easy-v2/yandex-cloud`.
+
+### Backend
+- `createReturn` принимает `items: [{ productId, quantity }]` или без списка возвращает всё оставшееся количество по всем строкам.
+- Проверяются product scope, положительное целое количество и остаток проданного товара после всех активных возвратов.
+- Поддерживается несколько частичных возвратов одного чека.
+- Скидка чека распределяется на строки целочисленно, затем сумма строки делится на поштучные суммы в копейках; последовательные возвраты единиц одного товара сохраняют остаточную копейку так, чтобы сумма возвратов точно равнялась исходному итогу.
+- Исходные оплаты по методам агрегируются; возвратные суммы каждого нового возврата рассчитываются как разница между новой накопленной пропорцией и ранее активными возвратами.
+- Только наличные методы `cash`, `cash_check`, `cash_no_check` сторнируют кассу; card/SBP/transfer не меняют физический cash drawer.
+- Статус продажи: `paid` / `partially_returned` / `returned`.
+- Отмена возврата восстанавливает выбранный остаток и наличную сумму из сохранённого payment breakdown. Для сохранения точной поштучной/платёжной аллокации отмена частичных возвратов только LIFO: последний активный возврат отменяется первым. Иначе backend возвращает `return_cancellation_order`. Недостаток остатка блокирует весь transaction.
+- Сохранены UUID/request hash idempotency и audit.
+
+### UI / API
+- Sales history API теперь отдаёт по каждой позиции `quantity`, `returnedQuantity`, `remainingQuantity`, плюс последний активный `returnId`.
+- `easy2/app.js`: в карточке чека можно указать количество возврата для каждой позиции; доступны "Вернуть выбранное", "Вернуть всё оставшееся", "Отменить последний возврат".
+- `easy2/styles.css`: добавлены responsive controls.
+
+### Tests / CI
+- Добавлены тесты на несколько частичных возвратов, discounted multi-line amounts, split-payment cash refund allocation, запрет возврата сверх остатка, отмену в обратном порядке и корректное отображение количества в sales history.
+- Latest CI run [47323750033](https://github.com/titan1997kostik/easy/actions/runs/47323750033): success, **116 tests passed, 0 failed**, backend/frontend syntax checks success.
+- Дополнительный workflow [47323742755](https://github.com/titan1997kostik/easy/actions/runs/47323742755): success, **116/116**.
+- Тесты работают с fake YDB; live YDB/concurrency/load tests пока не выполнены.
+
+### Docs updated
+Обновлены `docs/EASY2_FEATURE_PARITY.md`, `docs/EASY2_CLEAN_START.md`, `easy2/README.md`, clean status section `backend/README.md`, текущий блок handoff. Старые записи CHAT_LOG остаются историческими.
+
+### Next step
+Следующая крупная функция — store shifts / cash reconciliation: open shift + opening cash, actual cash count at close, expected cash calculation from signed cash ledger (sales, expenses, returns, collections), variance report and active-shift uniqueness. Сверять правила с legacy before coding. Старые production data, `main`, Android URL и Yandex live resources не менялись.
