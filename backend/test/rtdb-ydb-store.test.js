@@ -31,6 +31,14 @@ function createFakeYdb() {
         const value = state.rootState.get(values[0]);
         return [value === undefined ? [] : [{ next_event_id: value }]];
       }
+      if (query.includes("SELECT revision FROM easy_change_events")) {
+        const [root, scopeKey] = values;
+        const rows = state.scopeEvents.get(JSON.stringify([root, scopeKey])) || [];
+        const last = rows.slice().sort((a, b) =>
+          b.event_id.localeCompare(a.event_id)
+        )[0];
+        return [last ? [{ revision: last.revision }] : []];
+      }
       if (query.includes("SELECT payload, revision FROM easy_entities")) {
         const row = state.entities.get(JSON.stringify([values[0], values[1]]));
         return [row ? [{ ...row }] : []];
@@ -233,4 +241,45 @@ test("failed root update rolls back all writes in the YDB transaction", async ()
   }), /512 KiB/u);
 
   assert.deepEqual(await store.get("sales_data/sale_1"), { total: 100 });
+});
+
+test("supports revision-checked updates and rejects stale compare-and-set attempts", async () => {
+  const fake = createFakeYdb();
+  const store = new YdbRtdbStore(fake.sql);
+  await store.set("sales_data/sale_1", { total: 100 });
+
+  const initial = await store.getVersioned("sales_data/sale_1/total");
+  assert.deepEqual(initial, { value: 100, revision: 1 });
+
+  const committed = await store.compareAndSet(
+    "sales_data/sale_1/total",
+    initial.revision,
+    125
+  );
+  assert.deepEqual(committed, { committed: true, value: 125, revision: 2 });
+
+  const stale = await store.compareAndSet(
+    "sales_data/sale_1/total",
+    initial.revision,
+    150
+  );
+  assert.deepEqual(stale, { committed: false, value: 125, revision: 2 });
+  assert.deepEqual(await store.get("sales_data/sale_1"), { total: 125 });
+});
+
+test("keeps entity revisions monotonic after delete and recreation", async () => {
+  const fake = createFakeYdb();
+  const store = new YdbRtdbStore(fake.sql);
+  await store.set("sales_data", { sale_1: { total: 100 } });
+  await store.remove("sales_data/sale_1");
+
+  const afterDelete = await store.getVersioned("sales_data/sale_1");
+  assert.deepEqual(afterDelete, { value: null, revision: 2 });
+
+  await store.set("sales_data", { sale_1: { total: 110 } });
+  const recreated = await store.getVersioned("sales_data/sale_1");
+  assert.deepEqual(recreated, {
+    value: { total: 110 },
+    revision: 3
+  });
 });
