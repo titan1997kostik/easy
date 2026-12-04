@@ -44,6 +44,54 @@ function pass(id){var p=String(el(id).value||'');if(p.length<12)throw Error('П�
 function saveBlob(blob,name){var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},60000);}
 function nowName(prefix){return prefix+new Date().toISOString().replace(/[:.]/g,'-')+'.easybackup';}
 async function snapshot(){var snap=await db().ref('/').once('value'),v=snap.val();if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Firebase вернул пустую или некорректную базу.');return v;}
+
+function countPendingLocalStorage(){
+ var count=0;
+ try{
+  for(var i=0;i<localStorage.length;i++){
+   var key=localStorage.key(i);
+   if(!key||!/(outbox|pending)/i.test(key))continue;
+   var raw=localStorage.getItem(key);if(!raw)continue;
+   try{
+    var value=JSON.parse(raw);
+    if(Array.isArray(value))count+=value.length;
+    else if(value&&typeof value==='object')count+=Object.keys(value).length;
+    else if(value===true||Number(value)>0)count++;
+   }catch(e){count++;}
+  }
+ }catch(e){throw Error('Не удалось проверить локальные очереди браузера. Разрешите доступ к хранилищу и повторите.');}
+ return count;
+}
+async function countIndexedOutbox(){
+ if(!window.indexedDB)return 0;
+ return new Promise(function(resolve,reject){
+  var request;
+  try{request=indexedDB.open('EasyAppSyncOfflineQueue');}catch(e){reject(e);return;}
+  var created=false;
+  request.onupgradeneeded=function(){created=true;};
+  request.onerror=function(){reject(request.error||new Error('Не удалось проверить IndexedDB.'));};
+  request.onblocked=function(){reject(new Error('Локальная очередь занята другой вкладкой. Закройте другие вкладки EASY и повторите.'));};
+  request.onsuccess=function(){
+   var database=request.result;
+   if(created||!database.objectStoreNames.contains('outbox')){
+    database.close();
+    if(created){try{indexedDB.deleteDatabase('EasyAppSyncOfflineQueue');}catch(e){}}
+    resolve(0);return;
+   }
+   try{
+    var tx=database.transaction(['outbox'],'readonly'),get=tx.objectStore('outbox').getAll();
+    get.onsuccess=function(){var count=Array.isArray(get.result)?get.result.filter(function(row){return row&&row.serverAck!==true;}).length:0;database.close();resolve(count);};
+    get.onerror=function(){database.close();reject(get.error||new Error('Не удалось прочитать локальную очередь.'));};
+    tx.onabort=function(){database.close();reject(tx.error||new Error('Не удалось проверить локальную очередь.'));};
+   }catch(e){database.close();reject(e);}
+  };
+ });
+}
+async function countGeneralPendingQueues(){
+ var local=countPendingLocalStorage(),indexed=await countIndexedOutbox();
+ return Math.max(local,indexed);
+}
+
 function zipCrc32(bytes){var crc=0xffffffff;for(var i=0;i<bytes.length;i++){crc=zipCrcTable[(crc^bytes[i])&255]^(crc>>>8);}return (crc^0xffffffff)>>>0;}
 var zipCrcTable=(function(){var t=new Uint32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
 function zipPut16(v,o,n){v.setUint16(o,n,true);}
@@ -132,6 +180,8 @@ async function createArchive(password,onProgress){
  if(typeof window.stockPrepareForBackup!=='function')throw Error('Не удалось проверить локальную очередь склада. Обновите EASY и повторите.');
  var queue=await window.stockPrepareForBackup();
  if(queue&&(queue.stockPending||queue.stockConflicts||queue.movePending))throw Error('Есть несинхронизированные изменения склада: ожидают синхронизации '+queue.stockPending+', конфликтов '+queue.stockConflicts+', в очереди перемещений '+queue.movePending+'. Сначала синхронизируйте или разрешите их.');
+ var otherPending=await countGeneralPendingQueues();
+ if(otherPending>0)throw Error('На этом устройстве обнаружено '+otherPending+' записей в локальных очередях EASY. Дождитесь синхронизации продаж, смен, закупок и других изменений, затем повторите.');
  var data=await snapshot(),refs=collectPhotoRefs(data),credentials=currentCredentials(),salt=crypto.getRandomValues(new Uint8Array(16)),key=await keyFor(password,salt),entries=[];
  var photoManifest=[],seen=Object.create(null);
  for(var i=0;i<refs.length;i++){
@@ -186,6 +236,17 @@ function replacePhotoReferences(value,urlMap,keyMap){
   }else if(v&&typeof v==='object')replacePhotoReferences(v,urlMap,keyMap);
  });
 }
+
+async function clearRestoredDeviceCaches(){
+ try{localStorage.clear();}catch(e){}
+ try{sessionStorage.clear();}catch(e){}
+ function deleteDb(name){return new Promise(function(resolve){try{var req=indexedDB.deleteDatabase(name);req.onsuccess=req.onerror=req.onblocked=function(){resolve();};}catch(e){resolve();}});}
+ if(window.indexedDB)await Promise.all([deleteDb('EasyAppSyncOfflineQueue'),deleteDb('EasyStockOfflineOperations')]);
+ if(window.caches&&typeof caches.keys==='function'){
+  try{var keys=await caches.keys();await Promise.all(keys.filter(function(k){return k.indexOf('easy-app-sync-')===0;}).map(function(k){return caches.delete(k);}));}catch(e){}
+ }
+}
+
 async function uploadArchivePhoto(photo,bytes,credentials){
  var api=photoApiUrl();if(!api)throw Error('Не настроен EASY Photo API для восстановления фотографий.');
  var response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:credentials.username,password:credentials.password,org:photo.org,productId:photo.productId,contentType:photo.contentType,fileBase64:b64(bytes)})});
@@ -231,7 +292,8 @@ async function restoreBackup(){
   replacePhotoReferences(restored,urlMap,keyMap);
   b.textContent='Восстанавливаем базу Firebase…';
   await db().ref('/').set(restored);
-  status('backupStatus','Восстановление завершено. Данные Firebase и '+photos.length+' фотографий возвращены. Страница перезагрузится.',false);
+  try{await clearRestoredDeviceCaches();}catch(cacheError){console.warn('Не удалось полностью очистить локальные кэши после восстановления:',cacheError);}
+  status('backupStatus','Восстановление завершено. Данные Firebase и '+photos.length+' фотографий возвращены. Для защиты от смешивания старых кэшей приложение сбросит локальную сессию; войдите снова.',false);
   setTimeout(function(){window.location.reload();},1800);
  }catch(e){status('backupStatus',e.message||'Восстановление не удалось.',true);}
  finally{b.disabled=false;b.textContent='Восстановить данные и фотографии';}
