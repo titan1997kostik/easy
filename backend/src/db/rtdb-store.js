@@ -200,7 +200,7 @@ export class YdbRtdbStore {
     }
     const normalizedValue = normalizeFirebaseValue(value);
 
-    return this.#sql.begin({ idempotent: true }, async (tx) => {
+    return this.#sql.begin(async (tx) => {
       const scopeKey = segments[0];
       const row = await selectScope(tx, root, scopeKey);
       const currentRevision = await getScopeRevision(tx, root, scopeKey, row);
