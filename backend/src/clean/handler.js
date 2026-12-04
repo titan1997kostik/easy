@@ -168,6 +168,8 @@ export async function handleCleanRequest(event = {}, context = {}) {
     "POST /api/v1/stock/movements",
     "GET /api/v1/sales",
     "POST /api/v1/sales",
+    "POST /api/v1/sales/returns",
+    "POST /api/v1/sales/returns/cancel",
     "GET /api/v1/finance",
     "POST /api/v1/expenses",
     "GET /api/v1/users",
@@ -264,6 +266,14 @@ export async function handleCleanRequest(event = {}, context = {}) {
     if (method === "POST" && path === "/api/v1/sales") {
       const sales = createCleanSalesService(client.sql);
       return response(201, await sales.createSale(principal, body), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/sales/returns") {
+      const sales = createCleanSalesService(client.sql);
+      return response(201, await sales.createReturn(principal, body), cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/sales/returns/cancel") {
+      const sales = createCleanSalesService(client.sql);
+      return response(200, await sales.cancelReturn(principal, body), cors.headers);
     }
     if (method === "GET" && path === "/api/v1/finance") {
       const storeId = event.queryStringParameters?.storeId;
