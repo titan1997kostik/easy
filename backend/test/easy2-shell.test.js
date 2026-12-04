@@ -71,3 +71,39 @@ test("seller navigation hides legacy admin-only destinations", () => {
   assert.match(appSource, /const sellerHiddenPages = new Set\(\["audit", "staff", "stores", "salary", "purchase", "costs", "orgs"\]\)/u);
   assert.match(appSource, /if \(page === "orgs" && !user\.isSuperAdmin\) return false/u);
 });
+
+test("dashboard restores legacy quick actions, operation form and calendar labels", () => {
+  for (const label of [
+    "Закупка товара", "Записать продажу", "Записать расход",
+    "Проверить кассу", "Задания", "Без себестоимости",
+    "Расход из кассы", "Зарплата", "Календарь операций",
+    "Отчёт по смене", "Открыть смену"
+  ]) {
+    assert.ok(appSource.includes(label), "missing dashboard element: " + label);
+  }
+  for (const target of ["purchaseJournal", "sale", "expense", "cash", "tasks", "costs"]) {
+    assert.ok(appSource.includes('target: "' + target + '"'), "missing quick action: " + target);
+  }
+  assert.match(appSource, /function renderDashboardCalendar\(container\)/u);
+  assert.match(appSource, /function loadDashboardData\(\)/u);
+});
+
+test("dashboard loads store-scoped sales, finance and shift data from the clean API", () => {
+  assert.match(appSource, /\/api\/v1\/sales\?storeId=/u);
+  assert.match(appSource, /\/api\/v1\/finance\?storeId=/u);
+  assert.match(appSource, /\/api\/v1\/shifts\?storeId=/u);
+  assert.match(appSource, /dashboardStoreFilter/u);
+});
+
+test("dashboard does not invent salary or sales-plan numbers before their APIs exist", () => {
+  assert.match(appSource, /Планы продаж ещё не перенесены/u);
+  assert.match(appSource, /Расчёт зарплаты ещё не перенесён/u);
+  assert.match(appSource, /Откройте свою смену перед записью расхода/u);
+});
+
+test("dashboard styles include responsive quick actions, toolbar and calendar", () => {
+  assert.match(cssSource, /\.quick-actions/u);
+  assert.match(cssSource, /\.dashboard-toolbar/u);
+  assert.match(cssSource, /\.dashboard-calendar-grid/u);
+  assert.match(cssSource, /@media\(max-width:680px\)/u);
+});
