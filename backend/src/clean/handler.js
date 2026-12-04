@@ -152,6 +152,8 @@ export async function handleCleanRequest(event = {}, context = {}) {
     "POST /api/v1/stores",
     "GET /api/v1/products",
     "POST /api/v1/products",
+    "GET /api/v1/stock",
+    "POST /api/v1/stock/movements",
     "GET /api/v1/users",
     "POST /api/v1/users"
   ]);
@@ -223,6 +225,15 @@ export async function handleCleanRequest(event = {}, context = {}) {
     }
     if (method === "POST" && path === "/api/v1/products") {
       return response(201, await workspace.createProduct(principal, body), cors.headers);
+    }
+    if (method === "GET" && path === "/api/v1/stock") {
+      const storeId = event.queryStringParameters?.storeId;
+      return response(200, {
+        items: await workspace.listStock(principal, { storeId })
+      }, cors.headers);
+    }
+    if (method === "POST" && path === "/api/v1/stock/movements") {
+      return response(201, await workspace.createStockMovement(principal, body), cors.headers);
     }
     if (method === "GET" && path === "/api/v1/users") {
       return response(200, { users: await workspace.listUsers(principal) }, cors.headers);
