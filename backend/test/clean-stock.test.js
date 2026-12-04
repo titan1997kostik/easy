@@ -184,7 +184,7 @@ test("seller can list only the assigned store and cannot adjust stock", async ()
   });
   const service = createCleanWorkspaceService(db.sql);
   const seller = { ...admin, sub: "seller-1", role: "seller", store: "store-a", isSuperAdmin: false };
-  assert.equal((await service.listStock(seller)).[0]?.quantity, 4);
+  assert.equal((await service.listStock(seller))[0]?.quantity, 4);
   await assert.rejects(
     service.listStock(seller, { storeId: "other-store" }),
     CleanWorkspaceError
