@@ -458,3 +458,33 @@ YDB/bucket/API Gateway/Function в target folder не созданы; schema н�
 ## 2026-12-04 — feature parity inventory added
 
 В legacy `main/index.html` подтверждены 16 главных разделов меню: dashboard, sale, sales history, expenses, cash, analytics, tasks, achievements, breaks, audit, staff, stores, salary, purchase plan, costs, organizations. У нового clean frontend пока 7 разделов: overview, sales, products, stock, finance, team, settings. Чтобы планировать миграцию по реальным страницам, создана таблица `docs/EASY2_FEATURE_PARITY.md`: сопоставление legacy/clean, статусы partial/not implemented, cross-cutting offline/realtime/permissions и этапы реализации. Отдельно отмечено: таблицы YDB для returns/payroll/shifts/purchases/tasks не означают, что соответствующие UI/API/workflows уже реализованы.
+
+
+---
+
+## 2026-12-04 — split payment and full receipt return/cancel implemented
+
+### Checkout parity
+Сверен старый `main/index.html`: исходная продажа поддерживала два способа оплаты, включая наличные с чеком/без чека, карту, СБП и перевод. Clean checkout расширен:
+- Корзина нескольких товаров, изменение количества, удаление строки, скидка на весь чек.
+- Оплата одним способом или двумя частями; сумма частей должна точно совпадать с итогом до копейки.
+- Backend сохраняет отдельные payment rows; наличные виды учитываются в кассе, card/SBP/transfer — нет.
+- Добавлены backend tests на split payment и оба cash-метода.
+
+### Returns
+Добавлен начальный возврат всего чека и отмена возврата:
+- Новые методы `createReturn` / `cancelReturn` в `backend/src/clean/sales.js`.
+- Новые API routes: `POST /api/v1/sales/returns`, `POST /api/v1/sales/returns/cancel`.
+- `app_returns` дополнена currency, request_hash и сохранённой исходной разбивкой payment methods; return items хранят снимок строк.
+- Возврат в одной YDB transaction возвращает остатки, создаёт stock movements, сторнирует только наличную часть кассы, меняет sale status и пишет audit.
+- Отмена возврата проверяет, что количества товаров всё ещё есть в магазине; иначе transaction полностью отклоняется без частичных изменений. При успешной отмене товары списываются обратно, наличная касса восстанавливается.
+- UUID возврата защищает от повторного возврата/двойного сторно.
+- Sales history UI показывает действия `Оформить возврат` / `Отменить возврат`.
+- Пока реализован **полный возврат чека**, не возврат отдельной позиции/количества. Для скидки при возврате сумма распределяется по строкам целочисленно и сходится с total.
+- Добавлены тесты на полный возврат, скидку многотоварного чека, idempotency, cancellation и запрет отрицательного остатка.
+
+### CI
+Последний полный GitHub Actions run [47322388854](https://github.com/titan1997kostik/easy/actions/runs/47322388854) — success: **113 tests passed, 0 failed**, frontend/backend syntax checks прошли. Это unit/fake-YDB test suite; live YDB integration пока нет.
+
+### Документы
+Обновлены `docs/EASY2_FEATURE_PARITY.md`, `easy2/README.md`, clean status section в `backend/README.md`; разделы показывают реальный статус нового checkout и receipt return/cancel. `CHAT_HANDOFF.md` содержит следующий implementation order. Legacy `main`, production Firebase, Android URL и live Yandex resources не трогались.
