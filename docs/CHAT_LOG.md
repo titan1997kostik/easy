@@ -84,4 +84,7 @@ Android-приложение является WebView-обёрткой. Меня
 
 ## Дополнение к состоянию на 2026-12-04
 
-После повторной проверки Terraform в `infra/yandex-cloud/main.tf` закреплён Yandex provider `0.258.0`, добавлена подсеть `ru-central1-e`, а в README/Windows guide отражены требования к версии provider. Официальные release notes указывают, что PostgreSQL `password_wo` появился в provider `0.217.0`; Serverless Containers требуют подсети во всех доступных зонах. Однохостовый PostgreSQL в текущем черновике не обеспечивает HA и не покрывается SLA. Terraform CLI в текущей среде помощника отсутствует: `fmt`, `validate` и `plan` ещё не выполнялись. Облачные ресурсы не создавались.
+После повторной проверки Terraform в `infra/yandex-cloud/main.tf` закреплён Yandex provider `0.257.0`, добавлена подсеть `ru-central1-e`, а в README/Windows guide отражены требования к версии provider. Официальные release notes указывают, что PostgreSQL `password_wo` появился в provider `0.217.0`; Serverless Containers требуют подсети во всех доступных зонах. Однохостовый PostgreSQL в текущем черновике не обеспечивает HA и не покрывается SLA. Terraform CLI в текущей среде помощника отсутствует: `fmt`, `validate` и `plan` ещё не выполнялись. Облачные ресурсы не создавались.
+
+
+Корректировка версии provider: после проверки официальной страницы GitHub Releases и `CHANGELOG.md` репозитория `yandex-cloud/terraform-provider-yandex` закрепление уточнено с ошибочного `0.258.0` на существующий `0.257.0` (релиз от 1 декабря 2026 г., актуальный последний релиз, найденный на 4 декабря 2026 г.). Документация ресурса в tag `v0.257.0` подтверждает наличие `password_wo` и `password_wo_version`; для write-only аргументов необходим Terraform CLI 1.11+. 
