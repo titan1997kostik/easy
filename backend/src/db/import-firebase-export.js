@@ -125,10 +125,13 @@ async function upsertEntityBatch(sql, batch) {
 }
 
 async function upsertAuthBatch(sql, batch) {
-  const hashedUsers = await Promise.all(batch.map(async (user) => ({
-    ...user,
-    passwordHash: await hashLegacyPassword(user.legacyPassword)
-  })));
+  const hashedUsers = [];
+  for (const user of batch) {
+    hashedUsers.push({
+      ...user,
+      passwordHash: await hashLegacyPassword(user.legacyPassword)
+    });
+  }
   await sql.begin(async (tx) => {
     for (const user of hashedUsers) {
       await tx`UPSERT INTO easy_auth_users
