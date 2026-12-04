@@ -663,14 +663,22 @@ export function createCleanSalesService(sql) {
       FROM app_sales WHERE org_id = ${orgId} AND store_id = ${resolvedStore}
       ORDER BY created_at DESC
       LIMIT ${boundedLimit};`;
-    return (rows || []).map((row) => ({
-      id: String(row.sale_id),
-      status: String(row.status),
-      subtotalKopecks: Number(row.subtotal_kopecks),
-      discountKopecks: Number(row.discount_kopecks),
-      totalKopecks: Number(row.total_kopecks),
-      currency: String(row.currency),
-      createdAt: row.created_at
+    return Promise.all((rows || []).map(async (row) => {
+      const saleId = String(row.sale_id);
+      const [activeReturns] = await sql`SELECT return_id FROM app_returns
+        WHERE org_id = ${orgId} AND store_id = ${resolvedStore}
+          AND sale_id = ${saleId} AND status = "returned"
+        ORDER BY created_at DESC LIMIT 1;`;
+      return {
+        id: saleId,
+        status: String(row.status),
+        returnId: activeReturns?.[0] ? String(activeReturns[0].return_id) : "",
+        subtotalKopecks: Number(row.subtotal_kopecks),
+        discountKopecks: Number(row.discount_kopecks),
+        totalKopecks: Number(row.total_kopecks),
+        currency: String(row.currency),
+        createdAt: row.created_at
+      };
     }));
   }
 
