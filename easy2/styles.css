@@ -584,8 +584,6 @@ button{cursor:pointer}
 .dashboard-operation-row .record-meta{font-size:9px}
 .dashboard-operation-amount{flex:0 0 auto;color:#485b50;white-space:nowrap}
 .dashboard-operation-amount.is-expense{color:#bd5269}
-.dashboard-break-wrap{display:flex;justify-content:center;margin:18px auto 12px;padding:0 2px 6px}
-.dashboard-break-button{min-width:220px;opacity:.6;cursor:not-allowed}
 .dashboard-setup-details{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .dashboard-setup-details>summary{color:#a83f70;font-size:12px;font-weight:800;cursor:pointer}
 .dashboard-setup-copy{margin:10px 0;color:#8e7781;font-size:11px;line-height:1.5}
