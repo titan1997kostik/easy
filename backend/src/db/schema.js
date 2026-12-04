@@ -65,7 +65,9 @@ const statements = [
     source_sha256 Utf8 NOT NULL,
     entity_count Uint64 NOT NULL,
     auth_user_count Uint64 NOT NULL,
-    completed_at Timestamp NOT NULL,
+    status Utf8 NOT NULL,
+    started_at Timestamp NOT NULL,
+    completed_at Timestamp,
     PRIMARY KEY (run_id)
   );`,
   (sql) => sql`CREATE TABLE IF NOT EXISTS easy_schema_migrations (
@@ -80,4 +82,4 @@ export async function ensureYdbSchema(sql) {
   for (const execute of statements) await execute(sql);
 }
 
-export const YDB_SCHEMA_VERSION = "003";
+export const YDB_SCHEMA_VERSION = "004";
