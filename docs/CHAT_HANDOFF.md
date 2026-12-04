@@ -2,7 +2,38 @@
 
 **Read this section first.** It supersedes earlier status notes further down in this handoff. All changes remain on easy-v2/yandex-cloud; main remains unchanged at 0eb7932064cd8f105d5f43969d303ae050b04d01.
 
-## Latest YDB persistence work
+## CURRENT PRODUCT DECISION — CLEAN RESTART, 2026-12-04 (READ FIRST)
+
+The user asked to start Easy 2.0 as a **completely clean application**. Important clarification: old user data is NOT what prevents Yandex Cloud connectivity. The old app is directly coupled to Firebase RTDB semantics and a legacy R2 Worker photo contract; a simple database URL change would not preserve its behavior.
+
+The chosen approach is a greenfield app with empty data:
+- Do not import or copy any old Firebase users, passwords, sales, products, inventory, finances or employee records.
+- Do not import the repository's committed Firebase JSON export.
+- Do not delete the old Firebase database, old user data, current root frontend, Android wrapper, or legacy R2 objects. Leave the old app available separately as a fallback/archive.
+- Keep the target cloud/storage provider **Yandex Cloud only**: YDB Serverless for application records and private Yandex Object Storage STANDARD for every new file.
+- Do not publish/switch GitHub Pages or Android app to the new frontend until explicit acceptance/cutover approval.
+
+### Clean application files added
+
+- `easy2/`: isolated clean frontend shell, styles, navigation, config, PWA manifest and shell-only service worker. It is not deployed to GitHub Pages yet. The login button stays disabled while no HTTPS API is configured.
+- `backend/src/clean/schema.js`: clean domain-first YDB schema version 001 with `app_*` tables for organization/store/user/auth, products, stock balances/movements, sales/items/payments, returns/items, cash, expenses/recurring expenses, payroll, shifts, suppliers/purchases, tasks/settings, idempotency, audit and change events.
+- `backend/src/clean/auth.js`: clean login/session/refresh/logout logic reads only `app_users` and `app_auth_sessions`; it does not read `easy_auth_users` or Firebase root tables.
+- `backend/src/clean/provision-admin.js`: dry-run-first creation of a new clean super-admin, refusing to proceed if any clean user already exists.
+- `backend/src/clean/handler.js`: separate clean HTTP handler with `/api/v1/auth/*` endpoints and `EASY_CLEAN_API_ENABLED=false` by default.
+- `backend/index.js` and local `backend/src/server.js` now point at the clean handler. Older RTDB compatibility modules remain in the repository as historical/prototype work and are not used by the clean Function entry point.
+- `docs/EASY2_CLEAN_START.md`: authoritative clean-start rules, schema model, Windows local preview and provisioning gates.
+
+### Current clean app status
+
+Implemented: separate frontend shell, explicit app data schema, isolated auth, new-admin bootstrap, clean Function entry point and unit/syntax tests.
+
+Not yet implemented: full CRUD/API authorization for orgs/stores/users/products; atomic sales/returns/cash/stock/expenses/payroll/shifts/purchases; real-time change-feed transport/offline queue; clean app Object Storage endpoints/UI flow; Function/Gateway deployment and ingress protections; full business screens and mobile regression coverage.
+
+The clean frontend intentionally contains no fake/demo records. API URL is blank; auth/file public flags remain disabled. The database and bucket still do not exist in the target folder. No schema has been applied to YDB. No cloud resources have been created.
+
+First admin bootstrap is only to run **after** YDB exists, its clean schema is applied, a dry run is reviewed and separate user approval to initialize the cloud/database has been obtained. Generate a new password; never reuse old Easy credentials.
+
+## Legacy Firebase-compatibility backend prototype (not the clean app target)\n\n## Latest YDB persistence work
 
 The YDB compatibility foundation now includes schema version **007**:
 
