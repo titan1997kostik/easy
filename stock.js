@@ -601,7 +601,7 @@
       return letters.indexOf(a)-letters.indexOf(b);
     }).map(function(k){return k+(counts[k]>1?' × '+counts[k]:'');}).join(', ');
   }
-  function canEditCard(p){ return isAdmin() && !!p; }
+  function canEditCard(p){ return !!p && (isAdmin() || (isSeller() && sellerCanSee(p) && (p.status==='active' || p.status==='pending'))); }
   function addAuditSafe(action,details){ try { if(typeof addAudit === 'function') addAudit(action,details); } catch(e) { console.warn(e); } }
   function setStatus(msg,isError){ var el=document.getElementById('stockStatus'); if(el){el.textContent=msg || '';el.style.color=isError?'#b42318':'var(--text-light)';} }
 
@@ -1339,7 +1339,6 @@
 
   function openForm(id){
     if(!isAdmin()&&!isSeller()){alert('Нет доступа к созданию карточек.');return;}
-    if(id&&!isAdmin()){alert('Продавцы не могут редактировать существующие карточки.');return;}
     if(!canUse()){alert('Нет сохранённого подтверждённого списка магазинов для офлайн-работы.');return;}
     if(id&&!canWriteOnline()){alert('Редактирование существующей карточки требует проверки актуальных данных сервера.');return;}
     var p=id?products[id]:null;
@@ -1470,7 +1469,8 @@
 
   function save(skipPhoto){
     if(!isAdmin()&&!isSeller()){alert('Нет доступа к созданию карточек.');return;}
-    if(isSeller()&&editingId){alert('Продавцы не могут редактировать существующие карточки.');return;}
+    var existing=editingId?products[editingId]:null;
+    if(existing&&!canEditCard(existing)){alert('Эту карточку нельзя редактировать.');return;}
     var old=editingId?products[editingId]:null;
     if(old&&!canWriteOnline()){var editMessage='Редактирование существующей карточки требует подключения и проверки актуальных данных сервера.';var editBox=document.getElementById('stockSaveError');if(editBox)editBox.textContent=editMessage;else alert(editMessage);return;}
     if(!canUse()) {
