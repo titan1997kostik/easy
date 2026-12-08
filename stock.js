@@ -213,7 +213,12 @@
   }
   function stockLocationName(id){ return String(id)===warehouseId() ? 'Склад хранения' : String(window.STORES[id]||id); }
   function storeDirection(id){ return String(storeDirections[String(id)] || ''); }
-  function visibleStoreIds(){ return typeof getVisibleStoreKeys === 'function' ? getVisibleStoreKeys().map(String) : Object.keys(window.STORES || {}); }
+  function visibleStoreIds(){
+    var ids=typeof getVisibleStoreKeys==='function'?getVisibleStoreKeys().map(String):Object.keys(window.STORES||{});
+    return ids.filter(function(id){
+      return !!(window.STORES||{})[id]&&!(typeof isStoreDeleted==='function'&&isStoreDeleted(id));
+    });
+  }
 
   function canUse(){return !!(user()&&window.deletionLedgersVerifiedOnce===true&&window.STORES&&Object.keys(window.STORES).length>0);}
   function canWriteOnline(){return !!(user()&&navigator.onLine!==false&&window.db&&db.ref&&typeof syncConnected!=='undefined'&&syncConnected===true&&typeof canUseStoreData==='function'&&canUseStoreData());}
@@ -559,12 +564,13 @@
     var d = storeDirection(storeId());
     return !!d && (d === 'mixed' || d === p.direction);
   }
-  function qty(pId,sId){ return Number(balances[String(sId)] && balances[String(sId)][String(pId)] && balances[String(sId)][String(pId)].quantity || 0); }
-  function stockBalanceUnits(productId,locationId){
-    var balance=balances[String(locationId)]&&balances[String(locationId)][String(productId)]||{};
-    var sizeCount=Array.isArray(balance.sizes)?balance.sizes.length:0;
-    return Math.max(qty(productId,locationId),sizeCount);
+  function qty(pId,sId){
+    var balance=balances[String(sId)]&&balances[String(sId)][String(pId)]||{};
+    if(Array.isArray(balance.sizes))return balance.sizes.length;
+    var legacyQuantity=Number(balance.quantity);
+    return Number.isFinite(legacyQuantity)&&legacyQuantity>0?legacyQuantity:0;
   }
+  function stockBalanceUnits(productId,locationId){ return qty(productId,locationId); }
   function saleOptionIssue(product,locationId){
     var sid=String(locationId||'');
     if(visibleStoreIds().map(String).indexOf(sid)===-1)return '';
@@ -1122,9 +1128,17 @@
       if(adminTab==='shops'){
         var activeProducts=allProducts().filter(function(p){return p.status==='active'&&!p.mergedInto;}),activeProductIds=Object.create(null);
         activeProducts.forEach(function(p){activeProductIds[String(p.id)]=true;});
-        var totalUnits=0,totalProducts=activeProducts.length;
-        locations.forEach(function(k){Object.keys(balances[k]||{}).forEach(function(pid){if(activeProductIds[String(pid)])totalUnits+=Number((balances[k][pid]||{}).quantity||0);});});
-        html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px;"><div class="card"><div style="font-size:12px;color:var(--text-light);">Магазинов</div><b style="font-size:24px;">'+stores.length+'</b></div><div class="card"><div style="font-size:12px;color:var(--text-light);">Активных товаров</div><b style="font-size:24px;">'+totalProducts+'</b></div><div class="card"><div style="font-size:12px;color:var(--text-light);">Всего единиц</div><b style="font-size:24px;">'+totalUnits+'</b></div></div>';
+        var totalUnits=0,totalProducts=activeProducts.length,stockedProductIds=Object.create(null);
+        locations.forEach(function(locationId){
+          Object.keys(balances[locationId]||{}).forEach(function(pid){
+            pid=String(pid);if(!activeProductIds[pid])return;
+            var units=stockBalanceUnits(pid,locationId);
+            if(units<=0)return;
+            totalUnits+=units;stockedProductIds[pid]=true;
+          });
+        });
+        var productsWithStock=Object.keys(stockedProductIds).length;
+        html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px;"><div class="card"><div style="font-size:12px;color:var(--text-light);">Магазинов</div><b style="font-size:24px;">'+stores.length+'</b></div><div class="card"><div style="font-size:12px;color:var(--text-light);">Активных карточек</div><b style="font-size:24px;">'+totalProducts+'</b></div><div class="card"><div style="font-size:12px;color:var(--text-light);">Товаров с остатком</div><b style="font-size:24px;">'+productsWithStock+'</b></div><div class="card"><div style="font-size:12px;color:var(--text-light);">Всего единиц</div><b style="font-size:24px;">'+totalUnits+'</b></div></div>';
         html+='<div class="card" style="margin-bottom:14px;"><h3>Выберите магазин или склад хранения</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;"><button type="button" data-stock-select-store="all" class="card" style="text-align:left;cursor:pointer;border:2px solid '+(selectedStoreId==='all'?'var(--primary)':'var(--border)')+';background:'+(selectedStoreId==='all'?'#fff0f5':'var(--card)')+';"><b>📋 Все товары</b><div style="font-size:12px;color:var(--text-light);margin-top:6px;">Полный каталог организации</div><div style="font-size:12px;color:var(--primary);margin-top:8px;">'+(selectedStoreId==='all'?'Выбрано':'Показать все карточки →')+'</div></button>';
         locations.forEach(function(k){var units=Object.keys(balances[k]||{}).reduce(function(sum,pid){return sum+(activeProductIds[String(pid)]?Number((balances[k][pid]||{}).quantity||0):0);},0);var count=Object.keys(balances[k]||{}).filter(function(pid){return activeProductIds[String(pid)]&&Number((balances[k][pid]||{}).quantity||0)>0;}).length;html+='<button type="button" data-stock-select-store="'+esc(k)+'" class="card" style="text-align:left;cursor:pointer;border:2px solid '+(String(k)===String(selectedStoreId)?'var(--primary)':'var(--border)')+';background:'+(String(k)===String(selectedStoreId)?'#fff0f5':'var(--card)')+';"><b>'+(String(k)===warehouseId()?'📦 ':'🏬 ')+esc(stockLocationName(k))+'</b><div style="font-size:12px;color:var(--text-light);margin-top:6px;">'+count+' товаров · '+units+' единиц</div><div style="font-size:12px;color:var(--primary);margin-top:8px;">'+(String(k)===String(selectedStoreId)?'Выбран':'Открыть магазин →')+'</div></button>';});
         if(!stores.length) html+='<div style="color:var(--text-light);">Сначала добавьте магазины в разделе «Магазины».</div>';
@@ -1839,10 +1853,22 @@
   function deleteProduct(id){
     if(!isAdmin()||!canWriteOnline())return;var p=products[id];if(!p)return;
     if(!confirm('Полностью удалить карточку «'+p.name+'» и остатки во всех магазинах? История операций останется для учёта.'))return;
-    var patch={};patch[PRODUCTS_PATH+'/'+id]=null;
-    Object.keys(balances).forEach(function(sid){if(balances[sid]&&balances[sid][id])patch[BALANCES_PATH+'/'+sid+'/'+id]=null;});
-    Object.keys(movements).forEach(function(mid){var m=movements[mid];if(m&&String(m.productId)===String(id))patch[MOVEMENTS_PATH+'/'+mid+'/productName']=p.name;});
-    db.ref().update(patch).then(function(){addAuditSafe('stock_product_delete','Полностью удалена карточка склада: '+p.name);}).catch(function(e){alert('Не удалось удалить карточку: '+e.message);});
+    var locationIds=Object.keys(window.STORES||{}).concat(Object.keys(window.deletedStoreIds||{}),Object.keys(balances||{}),[warehouseId()]);
+    var uniqueLocations=Object.create(null);locationIds=locationIds.map(String).filter(function(sid){if(!sid||uniqueLocations[sid])return false;uniqueLocations[sid]=true;return true;});
+    Promise.all(locationIds.map(function(sid){
+      return db.ref(BALANCES_PATH+'/'+sid+'/'+String(id)).once('value').then(function(snapshot){
+        return snapshot&&snapshot.exists&&snapshot.exists()?sid:'';
+      });
+    })).then(function(foundLocations){
+      var patch={};patch[PRODUCTS_PATH+'/'+id]=null;
+      foundLocations.forEach(function(sid){if(sid)patch[BALANCES_PATH+'/'+sid+'/'+id]=null;});
+      Object.keys(movements).forEach(function(mid){var m=movements[mid];if(m&&String(m.productId)===String(id))patch[MOVEMENTS_PATH+'/'+mid+'/productName']=p.name;});
+      return db.ref().update(patch);
+    }).then(function(){
+      addAuditSafe('stock_product_delete','Полностью удалена карточка склада: '+p.name);
+    }).catch(function(e){
+      alert('Не удалось полностью удалить карточку и её остатки: '+e.message);
+    });
   }
   function moveProduct(id,sourceId,moveOptions){
     if(!isAdmin()||!canWriteOnline())return;
@@ -2615,7 +2641,7 @@
   }
   function getFinancialSummary(averageMarkup){
     if(!isAdmin())return null;
-    var active=allProducts().filter(function(p){return p.status==='active';}),salesByProduct={};
+    var active=allProducts().filter(function(p){return p.status==='active'&&!p.mergedInto;}),salesByProduct={};
     (window.sales||[]).forEach(function(sale){
       if(!sale||!sale.stockProductId||!sale.stockStoreId||sale.returned)return;
       if(sale.stockOrg&&String(sale.stockOrg)!==String(org()))return;
@@ -2632,7 +2658,7 @@
     var markup=averageMarkup!==null&&averageMarkup!==undefined&&Number.isFinite(Number(averageMarkup))?Number(averageMarkup):null;
     var result={units:0,purchase:0,purchaseKnownUnits:0,purchaseUnknownUnits:0,realization:0,realizationKnownUnits:0,realizationMarkupUnits:0,realizationUnknownUnits:0,markup:markup};
     active.forEach(function(p){
-      var pid=String(p.id),units=stockLocationIds().reduce(function(sum,loc){return sum+qty(pid,loc);},0);
+      var pid=String(p.id),units=stockLocationIds().reduce(function(sum,loc){return sum+stockBalanceUnits(pid,loc);},0);
       if(units<=0)return;
       result.units+=units;
       var hasCost=p.purchaseCost!==null&&p.purchaseCost!==undefined&&p.purchaseCost!==''&&Number.isFinite(Number(p.purchaseCost))&&Number(p.purchaseCost)>=0;
