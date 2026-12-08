@@ -1119,7 +1119,7 @@
       return p.direction===activeFilter;
     });
     if(isAdmin() && adminTab==='shops' && selectedStoreId!=='all' && activeFilter!=='error') list=list.filter(function(p){
-      return qty(p.id,selectedStoreId)>0||getPendingSizeReviewRequests().some(function(request){return String(request.productId)===String(p.id)&&String(request.storeId)===String(selectedStoreId);});
+      return stockBalanceUnits(p.id,selectedStoreId)>0||getPendingSizeReviewRequests().some(function(request){return String(request.productId)===String(p.id)&&String(request.storeId)===String(selectedStoreId);});
     });
     if(searchText) list=list.filter(function(p){return stockSearchMatches(searchText,[p.name,p.article,p.category,p.color,p.size,p.brand,p.model]);});
     list.sort(function(a,b){return Number(b.updatedAt||b.createdAt||0)-Number(a.updatedAt||a.createdAt||0);});
@@ -1858,7 +1858,7 @@
   function deleteProduct(id){
     if(!isAdmin()||!canWriteOnline())return;var p=products[id];if(!p)return;
     if(!confirm('Полностью удалить карточку «'+p.name+'» и остатки во всех магазинах? История операций останется для учёта.'))return;
-    var locationIds=Object.keys(window.STORES||{}).concat(Object.keys(window.deletedStoreIds||{}),Object.keys(balances||{}),[warehouseId()]);
+    var locationIds=visibleStoreIds().concat(Object.keys(balances||{}),[warehouseId()]);
     var uniqueLocations=Object.create(null);locationIds=locationIds.map(String).filter(function(sid){if(!sid||uniqueLocations[sid])return false;uniqueLocations[sid]=true;return true;});
     Promise.all(locationIds.map(function(sid){
       return db.ref(BALANCES_PATH+'/'+sid+'/'+String(id)).once('value').then(function(snapshot){
