@@ -161,16 +161,11 @@ async function downloadCloudinaryPhoto(payload) {
   try {
     imageResponse = await fetch(source.href, {
       method: 'GET',
-      redirect: 'follow',
+      redirect: 'manual',
       headers: { Accept: 'image/jpeg,image/png,image/webp', 'Cache-Control': 'no-cache' }
     });
   } catch (error) {
     return { status: 502, body: { error: 'Не удалось получить фотографию из Cloudinary.' } };
-  }
-  let finalUrl;
-  try { finalUrl = new URL(imageResponse.url || source.href); } catch (error) { finalUrl = null; }
-  if (!finalUrl || finalUrl.protocol !== 'https:' || finalUrl.hostname !== 'res.cloudinary.com') {
-    return { status: 403, body: { error: 'Cloudinary перенаправил запрос на недопустимый адрес.' } };
   }
   if (!imageResponse.ok) {
     return { status: imageResponse.status === 404 ? 404 : 502, body: { error: 'Cloudinary не смог отдать фотографию (HTTP ' + imageResponse.status + ').' } };
