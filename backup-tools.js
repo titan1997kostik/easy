@@ -93,31 +93,22 @@ function zipCrc32(bytes){var crc=0xffffffff;for(var i=0;i<bytes.length;i++){crc=
 var zipCrcTable=(function(){var t=new Uint32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
 function zipPut16(v,o,n){v.setUint16(o,n,true);}
 function zipPut32(v,o,n){v.setUint32(o,n>>>0,true);}
-async function zipTransform(bytes,format){
- if(typeof window[format==='compress'?'CompressionStream':'DecompressionStream']!=='function')return null;
- try{
-  var Ctor=window[format==='compress'?'CompressionStream':'DecompressionStream'];
-  var stream=new Blob([bytes]).stream().pipeThrough(new Ctor('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
- }catch(e){return null;}
-}
-async function zipStore(entries){
+function zipStore(entries){
  var locals=[],centrals=[],offset=0;
- for(var i=0;i<entries.length;i++){
-  var entry=entries[i],name=new TextEncoder().encode(entry.name),data=entry.data instanceof Uint8Array?entry.data:new Uint8Array(entry.data),crc=zipCrc32(data);
-  var canDeflate=typeof window.CompressionStream==='function'&&typeof window.DecompressionStream==='function',compressed=canDeflate?await zipTransform(data,'compress'):null,method=compressed&&compressed.length<data.length?8:0,packed=method===8?compressed:data;
-  if(name.length>65535||data.length>0xffffffff||packed.length>0xffffffff||offset>0xffffffff)throw Error('Архив превышает лимит ZIP32 (4 ГБ). Разделите резервную копию или уменьшите её размер.');
+ entries.forEach(function(entry){
+  var name=new TextEncoder().encode(entry.name),data=entry.data instanceof Uint8Array?entry.data:new Uint8Array(entry.data),crc=zipCrc32(data);
+  if(name.length>65535||data.length>0xffffffff||offset>0xffffffff)throw Error('Архив слишком велик для текущего формата ZIP (максимум 4 ГБ).');
   var local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
-  zipPut32(lv,0,0x04034b50);zipPut16(lv,4,20);zipPut16(lv,6,0x0800);zipPut16(lv,8,method);zipPut16(lv,10,0);zipPut16(lv,12,0x21);
-  zipPut32(lv,14,crc);zipPut32(lv,18,packed.length);zipPut32(lv,22,data.length);zipPut16(lv,26,name.length);zipPut16(lv,28,0);local.set(name,30);
-  locals.push(local,packed);
+  zipPut32(lv,0,0x04034b50);zipPut16(lv,4,20);zipPut16(lv,6,0x0800);zipPut16(lv,8,0);zipPut16(lv,10,0);zipPut16(lv,12,0x21);
+  zipPut32(lv,14,crc);zipPut32(lv,18,data.length);zipPut32(lv,22,data.length);zipPut16(lv,26,name.length);zipPut16(lv,28,0);local.set(name,30);
+  locals.push(local,data);
   var central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);
-  zipPut32(cv,0,0x02014b50);zipPut16(cv,4,20);zipPut16(cv,6,20);zipPut16(cv,8,0x0800);zipPut16(cv,10,method);zipPut16(cv,12,0);zipPut16(cv,14,0x21);
-  zipPut32(cv,16,crc);zipPut32(cv,20,packed.length);zipPut32(cv,24,data.length);zipPut16(cv,28,name.length);zipPut16(cv,30,0);zipPut16(cv,32,0);zipPut16(cv,34,0);zipPut16(cv,36,0);zipPut32(cv,38,0);zipPut32(cv,42,offset);central.set(name,46);
-  centrals.push(central);offset+=local.length+packed.length;
- }
+  zipPut32(cv,0,0x02014b50);zipPut16(cv,4,20);zipPut16(cv,6,20);zipPut16(cv,8,0x0800);zipPut16(cv,10,0);zipPut16(cv,12,0);zipPut16(cv,14,0x21);
+  zipPut32(cv,16,crc);zipPut32(cv,20,data.length);zipPut32(cv,24,data.length);zipPut16(cv,28,name.length);zipPut16(cv,30,0);zipPut16(cv,32,0);zipPut16(cv,34,0);zipPut16(cv,36,0);zipPut32(cv,38,0);zipPut32(cv,42,offset);central.set(name,46);
+  centrals.push(central);offset+=local.length+data.length;
+ });
  var centralSize=centrals.reduce(function(n,x){return n+x.length;},0),end=new Uint8Array(22),ev=new DataView(end.buffer);
- if(entries.length>65535||centralSize>0xffffffff||offset>0xffffffff)throw Error('Архив превышает ограничения ZIP32.');
+ if(entries.length>65535||centralSize>0xffffffff||offset>0xffffffff)throw Error('Архив превышает ограничения ZIP.');
  zipPut32(ev,0,0x06054b50);zipPut16(ev,4,0);zipPut16(ev,6,0);zipPut16(ev,8,entries.length);zipPut16(ev,10,entries.length);zipPut32(ev,12,centralSize);zipPut32(ev,16,offset);zipPut16(ev,20,0);
  return new Blob(locals.concat(centrals,[end]),{type:'application/vnd.easy-backup'});
 }
@@ -127,15 +118,13 @@ async function unzipStore(file){
   var sig=view.getUint32(offset,true);if(sig===0x02014b50||sig===0x06054b50)break;
   if(sig!==0x04034b50||offset+30>bytes.length)throw Error('Структура ZIP-архива повреждена.');
   var flags=view.getUint16(offset+6,true),method=view.getUint16(offset+8,true),crc=view.getUint32(offset+14,true),size=view.getUint32(offset+18,true),rawSize=view.getUint32(offset+22,true),nameLen=view.getUint16(offset+26,true),extraLen=view.getUint16(offset+28,true);
-  if((flags&0x0008)!==0||(method!==0&&method!==8))throw Error('Этот ZIP-метод сжатия не поддерживается архиватором EASY.');
+  if((flags&0x0008)!==0||method!==0||size!==rawSize)throw Error('Поддерживается только ZIP-архив EASY без стороннего сжатия.');
   var nameStart=offset+30,nameEnd=nameStart+nameLen,dataStart=nameEnd+extraLen,dataEnd=dataStart+size;
   if(dataEnd>bytes.length||nameEnd>bytes.length)throw Error('Файл архива обрезан.');
   var name=new TextDecoder().decode(bytes.slice(nameStart,nameEnd));
   if(!name||name.indexOf('..')>=0||name.charAt(0)==='/')throw Error('В архиве найден недопустимый путь файла.');
   if(Object.prototype.hasOwnProperty.call(out,name))throw Error('В архиве повторяется имя файла.');
-  var packed=bytes.slice(dataStart,dataEnd),data=method===8?await zipTransform(packed,'decompress'):packed;
-  if(!data)throw Error('Браузер не поддерживает распаковку DEFLATE. Откройте архив в актуальной версии Chrome, Edge, Firefox или Safari.');
-  if(data.length!==rawSize||zipCrc32(data)!==crc)throw Error('Контрольная сумма или размер файла '+name+' не совпали.');
+  var data=bytes.slice(dataStart,dataEnd);if(zipCrc32(data)!==crc)throw Error('Контрольная сумма файла '+name+' не совпала.');
   out[name]=data;offset=dataEnd;files++;if(files>10000)throw Error('В архиве слишком много файлов.');
  }
  if(!out['meta.json']||!out['manifest.json'])throw Error('Это не полный архив EASY Backup.');
@@ -174,22 +163,11 @@ async function getPhotoBytes(ref,credentials){
   if(!result.ok||!json.fileBase64)throw Error(json.error||('Не удалось скачать фото из Yandex Object Storage (HTTP '+result.status+').'));
   var bytes=unb64(json.fileBase64);return {bytes:bytes,contentType:String(json.contentType||'image/jpeg'),size:Number(json.size)||bytes.length};
  }
- if(u.hostname==='res.cloudinary.com'){
-  if(!ref.org)throw Error('Не удалось определить организацию для фотографии '+ref.url+'.');
-  var cloudApi=photoApiUrl();if(!cloudApi)throw Error('Не настроен EASY Photo API для чтения фотографий Cloudinary.');
-  var cloudResult=await fetch(cloudApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'downloadCloudinary',username:credentials.username,password:credentials.password,org:ref.org,url:ref.url})});
-  var cloudJson={};try{cloudJson=await cloudResult.json();}catch(e){}
-  if(!cloudResult.ok||!cloudJson.fileBase64)throw Error(cloudJson.error||('Не удалось скачать фотографию Cloudinary (HTTP '+cloudResult.status+').'));
-  var cloudBytes=unb64(cloudJson.fileBase64),cloudType=String(cloudJson.contentType||'').toLowerCase();
-  if(!/^image\/(jpeg|png|webp)$/.test(cloudType))throw Error('Cloudinary вернул неподдерживаемый формат: '+ref.url);
-  if(!cloudBytes.length||cloudBytes.length>2*1024*1024)throw Error('Фото превышает серверный лимит 2 МБ или пустое: '+ref.url);
-  return {bytes:cloudBytes,contentType:cloudType,size:cloudBytes.length};
- }
  var response=await fetch(ref.url,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store'});
  if(!response.ok||response.type==='opaque')throw Error('Фото недоступно для чтения: '+ref.url);
  var type=String(response.headers.get('content-type')||'').split(';')[0].toLowerCase(),data=new Uint8Array(await response.arrayBuffer());
  if(!/^image\/(jpeg|png|webp)$/.test(type))throw Error('Неизвестный формат изображения: '+ref.url);
- if(!data.length||data.length>2*1024*1024)throw Error('Фото превышает серверный лимит 2 МБ или пустое: '+ref.url);
+ if(!data.length||data.length>2*1024*1024)throw Error('Фото превышает 2 МБ или пустое: '+ref.url);
  if(!ref.org)throw Error('Не удалось определить организацию для фотографии '+ref.url+'.');
  return {bytes:data,contentType:type,size:data.length};
 }
@@ -217,7 +195,7 @@ async function createArchive(onProgress){
  entries.unshift({name:'manifest.json',data:manifestBytes});
  var meta={format:'easy-app-sync-backup',version:4,createdAt:manifest.createdAt,encrypted:false,integrity:'ZIP-CRC32'};
  entries.unshift({name:'meta.json',data:new TextEncoder().encode(JSON.stringify(meta))});
- var blob=await zipStore(entries);
+ var blob=zipStore(entries);
  return {blob:blob,photos:photoManifest.length,databaseBytes:manifestBytes.length,size:blob.size};
 }
 async function downloadBackup(){
@@ -242,7 +220,7 @@ async function verifyBackup(){
    var archive=await decodeArchive(selectedBackup),photos=archive.manifest.photos;
    for(var i=0;i<photos.length;i++){
     var p=photos[i],bytes=archive.entries[p.archivePath];
-    if(bytes.length!==Number(p.size)||!bytes.length||bytes.length>2*1024*1024)throw Error('Размер фотографии не совпадает, она пуста или превышает серверный лимит 2 МБ: '+p.url);
+    if(bytes.length!==Number(p.size)||!bytes.length||bytes.length>2*1024*1024)throw Error('Размер или содержимое фотографии не совпадает: '+p.url);
     if(!/^image\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
     if(typeof onImageBytesValid==='function'&&!onImageBytesValid(bytes,p.contentType))throw Error('Файл фотографии повреждён: '+p.url);
     status('backupStatus','Проверяем фотографии: '+(i+1)+' из '+photos.length+'…',false);
@@ -358,8 +336,9 @@ async function restoreBackup(){
   for(var i=0;i<photos.length;i++){
    b.textContent='Восстанавливаем фотографии '+(i+1)+' из '+photos.length+'…';
    var p=photos[i],bytes=archive.entries[p.archivePath];
-   if(bytes.length!==Number(p.size)||bytes.length>2*1024*1024)throw Error('Размер фотографии не совпадает или превышает серверный лимит 2 МБ: '+p.url);
-    var uploaded=await uploadArchivePhoto(p,bytes,credentials);
+   if(bytes.length!==Number(p.size))throw Error('Размер фотографии в архиве не совпадает: '+p.url);
+   if(bytes.length>2*1024*1024)throw Error('Фотография превышает 2 МБ: '+p.url);
+   var uploaded=await uploadArchivePhoto(p,bytes,credentials);
    urlMap[p.url]=uploaded.url;if(p.key)keyMap[p.key]=uploaded.key;
    status('backupStatus','Фотографии восстановлены: '+(i+1)+' из '+photos.length+'…',false);
   }
