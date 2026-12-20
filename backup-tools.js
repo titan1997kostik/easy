@@ -181,7 +181,7 @@ async function getPhotoBytes(ref,credentials){
   var cloudJson={};try{cloudJson=await cloudResult.json();}catch(e){}
   if(!cloudResult.ok||!cloudJson.fileBase64)throw Error(cloudJson.error||('Не удалось скачать фотографию Cloudinary (HTTP '+cloudResult.status+').'));
   var cloudBytes=unb64(cloudJson.fileBase64),cloudType=String(cloudJson.contentType||'').toLowerCase();
-  if(!/^image\\/(jpeg|png|webp)$/.test(cloudType))throw Error('Cloudinary вернул неподдерживаемый формат: '+ref.url);
+  if(!/^image\/(jpeg|png|webp)$/.test(cloudType))throw Error('Cloudinary вернул неподдерживаемый формат: '+ref.url);
   if(!cloudBytes.length||cloudBytes.length>2*1024*1024)throw Error('Фото превышает серверный лимит 2 МБ или пустое: '+ref.url);
   return {bytes:cloudBytes,contentType:cloudType,size:cloudBytes.length};
  }
