@@ -174,6 +174,17 @@ async function getPhotoBytes(ref,credentials){
   if(!result.ok||!json.fileBase64)throw Error(json.error||('Не удалось скачать фото из Yandex Object Storage (HTTP '+result.status+').'));
   var bytes=unb64(json.fileBase64);return {bytes:bytes,contentType:String(json.contentType||'image/jpeg'),size:Number(json.size)||bytes.length};
  }
+ if(u.hostname==='res.cloudinary.com'){
+  if(!ref.org)throw Error('Не удалось определить организацию для фотографии '+ref.url+'.');
+  var cloudApi=photoApiUrl();if(!cloudApi)throw Error('Не настроен EASY Photo API для чтения фотографий Cloudinary.');
+  var cloudResult=await fetch(cloudApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'downloadCloudinary',username:credentials.username,password:credentials.password,org:ref.org,url:ref.url})});
+  var cloudJson={};try{cloudJson=await cloudResult.json();}catch(e){}
+  if(!cloudResult.ok||!cloudJson.fileBase64)throw Error(cloudJson.error||('Не удалось скачать фотографию Cloudinary (HTTP '+cloudResult.status+').'));
+  var cloudBytes=unb64(cloudJson.fileBase64),cloudType=String(cloudJson.contentType||'').toLowerCase();
+  if(!/^image\\/(jpeg|png|webp)$/.test(cloudType))throw Error('Cloudinary вернул неподдерживаемый формат: '+ref.url);
+  if(!cloudBytes.length||cloudBytes.length>2*1024*1024)throw Error('Фото превышает серверный лимит 2 МБ или пустое: '+ref.url);
+  return {bytes:cloudBytes,contentType:cloudType,size:cloudBytes.length};
+ }
  var response=await fetch(ref.url,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store'});
  if(!response.ok||response.type==='opaque')throw Error('Фото недоступно для чтения: '+ref.url);
  var type=String(response.headers.get('content-type')||'').split(';')[0].toLowerCase(),data=new Uint8Array(await response.arrayBuffer());
