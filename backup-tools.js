@@ -105,7 +105,7 @@ async function zipStore(entries){
  var locals=[],centrals=[],offset=0;
  for(var i=0;i<entries.length;i++){
   var entry=entries[i],name=new TextEncoder().encode(entry.name),data=entry.data instanceof Uint8Array?entry.data:new Uint8Array(entry.data),crc=zipCrc32(data);
-  var compressed=await zipTransform(data,'compress'),method=compressed&&compressed.length<data.length?8:0,packed=method===8?compressed:data;
+  var canDeflate=typeof window.CompressionStream==='function'&&typeof window.DecompressionStream==='function',compressed=canDeflate?await zipTransform(data,'compress'):null,method=compressed&&compressed.length<data.length?8:0,packed=method===8?compressed:data;
   if(name.length>65535||data.length>0xffffffff||packed.length>0xffffffff||offset>0xffffffff)throw Error('Архив превышает лимит ZIP32 (4 ГБ). Разделите резервную копию или уменьшите её размер.');
   var local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
   zipPut32(lv,0,0x04034b50);zipPut16(lv,4,20);zipPut16(lv,6,0x0800);zipPut16(lv,8,method);zipPut16(lv,10,0);zipPut16(lv,12,0x21);
@@ -178,7 +178,7 @@ async function getPhotoBytes(ref,credentials){
  if(!response.ok||response.type==='opaque')throw Error('Фото недоступно для чтения: '+ref.url);
  var type=String(response.headers.get('content-type')||'').split(';')[0].toLowerCase(),data=new Uint8Array(await response.arrayBuffer());
  if(!/^image\/(jpeg|png|webp)$/.test(type))throw Error('Неизвестный формат изображения: '+ref.url);
- if(!data.length)throw Error('Фото пустое: '+ref.url);
+ if(!data.length||data.length>2*1024*1024)throw Error('Фото превышает серверный лимит 2 МБ или пустое: '+ref.url);
  if(!ref.org)throw Error('Не удалось определить организацию для фотографии '+ref.url+'.');
  return {bytes:data,contentType:type,size:data.length};
 }
@@ -231,7 +231,7 @@ async function verifyBackup(){
    var archive=await decodeArchive(selectedBackup),photos=archive.manifest.photos;
    for(var i=0;i<photos.length;i++){
     var p=photos[i],bytes=archive.entries[p.archivePath];
-    if(bytes.length!==Number(p.size)||!bytes.length)throw Error('Размер или содержимое фотографии не совпадает: '+p.url);
+    if(bytes.length!==Number(p.size)||!bytes.length||bytes.length>2*1024*1024)throw Error('Размер фотографии не совпадает, она пуста или превышает серверный лимит 2 МБ: '+p.url);
     if(!/^image\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
     if(typeof onImageBytesValid==='function'&&!onImageBytesValid(bytes,p.contentType))throw Error('Файл фотографии повреждён: '+p.url);
     status('backupStatus','Проверяем фотографии: '+(i+1)+' из '+photos.length+'…',false);
@@ -347,7 +347,7 @@ async function restoreBackup(){
   for(var i=0;i<photos.length;i++){
    b.textContent='Восстанавливаем фотографии '+(i+1)+' из '+photos.length+'…';
    var p=photos[i],bytes=archive.entries[p.archivePath];
-   if(bytes.length!==Number(p.size))throw Error('Размер фотографии в архиве не совпадает: '+p.url);
+   if(bytes.length!==Number(p.size)||bytes.length>2*1024*1024)throw Error('Размер фотографии не совпадает или превышает серверный лимит 2 МБ: '+p.url);
     var uploaded=await uploadArchivePhoto(p,bytes,credentials);
    urlMap[p.url]=uploaded.url;if(p.key)keyMap[p.key]=uploaded.key;
    status('backupStatus','Фотографии восстановлены: '+(i+1)+' из '+photos.length+'…',false);
