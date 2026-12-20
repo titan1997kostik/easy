@@ -141,6 +141,68 @@ async function downloadPhoto(payload) {
   return { status: 200, body: { key, contentType, size: file.length, fileBase64: file.toString('base64') } };
 }
 
+async function downloadCloudinaryPhoto(payload) {
+  const auth = await authenticateUpload(payload);
+  if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
+
+  let source;
+  try {
+    source = new URL(String(payload.url || ''));
+  } catch (error) {
+    return { status: 400, body: { error: 'Некорректная ссылка Cloudinary.' } };
+  }
+  if (source.protocol !== 'https:' || source.hostname !== 'res.cloudinary.com' ||
+      source.port || source.username || source.password ||
+      !/^\/[a-zA-Z0-9_-]{1,80}\/image\/upload\//.test(source.pathname)) {
+    return { status: 403, body: { error: 'Разрешено скачивать только изображения из Cloudinary.' } };
+  }
+
+  let imageResponse;
+  try {
+    imageResponse = await fetch(source.href, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { Accept: 'image/jpeg,image/png,image/webp', 'Cache-Control': 'no-cache' }
+    });
+  } catch (error) {
+    return { status: 502, body: { error: 'Не удалось получить фотографию из Cloudinary.' } };
+  }
+  if (!imageResponse.ok) {
+    return { status: imageResponse.status === 404 ? 404 : 502, body: { error: 'Cloudinary не смог отдать фотографию (HTTP ' + imageResponse.status + ').' } };
+  }
+  const contentType = String(imageResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!MIME_EXTENSIONS[contentType]) {
+    return { status: 415, body: { error: 'Cloudinary вернул неподдерживаемый тип файла.' } };
+  }
+  const declaredLength = Number(imageResponse.headers.get('content-length') || 0);
+  if (declaredLength > MAX_FILE_BYTES) {
+    return { status: 413, body: { error: 'Размер фотографии Cloudinary превышает допустимые 2 МБ.' } };
+  }
+  if (!imageResponse.body) {
+    return { status: 502, body: { error: 'Cloudinary вернул пустой ответ.' } };
+  }
+  const reader = imageResponse.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > MAX_FILE_BYTES) {
+        await reader.cancel();
+        return { status: 413, body: { error: 'Размер фотографии Cloudinary превышает допустимые 2 МБ.' } };
+      }
+      chunks.push(Buffer.from(part.value));
+    }
+  } catch (error) {
+    return { status: 502, body: { error: 'Не удалось полностью прочитать фотографию Cloudinary.' } };
+  }
+  const file = Buffer.concat(chunks, total);
+  if (!file.length) return { status: 422, body: { error: 'Cloudinary вернул пустую фотографию.' } };
+  return { status: 200, body: { contentType, size: file.length, fileBase64: file.toString('base64') } };
+}
+
 async function uploadPhoto(payload, context) {
   const contentType = String(payload.contentType || '').toLowerCase();
   const extension = MIME_EXTENSIONS[contentType];
@@ -220,7 +282,9 @@ exports.main = async function main(event, context) {
   try {
     const result = payload.action === 'download'
       ? await downloadPhoto(payload)
-      : await uploadPhoto(payload, context || {});
+      : payload.action === 'downloadCloudinary'
+        ? await downloadCloudinaryPhoto(payload)
+        : await uploadPhoto(payload, context || {});
     return response(result.status, result.body, origin);
   } catch (error) {
     console.error('Photo upload failed:', error && error.stack ? error.stack : error);
