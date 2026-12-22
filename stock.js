@@ -1972,26 +1972,32 @@
     modal.querySelector('#stockMoveConfirm').addEventListener('click',function(){
       var button=modal.querySelector('#stockMoveConfirm');
       try{
-        var moving=selectedSizes(),target=String(modal.querySelector('#stockMoveTarget').value||'');
+        var mode=modal.querySelector('input[name="stockMoveMode"]:checked');
+        var moveAll=!mode||mode.value==='all';
+        var moving=moveAll?[]:selectedSizes();
+        var target=String(modal.querySelector('#stockMoveTarget').value||'');
         if(!targets.includes(target))throw new Error('Выберите корректное место назначения.');
-        if(!moving.length)throw new Error('Укажите количество для перемещения.');
-        if(moving.length>sourceSizes.length)throw new Error('Нельзя переместить больше остатка.');
-        var remaining=sourceSizes.slice();
-        moving.forEach(function(size){
-          var index=remaining.indexOf(size);
-          if(index<0)throw new Error('Остаток изменился. Обновите карточку и повторите перемещение.');
-          remaining.splice(index,1);
-        });
+        if(!moveAll&&!moving.length)throw new Error('Укажите количество для перемещения.');
         button.disabled=true;button.textContent='Перемещаем…';
         var transferError=null,transferTime=Date.now();
         db.ref(BALANCES_PATH).transaction(function(allBalances){
+          transferError=null;
           allBalances=allBalances||{};
           var liveSource=allBalances[source]&&allBalances[source][String(id)]||{};
           var liveSourceSizes=Array.isArray(liveSource.sizes)?liveSource.sizes.map(String):[];
+          // "Весь остаток" определяется внутри транзакции, а не по снимку при открытии окна.
+          var movingNow=moveAll?liveSourceSizes.slice():moving.slice();
+          if(!movingNow.length){
+            transferError='В выбранном месте больше нет товара для перемещения.';
+            return;
+          }
           var liveRemaining=liveSourceSizes.slice();
-          for(var moveIndex=0;moveIndex<moving.length;moveIndex++){
-            var liveIndex=liveRemaining.indexOf(moving[moveIndex]);
-            if(liveIndex<0){transferError='Остаток изменился или товара уже недостаточно. Обновите карточку и повторите.';return;}
+          for(var moveIndex=0;moveIndex<movingNow.length;moveIndex++){
+            var liveIndex=liveRemaining.indexOf(movingNow[moveIndex]);
+            if(liveIndex<0){
+              transferError='Выбранного количества уже нет в остатке. Обновите карточку и повторите перемещение.';
+              return;
+            }
             liveRemaining.splice(liveIndex,1);
           }
           var liveTarget=allBalances[target]&&allBalances[target][String(id)]||{};
@@ -2000,11 +2006,12 @@
           nextBalances[source]=Object.assign({},allBalances[source]||{});
           nextBalances[target]=Object.assign({},allBalances[target]||{});
           nextBalances[source][String(id)]=Object.assign({},liveSource,{quantity:liveRemaining.length,sizes:liveRemaining,updatedAt:transferTime});
-          nextBalances[target][String(id)]=Object.assign({},liveTarget,{quantity:liveTargetSizes.length+moving.length,sizes:liveTargetSizes.concat(moving),updatedAt:transferTime});
+          var nextTargetSizes=liveTargetSizes.concat(movingNow);
+          nextBalances[target][String(id)]=Object.assign({},liveTarget,{quantity:nextTargetSizes.length,sizes:nextTargetSizes,updatedAt:transferTime});
           return nextBalances;
         },undefined,false).then(function(result){
           if(!result.committed)throw new Error(transferError||'Перемещение не выполнено. Остатки не изменены.');
-          close();render();alert('Перемещение выполнено: '+moving.length+' шт. ('+sizeLabel(moving)+').');
+          close();render();alert('Перемещение выполнено. Остатки в обоих местах обновлены.');
         }).catch(function(error){
           button.disabled=false;button.textContent='Переместить';
           alert('Не удалось переместить товар: '+(error&&error.message||error));
