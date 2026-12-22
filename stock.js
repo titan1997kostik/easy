@@ -1988,10 +1988,20 @@
           if(!initialBalances||!initialBalances[source]||!initialBalances[source][String(id)]){
             throw new Error('Не удалось загрузить остаток выбранного магазина из Firebase. Обновите страницу и повторите перемещение.');
           }
+          // Firebase may call the updater once with an empty local cache even
+          // after the preceding once('value') has fetched the parent node. Seed only
+          // that first local attempt from the fetched snapshot. RTDB's transaction
+          // hash check will reject a stale seed and rerun the updater with server data.
+          var transactionFirstAttempt=true;
           var transactionPromise=db.ref(BALANCES_PATH).transaction(function(allBalances){
             transferError=null;
+            var isFirstAttempt=transactionFirstAttempt;
+            transactionFirstAttempt=false;
+            if(isFirstAttempt&&(!allBalances||!allBalances[source]||!allBalances[source][String(id)])){
+              allBalances=initialBalances;
+            }
             if(!allBalances||!allBalances[source]||!allBalances[source][String(id)]){
-              transferError='Firebase не передал актуальные остатки магазинов в транзакцию. Проверьте права доступа к общим остаткам и повторите.';
+              transferError='В транзакции Firebase отсутствует выбранный магазин или карточка товара. Обновите страницу; если ошибка повторится, проверьте структуру stock_balances_data.';
               return;
             }
             var liveSource=allBalances[source][String(id)]||{};
