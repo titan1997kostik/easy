@@ -200,7 +200,7 @@
     return queryTokens.every(function(q){
       return candidateTokens.some(function(c){
         if(/^\d+$/.test(q)||/^\d+$/.test(c))return q===c;
-        return c===q||c.indexOf(q)===0||q.indexOf(c)===0;
+        return c===q||c.indexOf(q)===0;
       });
     });
   }
