@@ -1980,38 +1980,51 @@
         if(!moveAll&&!moving.length)throw new Error('Укажите количество для перемещения.');
         button.disabled=true;button.textContent='Перемещаем…';
         var transferError=null,transferTime=Date.now();
-        db.ref(BALANCES_PATH).transaction(function(allBalances){
-          transferError=null;
-          allBalances=allBalances||{};
-          var liveSource=allBalances[source]&&allBalances[source][String(id)]||{};
-          var liveSourceSizes=Array.isArray(liveSource.sizes)?liveSource.sizes.map(String):[];
-          // "Весь остаток" определяется внутри транзакции, а не по снимку при открытии окна.
-          var movingNow=moveAll?liveSourceSizes.slice():moving.slice();
-          if(!movingNow.length){
-            transferError='В выбранном месте больше нет товара для перемещения.';
-            return;
+        // The UI listens to each location separately. Prime the parent cache before
+        // transacting on the whole balances tree, otherwise RTDB may invoke the
+        // transaction updater with null even though individual locations are loaded.
+        db.ref(BALANCES_PATH).once('value').then(function(initialSnapshot){
+          var initialBalances=initialSnapshot&&initialSnapshot.val?initialSnapshot.val():null;
+          if(!initialBalances||!initialBalances[source]||!initialBalances[source][String(id)]){
+            throw new Error('Не удалось загрузить остаток выбранного магазина из Firebase. Обновите страницу и повторите перемещение.');
           }
-          var liveRemaining=liveSourceSizes.slice();
-          for(var moveIndex=0;moveIndex<movingNow.length;moveIndex++){
-            var liveIndex=liveRemaining.indexOf(movingNow[moveIndex]);
-            if(liveIndex<0){
-              transferError='Выбранного количества уже нет в остатке. Обновите карточку и повторите перемещение.';
+          var transactionPromise=db.ref(BALANCES_PATH).transaction(function(allBalances){
+            transferError=null;
+            if(!allBalances||!allBalances[source]||!allBalances[source][String(id)]){
+              transferError='Firebase не передал актуальные остатки магазинов в транзакцию. Проверьте права доступа к общим остаткам и повторите.';
               return;
             }
-            liveRemaining.splice(liveIndex,1);
-          }
-          var liveTarget=allBalances[target]&&allBalances[target][String(id)]||{};
-          var liveTargetSizes=Array.isArray(liveTarget.sizes)?liveTarget.sizes.map(String):[];
-          var nextBalances=Object.assign({},allBalances);
-          nextBalances[source]=Object.assign({},allBalances[source]||{});
-          nextBalances[target]=Object.assign({},allBalances[target]||{});
-          nextBalances[source][String(id)]=Object.assign({},liveSource,{quantity:liveRemaining.length,sizes:liveRemaining,updatedAt:transferTime});
-          var nextTargetSizes=liveTargetSizes.concat(movingNow);
-          nextBalances[target][String(id)]=Object.assign({},liveTarget,{quantity:nextTargetSizes.length,sizes:nextTargetSizes,updatedAt:transferTime});
-          return nextBalances;
-        },undefined,false).then(function(result){
-          if(!result.committed)throw new Error(transferError||'Перемещение не выполнено. Остатки не изменены.');
-          close();render();alert('Перемещение выполнено. Остатки в обоих местах обновлены.');
+            var liveSource=allBalances[source][String(id)]||{};
+            var liveSourceSizes=Array.isArray(liveSource.sizes)?liveSource.sizes.map(String):[];
+            // "Весь остаток" определяется внутри транзакции, а не по снимку при открытии окна.
+            var movingNow=moveAll?liveSourceSizes.slice():moving.slice();
+            if(!movingNow.length){
+              transferError='В Firebase у выбранного магазина нет списка размеров (sizes), хотя карточка показывает остаток. Обновите страницу; если ошибка повторится, нужна проверка структуры данных и правил доступа.';
+              return;
+            }
+            var liveRemaining=liveSourceSizes.slice();
+            for(var moveIndex=0;moveIndex<movingNow.length;moveIndex++){
+              var liveIndex=liveRemaining.indexOf(movingNow[moveIndex]);
+              if(liveIndex<0){
+                transferError='Выбранного количества уже нет в остатке. Обновите карточку и повторите перемещение.';
+                return;
+              }
+              liveRemaining.splice(liveIndex,1);
+            }
+            var liveTarget=allBalances[target]&&allBalances[target][String(id)]||{};
+            var liveTargetSizes=Array.isArray(liveTarget.sizes)?liveTarget.sizes.map(String):[];
+            var nextBalances=Object.assign({},allBalances);
+            nextBalances[source]=Object.assign({},allBalances[source]||{});
+            nextBalances[target]=Object.assign({},allBalances[target]||{});
+            nextBalances[source][String(id)]=Object.assign({},liveSource,{quantity:liveRemaining.length,sizes:liveRemaining,updatedAt:transferTime});
+            var nextTargetSizes=liveTargetSizes.concat(movingNow);
+            nextBalances[target][String(id)]=Object.assign({},liveTarget,{quantity:nextTargetSizes.length,sizes:nextTargetSizes,updatedAt:transferTime});
+            return nextBalances;
+          },undefined,false);
+          return transactionPromise.then(function(result){
+            if(!result.committed)throw new Error(transferError||'Перемещение не выполнено. Остатки не изменены.');
+            close();render();alert('Перемещение выполнено. Остатки в обоих местах обновлены.');
+          });
         }).catch(function(error){
           button.disabled=false;button.textContent='Переместить';
           alert('Не удалось переместить товар: '+(error&&error.message||error));
