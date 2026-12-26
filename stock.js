@@ -50,6 +50,7 @@
   var stockLocalCacheScope = '', stockLocalCacheLoaded = false, stockCacheSavedAt = 0;
   var stockRenderTimer = null;
   var stockViewDirty = true;
+  var stockSubscriptionScope = '';
   var stockOfflineOps = Object.create(null), stockOfflineOpsReady = false, stockOfflineDbPromise = null, stockOfflineFlushInProgress = false;
   var sizeReviewRequests = Object.create(null), sizeReviewCacheScope = '', sizeReviewLoadError = '';
   var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1';
@@ -828,9 +829,30 @@
   }
   function syncStockSubscriptions(){
     if(!user())return;
+    var scope=org();
+    // Organization-scoped listeners must be recreated after changing the
+    // super-admin organization. Resetting loaded flags while keeping old
+    // listeners leaves balances/directions permanently marked as not loaded.
+    if(stockSubscriptionScope!==scope){
+      stopSizeReviewSync();
+      Object.keys(refs).forEach(function(name){
+        if(refs[name]&&refListeners[name])refs[name].off('value',refListeners[name]);
+      });
+      Object.keys(balanceRefs).forEach(function(id){
+        if(balanceRefs[id]&&balanceListeners[id])balanceRefs[id].off('value',balanceListeners[id]);
+      });
+      refs={};refListeners={};
+      balanceRefs=Object.create(null);balanceListeners=Object.create(null);balanceLoadedById=Object.create(null);
+      products={};balances={};movements={};storeDirections={};
+      productScope='';movementScope='';productsQueryFallback=false;movementsQueryFallback=false;
+      loaded={products:false,balances:false,movements:false,directions:false};
+      stockLoadErrors={products:'',balances:Object.create(null),movements:'',directions:''};
+      stockSubscriptionScope=scope;
+      stockViewDirty=true;
+      replenishmentCache=Object.create(null);replenishmentCacheRevision++;
+    }
     restoreStockCache();
     if(!window.db||!db.ref){render();return;}
-    var scope=org();
     if(refs.products&&productScope!==scope){
       refs.products.off('value',refListeners.products);
       delete refs.products;delete refListeners.products;
@@ -855,6 +877,7 @@
     });
     refs={};refListeners={};
     balanceRefs=Object.create(null);balanceListeners=Object.create(null);balanceLoadedById=Object.create(null);
+    stockSubscriptionScope='';
     products={};balances={};movements={};storeDirections={};
     productScope='';movementScope='';productsQueryFallback=false;movementsQueryFallback=false;
     loaded.products=false;loaded.balances=false;loaded.movements=false;loaded.directions=false;
