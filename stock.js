@@ -1775,6 +1775,17 @@
       });
     });
   }
+  function reconcileSizeReviewRequestFromSnapshot(requestId,cachedRequest,store,productId,snapshot){
+    var fresh=snapshot&&snapshot.val?snapshot.val()||{}:{};
+    balances[String(store)]=stockObj(balances[String(store)]);
+    balances[String(store)][String(productId)]=fresh;
+    // The Firebase snapshot is authoritative. Drop the stale cached row first;
+    // syncSizeReviewRequestsFromBalances will re-add any genuinely pending request.
+    delete sizeReviewRequests[String(requestId)];
+    syncSizeReviewRequestsFromBalances();
+    saveStockCache();saveSizeReviewRequestsLocal(org());render();
+    return fresh;
+  }
   function stockReviewSizeChange(requestId,action){
     if(!isAdmin()){alert('Проверять изменения размеров может только администратор.');return;}
     if(!canWriteOnline()){alert('Для подтверждения изменения размеров подключитесь к Firebase и дождитесь проверки актуальных данных.');return;}
@@ -1798,7 +1809,9 @@
         if(String(last.requestToken||'')===String(cachedRequest.requestToken||'')&&String(last.status||'')==='approved'&&last.reviewMovementPending===true&&action==='approve'){
           return finishApprovedSizeReview(cachedRequest,store,productId,snapshot);
         }
-        throw new Error('Заявка уже обработана или больше не актуальна. Обновите список проверок.');
+        reconcileSizeReviewRequestFromSnapshot(requestId,cachedRequest,store,productId,snapshot);
+        alert('Заявка уже обработана или больше не актуальна. Список обновлён по данным Firebase.');
+        return false;
       }
       if(action==='reject'){
         if(['pending','needs_update'].indexOf(String(request.status||''))===-1)throw new Error('Эта заявка уже подтверждена или обработана.');
@@ -1813,7 +1826,11 @@
           delete next.pendingSizeReview;
           return next;
         },undefined,false).then(function(result){
-          if(!result||!result.committed)throw new Error('Заявка уже изменилась на другом устройстве. Обновите список.');
+          if(!result||!result.committed){
+            reconcileSizeReviewRequestFromSnapshot(requestId,cachedRequest,store,productId,result&&result.snapshot);
+            alert('Заявка изменилась на другом устройстве. Список обновлён по актуальным данным.');
+            return false;
+          }
           var saved=result.snapshot&&result.snapshot.val?result.snapshot.val()||{}:{};
           balances[store]=stockObj(balances[store]);balances[store][productId]=saved;
           syncSizeReviewRequestsFromBalances();saveStockCache();
@@ -1847,7 +1864,11 @@
         next.lastSizeReview=Object.assign({},approved,{status:'approved',reviewMovementPending:true});
         return next;
       },undefined,false).then(function(result){
-        if(!result||!result.committed)throw new Error('Заявка уже изменилась на другом устройстве. Обновите список проверок.');
+        if(!result||!result.committed){
+          reconcileSizeReviewRequestFromSnapshot(requestId,cachedRequest,store,productId,result&&result.snapshot);
+          alert('Заявка изменилась на другом устройстве. Список обновлён по актуальным данным.');
+          return false;
+        }
         var saved=result.snapshot&&result.snapshot.val?result.snapshot.val()||{}:{};
         var approvedRequest=saved.pendingSizeReview;
         if(approvedRequest&&String(approvedRequest.status||'')==='needs_update'){
