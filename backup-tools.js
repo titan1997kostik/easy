@@ -18,15 +18,15 @@ function addNav(){if(!rootAdmin())return true;var side=document.querySelector('#
  return true;}
 function build(){if(!rootAdmin())return true;var host=document.querySelector('#workspaceShell .workspace-content');if(!host)return false;if(el('workspacePage-backup')){page=el('workspacePage-backup');return true;}
  page=document.createElement('section');page.id='workspacePage-backup';page.className='workspace-page';
- page.innerHTML='<div class="page-heading"><div><h2>Автономные резервные копии</h2><p>Полный переносимый архив EASY: база данных и оригинальные файлы фотографий</p></div></div>'+
- '<section class="card"><h3>Создать полный архив</h3><p class="analytics-help">Один файл .easybackup содержит полный снимок Firebase Realtime Database и сами файлы фотографий, а не только ссылки на облако. Архив не требует пароля и открывается как обычный ZIP-файл.</p>'+
- '<button class="btn btn-success" id="backupDownloadButton" type="button">↓ Скачать автономный архив</button>'+
- '<div id="backupProgressPanel" hidden style="margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong id="backupProgressTitle">Подготовка</strong><span id="backupProgressPercent">0%</span></div><progress id="backupProgressBar" max="100" value="0" style="width:100%;height:12px;margin:9px 0"></progress><p id="backupProgressText" class="analytics-help" style="margin:0">Ожидание запуска</p></div><p class="analytics-help">В архив входят полный снимок Firebase и оригиналы фотографий. Фотографии скачиваются партиями по 20 файлов, одновременно обрабатываются не более 4 файлов. При временной ошибке выполняются повторные попытки.</p>'+
+ page.innerHTML='<div class="page-heading"><div><h2>Автономные резервные копии</h2><p>Полный снимок базы EASY без фотографий</p></div></div>'+
+ '<section class="card"><h3>Создать архив базы</h3><p class="analytics-help">Один файл .easybackup содержит полный снимок Firebase Realtime Database. Фотографии не скачиваются и не входят в архив; их можно загрузить отдельно. Архив открывается как ZIP-файл.</p>'+
+ '<button class="btn btn-success" id="backupDownloadButton" type="button">↓ Скачать архив базы</button>'+
+ '<div id="backupProgressPanel" hidden style="margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong id="backupProgressTitle">Подготовка</strong><span id="backupProgressPercent">0%</span></div><progress id="backupProgressBar" max="100" value="0" style="width:100%;height:12px;margin:9px 0"></progress><p id="backupProgressText" class="analytics-help" style="margin:0">Ожидание запуска</p></div><p class="analytics-help">В архив входят полный снимок Firebase и оригиналы фотографий. Фотографии не включаются в резервную копию. Это исключает ошибки доступа к фотохранилищу.</p>'+
  '<hr style="border:0;border-top:1px solid var(--border);margin:18px 0">'+
- '<h3>Восстановить из архива</h3><p class="analytics-help">Выберите ранее созданный .easybackup-файл. Сначала EASY проверит целостность архива и фотографии. При восстановлении фотографии будут загружены в Yandex Object Storage, затем будет заменена база Firebase. Перед этим скачивается отдельная страховочная копия.</p>'+
+ '<h3>Восстановить из архива</h3><p class="analytics-help">Выберите ранее созданный .easybackup-файл. EASY проверит целостность архива, затем восстановит базу Firebase. Фотографии не затрагиваются и при необходимости загружаются отдельно. Перед восстановлением скачивается страховочная копия базы.</p>'+
  '<div class="form-group"><label for="backupFileInput">Файл архива</label><input id="backupFileInput" type="file" accept=".easybackup,.zip,.json,application/zip,application/json"></div>'+
  '<p id="backupFileLabel" class="analytics-help"></p>'+
- '<div id="backupRestorePanel" hidden style="gap:8px;flex-wrap:wrap"><button class="btn btn-secondary" id="backupVerifyButton" type="button">Проверить архив и фотографии</button><button class="btn btn-danger" id="backupRestoreButton" type="button" disabled>Восстановить данные и фотографии</button></div>'+
+ '<div id="backupRestorePanel" hidden style="gap:8px;flex-wrap:wrap"><button class="btn btn-secondary" id="backupVerifyButton" type="button">Проверить архив</button><button class="btn btn-danger" id="backupRestoreButton" type="button" disabled>Восстановить базу</button></div>'+
  '<p id="backupStatus" class="analytics-help" role="status" aria-live="polite"></p>'+
  '<div style="margin-top:14px;padding:12px;border-radius:10px;background:var(--bg);font-size:13px"><strong>Важно перед созданием копии</strong><ul style="margin:7px 0 0 18px"><li>Все устройства пользователей должны быть онлайн и завершить синхронизацию.</li><li>Локальные изменения, которые ещё не отправлены в Firebase, не входят в общий снимок.</li><li>Не выключайте приложение и не закрывайте вкладку до сообщения об окончании.</li></ul></div></section>';
  host.appendChild(page);el('backupDownloadButton').addEventListener('click',downloadBackup);el('backupFileInput').addEventListener('change',selectBackup);el('backupVerifyButton').addEventListener('click',verifyBackup);el('backupRestoreButton').addEventListener('click',restoreBackup);return true;}function buildImport(){if(!admin())return true;var sale=document.querySelector('#workspacePage-sale .sale-entry-card');if(!sale)return false;if(el('historyImportCard'))return true;
@@ -186,55 +186,14 @@ async function createArchive(onProgress){
  var otherPending=await countGeneralPendingQueues();
  if(otherPending>0)throw Error('На этом устройстве обнаружено '+otherPending+' записей в локальных очередях EASY. Дождитесь синхронизации продаж, смен, закупок и других изменений, затем повторите.');
  if(typeof onProgress==='function')onProgress(0,0,{phase:'database',message:'Получаем полный снимок Firebase…'});
- var data=await snapshot(),refs=collectPhotoRefs(data),credentials=currentCredentials(),entries=[],photoManifest=new Array(refs.length);
- var batchSize=20,concurrency=4,total=refs.length,done=0,batchCount=Math.ceil(total/batchSize);
- for(var batch=0;batch<batchCount;batch++){
-  var first=batch*batchSize,last=Math.min(first+batchSize,total),tasks=[];
-  for(var i=first;i<last;i++)(function(index){
-   tasks.push(function(){return retryPhotoTask(async function(){
-    var ref=refs[index],photo=await getPhotoBytes(ref,credentials),extension=photo.contentType==='image/png'?'png':photo.contentType==='image/webp'?'webp':'jpg';
-    var fileName='photos/'+String(index+1).padStart(6,'0')+'.'+extension;
-    return {name:fileName,data:photo.bytes,manifest:{url:ref.url,key:ref.key,org:ref.org,productId:ref.productId,archivePath:fileName,contentType:photo.contentType,size:photo.size}};
-   },refs[index].url).then(function(result){
-    photoManifest[index]=result.manifest;entries.push({name:result.name,data:result.data});done++;
-    if(typeof onProgress==='function')onProgress(done,total,{phase:'photos',batch:batch+1,batches:batchCount,photo:refs[index]});
-   });});
-  })(i);
-  for(var offset=0;offset<tasks.length;offset+=concurrency)await Promise.all(tasks.slice(offset,offset+concurrency).map(function(run){return run();}));
- }
- var manifest={format:'easy-app-sync-backup',version:4,createdAt:new Date().toISOString(),database:data,photos:photoManifest};
+ var data=await snapshot(),createdAt=new Date().toISOString();
+ var manifest={format:'easy-app-sync-backup',version:5,createdAt:createdAt,database:data,photos:[]};
  var manifestBytes=new TextEncoder().encode(JSON.stringify(manifest));
- entries.unshift({name:'manifest.json',data:manifestBytes});
- var meta={format:'easy-app-sync-backup',version:4,createdAt:manifest.createdAt,encrypted:false,integrity:'ZIP-CRC32',databaseScope:'firebase-root',photoCount:photoManifest.length};
- entries.unshift({name:'meta.json',data:new TextEncoder().encode(JSON.stringify(meta))});
- if(typeof onProgress==='function')onProgress(total,total,{phase:'archive',message:'Фотографии скачаны. Собираем ZIP-архив…'});
- var blob=zipStore(entries);
- return {blob:blob,photos:photoManifest.length,databaseBytes:manifestBytes.length,size:blob.size};
+ var meta={format:'easy-app-sync-backup',version:5,createdAt:createdAt,encrypted:false,integrity:'ZIP-CRC32',databaseScope:'firebase-root',photoCount:0,photosIncluded:false};
+ var blob=zipStore([{name:'meta.json',data:new TextEncoder().encode(JSON.stringify(meta))},{name:'manifest.json',data:manifestBytes}]);
+ if(typeof onProgress==='function')onProgress(1,1,{phase:'archive',message:'Архив базы без фотографий готов.'});
+ return {blob:blob,photos:0,databaseBytes:manifestBytes.length,size:blob.size};
 }
-async function downloadBackup(){
- if(!rootAdmin()){status('backupStatus','Создавать архивы может только главный администратор.',true);return;}
- var b=el('backupDownloadButton'),panel=el('backupProgressPanel'),bar=el('backupProgressBar'),pct=el('backupProgressPercent'),title=el('backupProgressTitle'),detail=el('backupProgressText');
- try{
-  b.disabled=true;b.textContent='Собираем данные и фотографии…';
-  if(panel)panel.hidden=false;if(bar)bar.value=0;if(pct)pct.textContent='0%';if(title)title.textContent='Подготовка копии';if(detail)detail.textContent='Проверяем синхронизацию и получаем полный снимок Firebase…';
-  status('backupStatus','Подготавливаем полную резервную копию…',false);
-  var result=await createArchive(function(done,total,info){
-   if(info&&info.phase==='database'){if(title)title.textContent='Снимок базы данных';if(detail)detail.textContent=info.message;return;}
-   if(info&&info.phase==='archive'){if(title)title.textContent='Формирование архива';if(detail)detail.textContent=info.message;if(bar)bar.value=100;if(pct)pct.textContent='100%';return;}
-   var percent=total?Math.round(done/total*100):100;
-   if(bar)bar.value=percent;if(pct)pct.textContent=percent+'%';
-   if(title)title.textContent='Скачивание фотографий';
-   if(detail)detail.textContent='Партия '+(info&&info.batch||0)+' из '+(info&&info.batches||0)+' · успешно скачано '+done+' из '+total+(info&&info.photo?' · последняя: '+String(info.photo.productId||'товар'):'');
-   status('backupStatus','Скачиваем фотографии: '+done+' из '+total+'.',false);
-  });
-  saveBlob(result.blob,nowName('EASY-полная-копия-'));
-  if(title)title.textContent='Копия готова';if(detail)detail.textContent='В архив включены все данные Firebase и '+result.photos+' файлов фотографий.';
-  if(bar)bar.value=100;if(pct)pct.textContent='100%';
-  status('backupStatus','Готово. В архив включены все данные Firebase и '+result.photos+' файлов фотографий. Размер: '+(result.size/1024/1024).toFixed(1)+' МБ.',false);
- }catch(e){if(title)title.textContent='Не удалось создать копию';if(detail)detail.textContent=e.message||'Ошибка создания архива.';status('backupStatus',e.message||'Ошибка создания архива.',true);}
- finally{if(b){b.disabled=false;b.textContent='↓ Скачать автономный архив';}}
-}
-function selectBackup(e){selectedBackup=e.target.files&&e.target.files[0]||null;selectedBackupVerified=false;el('backupRestorePanel').hidden=!selectedBackup;el('backupRestoreButton').disabled=true;el('backupFileLabel').textContent=selectedBackup?(selectedBackup.name+' · '+(selectedBackup.size/1024/1024).toFixed(2)+' МБ'):'';status('backupStatus',selectedBackup?'Файл выбран. Сначала проверьте архив и его фотографии.':'',false);}
 async function verifyBackup(){
  if(!selectedBackup){status('backupStatus','Сначала выберите файл.',true);return;}
  var verifyButton=el('backupVerifyButton'),restoreButton=el('backupRestoreButton');
@@ -246,138 +205,66 @@ async function verifyBackup(){
    for(var i=0;i<photos.length;i++){
     var p=photos[i],bytes=archive.entries[p.archivePath];
     if(bytes.length!==Number(p.size)||!bytes.length||bytes.length>2*1024*1024)throw Error('Размер или содержимое фотографии не совпадает: '+p.url);
-    if(!/^image\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
+    if(!/^image\\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
     if(typeof onImageBytesValid==='function'&&!onImageBytesValid(bytes,p.contentType))throw Error('Файл фотографии повреждён: '+p.url);
-    status('backupStatus','Проверяем фотографии: '+(i+1)+' из '+photos.length+'…',false);
    }
-   selectedBackupVerified=true;restoreButton.disabled=false;
-   status('backupStatus','Архив исправен. База Firebase и '+photos.length+' файлов фотографий успешно проверены. Ничего в EASY не изменено.',false);
+   selectedBackupVerified=true;restoreButton.disabled=false;status('backupStatus','Архив базы исправен. Встроенных фотографий: '+photos.length+'.',false);
   }else{
    var parsed=JSON.parse(await selectedBackup.text());
    if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===2&&parsed.encrypted===false&&parsed.data&&typeof parsed.data==='object'&&!Array.isArray(parsed.data)){
-    selectedBackupVerified=true;restoreButton.disabled=false;
-    status('backupStatus','Старый JSON-архив базы проверен. В нём нет встроенных фотографий; восстановление зависит от прежних ссылок.',false);
+    selectedBackupVerified=true;restoreButton.disabled=false;status('backupStatus','Старый JSON-архив базы проверен. Фото в нём не хранятся.',false);
    }else if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===1&&parsed.encryption){
     var legacyPass=window.prompt('Это старая зашифрованная копия. Введите прежний пароль архива:');
     if(!legacyPass)throw Error('Проверка отменена.');
-    await decrypt(parsed,legacyPass);selectedBackupVerified=true;restoreButton.disabled=false;
-    status('backupStatus','Старый зашифрованный JSON-архив проверен. В нём нет встроенных фотографий.',false);
+    await decrypt(parsed,legacyPass);selectedBackupVerified=true;restoreButton.disabled=false;status('backupStatus','Старый зашифрованный JSON-архив проверен. Фото в нём не хранятся.',false);
    }else throw Error('Формат резервной копии не распознан.');
   }
  }catch(e){selectedBackupVerified=false;restoreButton.disabled=true;status('backupStatus',e.message||'Проверка архива не удалась.',true);}
- finally{verifyButton.disabled=false;verifyButton.textContent='Проверить архив и фотографии';}
+ finally{verifyButton.disabled=false;verifyButton.textContent='Проверить архив';}
 }
 async function decodeArchive(file){
  var entries=await unzipStore(file),meta;
  try{meta=JSON.parse(new TextDecoder().decode(entries['meta.json']));}catch(e){throw Error('Не удалось прочитать метаданные архива.');}
- if(!meta||meta.format!=='easy-app-sync-backup'||meta.version!==4||meta.encrypted!==false||meta.integrity!=='ZIP-CRC32')throw Error('Версия или формат архива не поддерживаются.');
+ if(!meta||meta.format!=='easy-app-sync-backup'||![4,5].includes(meta.version)||meta.encrypted!==false||meta.integrity!=='ZIP-CRC32')throw Error('Версия или формат архива не поддерживаются.');
  var manifest;
  try{manifest=JSON.parse(new TextDecoder().decode(entries['manifest.json']));}catch(e){throw Error('Содержимое архива повреждено.');}
- if(!manifest||manifest.format!=='easy-app-sync-backup'||manifest.version!==4||!manifest.database||typeof manifest.database!=='object'||Array.isArray(manifest.database)||!Array.isArray(manifest.photos))throw Error('Архив не содержит полного снимка EASY.');
- manifest.photos.forEach(function(p){if(!p||!p.archivePath||!entries[p.archivePath]||!p.url||!p.org||!p.productId)throw Error('В архиве отсутствует файл одной из фотографий.');});
+ if(!manifest||manifest.format!=='easy-app-sync-backup'||manifest.version!==meta.version||![4,5].includes(manifest.version)||!manifest.database||typeof manifest.database!=='object'||Array.isArray(manifest.database)||!Array.isArray(manifest.photos))throw Error('Архив не содержит полного снимка EASY.');
+ manifest.photos.forEach(function(p){if(!p||!p.archivePath||!entries[p.archivePath]||!p.url)throw Error('В архиве отсутствует файл одной из фотографий.');});
  return {manifest:manifest,entries:entries};
-}
-
-function onImageBytesValid(bytes,contentType){
- if(contentType==='image/jpeg')return bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
- if(contentType==='image/png')return bytes.length>=8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47&&bytes[4]===0x0d&&bytes[5]===0x0a&&bytes[6]===0x1a&&bytes[7]===0x0a;
- if(contentType==='image/webp')return bytes.length>=12&&String.fromCharCode.apply(null,bytes.slice(0,4))==='RIFF'&&String.fromCharCode.apply(null,bytes.slice(8,12))==='WEBP';
- return false;
-}
-function replacePhotoReferences(value,urlMap,keyMap){
- if(!value||typeof value!=='object')return;
- Object.keys(value).forEach(function(k){
-  var v=value[k];
-  if(typeof v==='string'){
-   if(Object.prototype.hasOwnProperty.call(urlMap,v))value[k]=urlMap[v];
-   else if(k==='photoKey'&&Object.prototype.hasOwnProperty.call(keyMap,v))value[k]=keyMap[v];
-  }else if(v&&typeof v==='object')replacePhotoReferences(v,urlMap,keyMap);
- });
-}
-
-async function clearRestoredDeviceCaches(){
- try{localStorage.clear();}catch(e){}
- try{sessionStorage.clear();}catch(e){}
- function clearDbStore(name,storeName){
-  return new Promise(function(resolve){
-   if(!window.indexedDB){resolve();return;}
-   var request,created=false;
-   try{request=indexedDB.open(name);}catch(e){resolve();return;}
-   request.onupgradeneeded=function(){created=true;};
-   request.onerror=request.onblocked=function(){resolve();};
-   request.onsuccess=function(){
-    var database=request.result;
-    if(created||!database.objectStoreNames.contains(storeName)){
-     database.close();if(created){try{indexedDB.deleteDatabase(name);}catch(e){}}resolve();return;
-    }
-    try{
-     var tx=database.transaction([storeName],'readwrite');tx.objectStore(storeName).clear();
-     tx.oncomplete=function(){database.close();resolve();};
-     tx.onerror=tx.onabort=function(){database.close();resolve();};
-    }catch(e){database.close();resolve();}
-   };
-  });
- }
- await Promise.all([clearDbStore('EasyAppSyncOfflineQueue','outbox'),clearDbStore('EasyStockOfflineOperations','operations')]);
- if(window.caches&&typeof caches.keys==='function'){
-  try{var keys=await caches.keys();await Promise.all(keys.filter(function(k){return k.indexOf('easy-app-sync-')===0;}).map(function(k){return caches.delete(k);}));}catch(e){}
- }
-}
-async function uploadArchivePhoto(photo,bytes,credentials){
- var api=photoApiUrl();if(!api)throw Error('Не настроен EASY Photo API для восстановления фотографий.');
- var response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:credentials.username,password:credentials.password,org:photo.org,productId:photo.productId,contentType:photo.contentType,fileBase64:b64(bytes)})});
- var result={};try{result=await response.json();}catch(e){}
- if(!response.ok||!result.url||!result.key)throw Error(result.error||('Не удалось восстановить фотографию (HTTP '+response.status+').'));
- return result;
 }
 async function restoreBackup(){
  if(!rootAdmin()){status('backupStatus','Восстановление доступно только главному администратору.',true);return;}
  if(!selectedBackup){status('backupStatus','Сначала выберите файл.',true);return;}
- if(!selectedBackupVerified){status('backupStatus','Сначала нажмите «Проверить архив и фотографии».',true);return;}
+ if(!selectedBackupVerified){status('backupStatus','Сначала нажмите «Проверить архив».',true);return;}
  if(window.syncConnected!==true){status('backupStatus','Нет подтверждённого подключения к Firebase.',true);return;}
  var b=el('backupRestoreButton');
  try{
   b.disabled=true;b.textContent='Проверяем архив…';
-  var prefixBuffer=await selectedBackup.slice(0,4).arrayBuffer(),prefix=new Uint8Array(prefixBuffer),restored=null,photos=[],archive=null,legacy=false;
+  var prefixBuffer=await selectedBackup.slice(0,4).arrayBuffer(),prefix=new Uint8Array(prefixBuffer),restored=null;
   if(prefix.length===4&&prefix[0]===0x50&&prefix[1]===0x4b){
-   archive=await decodeArchive(selectedBackup);restored=archive.manifest.database;photos=archive.manifest.photos;
+   var archive=await decodeArchive(selectedBackup);restored=archive.manifest.database;
+   if(archive.manifest.photos.length)throw Error('Этот архив содержит фотографии. Для восстановления используйте прежнюю версию EASY с поддержкой фотоархивов.');
   }else{
    var parsed=JSON.parse(await selectedBackup.text());
-   if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===2&&parsed.encrypted===false&&parsed.data&&typeof parsed.data==='object'&&!Array.isArray(parsed.data)){
-    restored=parsed.data;legacy=true;
-   }else if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===1&&parsed.encryption){
+   if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===2&&parsed.encrypted===false&&parsed.data&&typeof parsed.data==='object'&&!Array.isArray(parsed.data))restored=parsed.data;
+   else if(parsed&&parsed.format==='easy-app-sync-backup'&&parsed.version===1&&parsed.encryption){
     var legacyPass=window.prompt('Это старая зашифрованная копия. Введите прежний пароль архива:');
     if(!legacyPass)throw Error('Восстановление отменено.');
-    restored=await decrypt(parsed,legacyPass);legacy=true;
+    restored=await decrypt(parsed,legacyPass);
    }else throw Error('Формат резервной копии не распознан.');
   }
-  if(legacy&&!confirm('Это старый архив базы данных без встроенных файлов фотографий. Фото останутся зависимыми от прежних ссылок на облако. Продолжить восстановление?'))return;
-  if(!confirm('ВНИМАНИЕ: будет полностью заменена вся база Firebase. '+photos.length+' фотографий будут заново загружены в Yandex Object Storage. Текущая база и доступные фотографии сначала сохранятся в отдельный страховочный архив без пароля. Продолжить?'))return;
-  b.textContent='Создаём страховочный архив…';
-  var safety=await createArchive(function(done,total){status('backupStatus','Страховочная копия: фотографии '+done+' из '+total+'…',false);});
+  if(!confirm('ВНИМАНИЕ: будет полностью заменена вся база Firebase. Фотографии не входят в этот архив и не будут загружаться или изменяться. Текущая база сначала сохранится в отдельный страховочный архив без фотографий. Продолжить?'))return;
+  b.textContent='Создаём страховочный архив базы…';
+  var safety=await createArchive(function(){status('backupStatus','Создаём страховочную копию базы…',false);});
   saveBlob(safety.blob,nowName('EASY-перед-восстановлением-'));
-  if(!confirm('Страховочный архив сформирован и отправлен на скачивание. Проверьте, что файл EASY-перед-восстановлением сохранён в загрузках. Только после проверки нажмите OK для продолжения восстановления.'))return;
-  var urlMap=Object.create(null),keyMap=Object.create(null),credentials=currentCredentials();
-  var restoreBatchSize=20,restoreConcurrency=3,restoreBatches=Math.ceil(photos.length/restoreBatchSize),restoredPhotos=0;
-  for(var batch=0;batch<restoreBatches;batch++){
-   var batchStart=batch*restoreBatchSize,batchEnd=Math.min(batchStart+restoreBatchSize,photos.length),restoreTasks=[];
-   for(var i=batchStart;i<batchEnd;i++)(function(index){
-    restoreTasks.push(function(){var p=photos[index],bytes=archive.entries[p.archivePath];return retryPhotoTask(async function(){
-     if(bytes.length!==Number(p.size))throw Error('Размер фотографии в архиве не совпадает: '+p.url);
-     if(bytes.length>2*1024*1024)throw Error('Фотография превышает 2 МБ: '+p.url);
-     return await uploadArchivePhoto(p,bytes,credentials);
-    },p.url).then(function(uploaded){urlMap[p.url]=uploaded.url;if(p.key)keyMap[p.key]=uploaded.key;restoredPhotos++;b.textContent='Восстанавливаем фотографии '+restoredPhotos+' из '+photos.length+'…';status('backupStatus','Партия '+(batch+1)+' из '+restoreBatches+'. Фотографии восстановлены: '+restoredPhotos+' из '+photos.length+'…',false);});});
-   })(i);
-   for(var offset=0;offset<restoreTasks.length;offset+=restoreConcurrency)await Promise.all(restoreTasks.slice(offset,offset+restoreConcurrency).map(function(run){return run();}));
-  }
-  replacePhotoReferences(restored,urlMap,keyMap);
+  if(!confirm('Страховочный архив базы сформирован и отправлен на скачивание. Проверьте, что файл сохранён. Только после проверки нажмите OK для продолжения восстановления.'))return;
   b.textContent='Восстанавливаем базу Firebase…';
   await db().ref('/').set(restored);
   try{await clearRestoredDeviceCaches();}catch(cacheError){console.warn('Не удалось полностью очистить локальные кэши после восстановления:',cacheError);}
-  status('backupStatus','Восстановление завершено. Данные Firebase и '+photos.length+' фотографий возвращены. Для защиты от смешивания старых кэшей приложение сбросит локальную сессию; войдите снова.',false);
+  status('backupStatus','Восстановление базы завершено. Фотографии не включались в архив и не изменялись. Если файлы фото потеряны, их можно загрузить отдельно. Локальная сессия будет сброшена; войдите снова.',false);
   setTimeout(function(){window.location.reload();},1800);
  }catch(e){status('backupStatus',e.message||'Восстановление не удалось.',true);}
- finally{b.disabled=false;b.textContent='Восстановить данные и фотографии';}
+ finally{b.disabled=false;b.textContent='Восстановить базу';}
 }
 function dateHeader(s,y){s=String(s||'').trim().toLowerCase().replace(/[\\,;]+$/,'');var m=s.match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/),d,mo,yr;if(m){d=+m[1];mo=+m[2];yr=m[3]?+m[3]:y;if(yr<100)yr+=2000;}else{m=s.match(/^(\d{1,2})\s+([а-яё]+)(?:\s+(\d{4}))?$/);if(!m||!months[m[2]])return '';d=+m[1];mo=months[m[2]];yr=m[3]?+m[3]:y;}var dt=new Date(yr,mo-1,d);return dt.getFullYear()===yr&&dt.getMonth()===mo-1&&dt.getDate()===d?yr+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'):'';}
 function paymentOf(s){s=String(s||'').toLowerCase();if(/нал.*без\s*чека/.test(s))return 'Наличные без чека';if(/нал.*с\s*чеком/.test(s))return 'Наличные с чеком';if(/перевод/.test(s))return 'Перевод';if(/сбп|\bqr\b|qr[- ]?код/.test(s))return 'СБП';if(/карт/.test(s))return 'Карта';return '';}
