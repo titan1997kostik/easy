@@ -12645,6 +12645,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     var communityGameLoadError=false;
     var communityAchievementSyncInProgress=Object.create(null);
     var communityAchievementNotificationBaseline=null;
+    var communityAchievementSettingsKey='';
     var communityMessagesRef=null;
     var communityMessagesListener=null;
     var communityMessagesPath='';
@@ -12731,13 +12732,44 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       if(name.indexOf('сергиев посад')!==-1&&name.indexOf('крос')!==-1)return 'equal';
       return '';
     }
+    function getCommunityAchievementStoreSettings(storeId){
+      var all=communityGameStateByUser&&communityGameStateByUser._achievementSettings||{};
+      var saved=all&&all[String(storeId||'')];
+      return saved&&typeof saved==='object'?saved:null;
+    }
+    function getCommunityAchievementItemsForUser(user){
+      var stats=getCommunityAchievementStats(user),settings=getCommunityAchievementStoreSettings(user&&user.store);
+      var group=stats.storeGroup||'equal';
+      return communityStatusCatalog.filter(function(item){return item.achievementMetric&&(!item.achievementStoreGroup||item.achievementStoreGroup===group);}).map(function(item){
+        var copy=Object.assign({},item);
+        var values=settings&&Array.isArray(settings[copy.achievementMetric])?settings[copy.achievementMetric]:null;
+        if(values&&values.length){var level=Number(String(copy.id).split('-').pop())-1;if(copy.achievementMetric==='tenure')level=[1,3,6,12,24,36,60].indexOf(Number(copy.achievementThreshold));if(level>=0&&level<values.length&&Number(values[level])>0)copy.achievementThreshold=Number(values[level]);}
+        copy.achievementStoreId=String(user&&user.store||'');
+        return copy;
+      });
+    }
+    function saveCommunityAchievementStoreSettings(storeId,values,button){
+      if(!window.currentUser||typeof window.isSuperAdmin!=='function'||!window.isSuperAdmin(window.currentUser)||typeof db==='undefined'||!db.ref)return;
+      var clean={};
+      ['revenue','count','daily','tenure'].forEach(function(metric){clean[metric]=(values[metric]||[]).map(function(v){return Math.max(1,Math.round(Number(v)||1));});});
+      if(clean.revenue.length!==7||clean.count.length!==7||clean.daily.length!==7||clean.tenure.length!==7){alert('Для каждого критерия нужно заполнить 7 уровней.');return;}
+      if(['revenue','count','daily','tenure'].some(function(metric){return clean[metric].some(function(v,i){return i>0&&v<=clean[metric][i-1];});})){alert('Каждый следующий уровень должен быть больше предыдущего.');return;}
+      var path='community_game_data/'+communitySafeKey(getCommunityOrgKey())+'/_achievementSettings/'+communitySafeKey(storeId);
+      if(button){button.disabled=true;button.textContent='Сохранение…';}
+      db.ref(path).set(clean).then(function(){
+        if(!communityGameStateByUser._achievementSettings)communityGameStateByUser._achievementSettings={};
+        communityGameStateByUser._achievementSettings[String(storeId)]=clean;
+        if(button){button.disabled=false;button.textContent='Сохранено';}
+        renderAchievementsPage();
+      }).catch(function(error){if(button){button.disabled=false;button.textContent='Сохранить планки';}alert('Не удалось сохранить планки: '+String(error&&error.message||error));});
+    }
     function getCommunityAchievementStats(user){
       var result={revenue:0,count:0,daily:0,tenure:0,storeGroup:'',storeLabel:'',hireDate:String(user&&user.hireDate||'')};
       if(!user||user.id==null||user.role==='admin')return result;
       var userId=String(user.id),username=String(user.username||'');
       var group=getCommunityAchievementStoreGroup(user.store,(window.STORES||{})[String(user.store||'')]);
-      result.storeGroup=group;result.storeLabel=group&&communityAchievementThresholds[group]?communityAchievementThresholds[group].label:'';
-      if(group){
+      result.storeGroup=group||'equal';result.storeId=String(user.store||'');result.storeLabel=(group&&communityAchievementThresholds[group]?communityAchievementThresholds[group].label:'Индивидуальные достижения магазина');
+      if(true){
         var byDay=Object.create(null),returnStateBySale=Object.create(null);
         (returnEvents||[]).forEach(function(event){
           if(!event||event.saleId==null)return;
@@ -12753,7 +12785,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
           if(typeof window.isStoreDeleted==='function'&&window.isStoreDeleted(sale.storeId))return;
           if(typeof window.isRecordBeforeStoreReset==='function'&&window.isRecordBeforeStoreReset(sale))return;
           if(sale.storeId!=null&&typeof window.getStoreOrg==='function'&&String(window.getStoreOrg(sale.storeId))!==String(user.org||getCommunityOrgKey()))return;
-          if(getCommunityAchievementStoreGroup(sale.storeId,sale.storeName)!==group)return;
+          if(sale.storeId!=null&&String(sale.storeId)!==String(user.store||''))return;
+          if(sale.storeId==null&&getCommunityAchievementStoreGroup('',sale.storeName)!==group)return;
           var sellerId=String(sale.sellerId||sale.shiftUserId||'');
           var matches=sellerId?sellerId===userId:(!sale.sellerId&&!sale.shiftUserId&&!!username&&String(sale.sellerUsername||'')===username);
           if(!matches)return;
@@ -12775,7 +12808,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       var metric=String(item&&item.achievementMetric||''),goal=Number(item&&item.achievementThreshold)||0;
       var gameState=getCommunityUserGameState(user&&user.id);
       if(gameState.achievements&&gameState.achievements[item.id])return {current:goal,goal:goal,unit:metric==='revenue'?'₽':metric==='tenure'?'мес.':'поз.',unlocked:true,percent:100,remaining:0};
-      if(item&&item.achievementStoreGroup&&stats.storeGroup!==item.achievementStoreGroup)return {current:0,goal:goal,unit:metric==='revenue'?'₽':metric==='tenure'?'мес.':'поз.',unlocked:false,percent:0,remaining:goal};
+      if(item&&item.achievementStoreId&&String(stats.storeId||'')!==String(item.achievementStoreId))return {current:0,goal:goal,unit:metric==='revenue'?'₽':metric==='tenure'?'мес.':'поз.',unlocked:false,percent:0,remaining:goal};
       var current=metric&&stats?Number(stats[metric])||0:0;
       var unit=metric==='revenue'?'₽':metric==='count'||metric==='daily'?'поз.':metric==='tenure'?'мес.':'';
       return {current:current,goal:goal,unit:unit,unlocked:!!(goal>0&&current>=goal),percent:goal>0?Math.min(100,Math.max(0,current/goal*100)):0,remaining:Math.max(0,goal-current)};
@@ -13114,8 +13147,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       if(!user||!window.currentUser||String(user.id)!==String(window.currentUser.id)||typeof db==='undefined'||!db.ref||communityGameLoadError)return;
       var userId=String(user.id),existing=state&&state.achievements&&typeof state.achievements==='object'?state.achievements:{};
       var pending=[];
-      communityStatusCatalog.forEach(function(item){
-        if(!item.achievementMetric||(item.achievementStoreGroup&&item.achievementStoreGroup!==stats.storeGroup)||existing[item.id])return;
+      getCommunityAchievementItemsForUser(user).forEach(function(item){
+        if(!item.achievementMetric||existing[item.id])return;
         if(getCommunityAchievementProgress(user,item,stats).unlocked)pending.push(item);
       });
       if(!pending.length||communityAchievementSyncInProgress[userId])return;
@@ -13297,12 +13330,42 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       var members=isAdmin?getCommunityMembers().filter(function(user){return user.role!=='admin';}):[window.currentUser];
       if(!members.length){var empty=document.createElement('div');empty.className='card';empty.textContent='Пока нет сотрудников для отображения достижений.';host.appendChild(empty);return;}
       var metrics=[{id:'revenue',title:'Выручка за всё время'},{id:'count',title:'Проданные позиции за всё время'},{id:'daily',title:'Рекорд продаж за день'},{id:'tenure',title:'Стаж работы'}];
+      if(window.currentUser&&typeof window.isSuperAdmin==='function'&&window.isSuperAdmin(window.currentUser)){
+        var settingsCard=document.createElement('section');settingsCard.className='card';settingsCard.style.marginBottom='16px';
+        var settingsTitle=document.createElement('h3');settingsTitle.textContent='Настройка планок достижений по магазинам';settingsCard.appendChild(settingsTitle);
+        var storeSelect=document.createElement('select');storeSelect.className='form-control';storeSelect.style.cssText='width:100%;margin:8px 0 12px;';
+        var storeKeys=typeof window.getVisibleStoreKeys==='function'?window.getVisibleStoreKeys():Object.keys(window.STORES||{});
+        storeKeys.forEach(function(key){var option=document.createElement('option');option.value=String(key);option.textContent=String((window.STORES||{})[key]||key);storeSelect.appendChild(option);});
+        if(storeKeys.length){
+          var editor=document.createElement('div');settingsCard.appendChild(storeSelect);settingsCard.appendChild(editor);
+          function drawStoreEditor(){
+            editor.textContent='';
+            var key=storeSelect.value,group=getCommunityAchievementStoreGroup(key,(window.STORES||{})[key])||'equal';
+            var defaults=communityAchievementThresholds[group]||communityAchievementThresholds.equal;
+            var saved=getCommunityAchievementStoreSettings(key)||{};
+            var values={revenue:(saved.revenue||defaults.revenue).slice(),count:(saved.count||defaults.count).slice(),daily:(saved.daily||defaults.daily).slice(),tenure:(saved.tenure||[1,3,6,12,24,36,60]).slice()};
+            [{id:'revenue',label:'Выручка (₽)'},{id:'count',label:'Количество продаж'},{id:'daily',label:'Рекорд за день'},{id:'tenure',label:'Стаж (месяцев)'}].forEach(function(metric){
+              var wrap=document.createElement('div');wrap.style.cssText='margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px;';
+              var label=document.createElement('strong');label.textContent=metric.label;wrap.appendChild(label);
+              var row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:8px;';
+              values[metric.id].forEach(function(value,index){var input=document.createElement('input');input.type='number';input.min='1';input.step='1';input.value=String(value);input.className='form-control';input.title='Уровень '+(index+1);input.setAttribute('aria-label',metric.label+', уровень '+(index+1));input.style.minWidth='0';input.addEventListener('input',function(){values[metric.id][index]=Number(input.value);});row.appendChild(input);});
+              wrap.appendChild(row);editor.appendChild(wrap);
+            });
+            var save=document.createElement('button');save.type='button';save.className='btn btn-primary';save.textContent='Сохранить планки магазина';
+            save.addEventListener('click',function(){saveCommunityAchievementStoreSettings(key,values,save);});
+            editor.appendChild(save);
+            var note=document.createElement('p');note.style.cssText='font-size:12px;color:var(--text-light);margin-top:8px;';note.textContent='Семь уровней для каждого критерия. Новые значения применятся ко всем сотрудникам выбранного магазина; уже полученные награды сохранятся.';editor.appendChild(note);
+          }
+          storeSelect.addEventListener('change',drawStoreEditor);drawStoreEditor();
+        }else{var noStores=document.createElement('p');noStores.textContent='В выбранной организации пока нет магазинов.';settingsCard.appendChild(noStores);}
+        host.appendChild(settingsCard);
+      }
       members.forEach(function(user){
         var stats=getCommunityAchievementStats(user),card=document.createElement('section');card.className='card';card.style.marginBottom='16px';
         if(isAdmin){var person=document.createElement('div');person.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;';var name=document.createElement('h3');name.style.cssText='border:0;padding:0;margin:0;';name.textContent=String(user.name||user.username||'Сотрудник');var store=document.createElement('span');store.style.cssText='font-size:12px;color:var(--text-light);';store.textContent=getCommunityStoreLabel(user);person.appendChild(name);person.appendChild(store);card.appendChild(person);}
         else{var heading=document.createElement('h3');heading.style.cssText='border:0;padding:0;margin:0 0 16px;';heading.textContent='Мои достижения';card.appendChild(heading);}
         metrics.forEach(function(metric){
-          var items=communityStatusCatalog.filter(function(item){return item.achievementMetric===metric.id&&(!item.achievementStoreGroup||item.achievementStoreGroup===stats.storeGroup);});
+          var items=getCommunityAchievementItemsForUser(user).filter(function(item){return item.achievementMetric===metric.id;});
           if(!items.length){var unavailable=document.createElement('p');unavailable.style.cssText='font-size:12px;color:var(--text-light);margin:8px 0 16px;';unavailable.textContent=metric.id==='tenure'?'Укажи дату начала работы в профиле сотрудника.':'Для этого магазина не настроены достижения.';card.appendChild(unavailable);return;}
           var opened=[],locked=[];
           items.forEach(function(item){var result=getCommunityAchievementProgress(user,item,stats);(result.unlocked?opened:locked).push({item:item,result:result});});
@@ -13346,8 +13409,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       host.textContent='';
       if(!user||user.role!=='seller'){host.style.display='none';return;}
       var stats=getCommunityAchievementStats(user),bestByMetric=Object.create(null),earnedItems=[];
-      communityStatusCatalog.forEach(function(item){
-        if(!item.achievementMetric||(item.achievementStoreGroup&&item.achievementStoreGroup!==stats.storeGroup))return;
+      getCommunityAchievementItemsForUser(user).forEach(function(item){
+        if(!item.achievementMetric)return;
         var result=getCommunityAchievementProgress(user,item,stats);
         if(!result.unlocked)return;
         var metric=String(item.achievementMetric);
