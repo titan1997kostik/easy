@@ -205,7 +205,7 @@ async function verifyBackup(){
    for(var i=0;i<photos.length;i++){
     var p=photos[i],bytes=archive.entries[p.archivePath];
     if(bytes.length!==Number(p.size)||!bytes.length||bytes.length>2*1024*1024)throw Error('Размер или содержимое фотографии не совпадает: '+p.url);
-    if(!/^image\\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
+    if(!/^image\/(jpeg|png|webp)$/.test(String(p.contentType||'')))throw Error('Неподдерживаемый тип фотографии в архиве: '+p.contentType);
     if(typeof onImageBytesValid==='function'&&!onImageBytesValid(bytes,p.contentType))throw Error('Файл фотографии повреждён: '+p.url);
    }
    selectedBackupVerified=true;restoreButton.disabled=false;status('backupStatus','Архив базы исправен. Встроенных фотографий: '+photos.length+'.',false);
