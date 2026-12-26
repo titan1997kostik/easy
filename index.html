@@ -12721,7 +12721,9 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       return communityStatusCatalog.find(function(item){return item.id===String(statusId||'');})||null;
     }
     function getCommunityAchievementStoreGroup(storeId,storeName){
-      var name=String(storeName||((window.STORES||{})[String(storeId||'')])||'').toLocaleLowerCase('ru-RU');
+      var stores=window.STORES||{};
+      var rawName=storeName||stores[String(storeId||'')]||storeId||'';
+      var name=String(rawName).toLocaleLowerCase('ru-RU').replace(/^\\s*\\d+\\s*[.):-]?\\s*/,'').replace(/ё/g,'е').replace(/\\s+/g,' ').trim();
       if(name.indexOf('твер')!==-1&&(name.indexOf('изи')!==-1||name.indexOf('easy')!==-1))return 'tver';
       if(name.indexOf('дубн')!==-1&&name.indexOf('крос')!==-1)return 'dubna';
       if(name.indexOf('клин')!==-1&&(name.indexOf('изи')!==-1||name.indexOf('easy')!==-1||name.indexOf('крос')!==-1))return 'equal';
