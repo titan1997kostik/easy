@@ -12745,6 +12745,11 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
         var values=settings&&Array.isArray(settings[copy.achievementMetric])?settings[copy.achievementMetric]:null;
         if(values&&values.length){var level=Number(String(copy.id).split('-').pop())-1;if(copy.achievementMetric==='tenure')level=[1,3,6,12,24,36,60].indexOf(Number(copy.achievementThreshold));if(level>=0&&level<values.length&&Number(values[level])>0)copy.achievementThreshold=Number(values[level]);}
         copy.achievementStoreId=String(user&&user.store||'');
+        var metricTitle=copy.achievementMetric==='revenue'?'Выручка':copy.achievementMetric==='count'?'Продажи':copy.achievementMetric==='daily'?'Рекорд за день':'Стаж';
+        var unit=copy.achievementMetric==='revenue'?' ₽':copy.achievementMetric==='tenure'?' мес.':' поз.';
+        var shown=copy.achievementMetric==='tenure'?communityTenureText(Number(copy.achievementThreshold)||0):(Number(copy.achievementThreshold)||0).toLocaleString('ru-RU')+unit;
+        copy.title=copy.achievementMetric==='tenure'?'Стаж · '+shown:metricTitle+' · уровень '+(Number(String(copy.id).split('-').pop())||1);
+        copy.description=metricTitle+': '+shown+'.';
         return copy;
       });
     }
