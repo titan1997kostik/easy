@@ -1929,24 +1929,61 @@
       return false;
     });
   }
+  function productDeletionLocationIds(scope){
+    // Include archived/hidden stores too: visibleStoreIds() deliberately excludes them.
+    var ids=Object.keys(window.STORES||{}).concat(Object.keys(window.STORE_ORGS||{}));
+    ids=ids.filter(function(sid){
+      var storeOrg=typeof getStoreOrg==='function'?String(getStoreOrg(sid)||'mine'):'mine';
+      return storeOrg===String(scope);
+    });
+    ids.push('warehouse__'+String(scope));
+    var seen=Object.create(null);
+    return ids.map(String).filter(function(sid){
+      if(!sid||seen[sid])return false;
+      seen[sid]=true;return true;
+    });
+  }
   function deleteProduct(id){
-    if(!isAdmin()||!canWriteOnline())return;var p=products[id];if(!p)return;
-    if(!confirm('Полностью удалить карточку «'+p.name+'» и остатки во всех магазинах? История операций останется для учёта.'))return;
-    var locationIds=visibleStoreIds().concat(Object.keys(balances||{}),[warehouseId()]);
-    var uniqueLocations=Object.create(null);locationIds=locationIds.map(String).filter(function(sid){if(!sid||uniqueLocations[sid])return false;uniqueLocations[sid]=true;return true;});
-    Promise.all(locationIds.map(function(sid){
-      return db.ref(BALANCES_PATH+'/'+sid+'/'+String(id)).once('value').then(function(snapshot){
-        return snapshot&&snapshot.exists&&snapshot.exists()?sid:'';
-      });
-    })).then(function(foundLocations){
+    if(!isAdmin()||!canWriteOnline())return;
+    id=String(id);var p=products[id],scope=org();
+    if(!p||String(p.org||'mine')!==String(scope)){
+      alert('Карточка не относится к выбранной организации. Обновите склад и повторите.');
+      return;
+    }
+    var name=String(p.name||id);
+    if(!confirm('Полностью удалить карточку «'+name+'» и её остатки во всех магазинах, включая скрытые и удалённые, и на складе хранения этой организации? История операций останется для учёта. Фотография во внешнем хранилище автоматически не удаляется.'))return;
+    var locationIds=productDeletionLocationIds(scope);
+    var productRef=db.ref(PRODUCTS_PATH+'/'+id);
+    Promise.all([
+      productRef.once('value'),
+      Promise.all(locationIds.map(function(sid){
+        return db.ref(BALANCES_PATH+'/'+sid+'/'+id).once('value').then(function(snapshot){
+          return snapshot&&snapshot.exists&&snapshot.exists()?sid:'';
+        });
+      }))
+    ]).then(function(results){
+      var liveProduct=results[0]&&results[0].val?results[0].val():null;
+      if(!liveProduct||String(liveProduct.org||'mine')!==String(scope)){
+        throw new Error('Карточка уже удалена или принадлежит другой организации.');
+      }
       var patch={};patch[PRODUCTS_PATH+'/'+id]=null;
-      foundLocations.forEach(function(sid){if(sid)patch[BALANCES_PATH+'/'+sid+'/'+id]=null;});
-      Object.keys(movements).forEach(function(mid){var m=movements[mid];if(m&&String(m.productId)===String(id))patch[MOVEMENTS_PATH+'/'+mid+'/productName']=p.name;});
-      return db.ref().update(patch);
-    }).then(function(){
-      addAuditSafe('stock_product_delete','Полностью удалена карточка склада: '+p.name);
+      results[1].forEach(function(sid){if(sid)patch[BALANCES_PATH+'/'+sid+'/'+id]=null;});
+      // Preserve the movement ledger; retain a stable product name for old entries.
+      Object.keys(movements).forEach(function(mid){
+        var m=movements[mid];
+        if(m&&String(m.productId)===id&&String(m.org||'mine')===String(scope)&&!m.productName){
+          patch[MOVEMENTS_PATH+'/'+mid+'/productName']=name;
+        }
+      });
+      return db.ref().update(patch).then(function(){
+        delete products[id];
+        locationIds.forEach(function(sid){if(balances[sid])delete balances[sid][id];});
+        saveStockCache();
+        stockDataChanged('products');
+        addAuditSafe('stock_product_delete','Удалена карточка склада «'+name+'» и остатки в '+locationIds.length+' локациях организации '+scope+'. История операций сохранена; внешняя фотография не удалялась.');
+      });
     }).catch(function(e){
-      alert('Не удалось полностью удалить карточку и её остатки: '+e.message);
+      alert('Не удалось полностью удалить карточку и её остатки: '+String(e&&e.message||e));
     });
   }
   function moveProduct(id,sourceId,moveOptions){
