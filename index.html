@@ -12650,7 +12650,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     var communityMessagesPath='';
     var communityMessagesData=[];
     var communityAchievementThresholds={
-      equal:{label:'Изи Клин · Изи Солнечногорск · Кроссы Клин',revenue:[300000,900000,1800000,2700000,3600000,5400000,7200000],count:[100,300,600,900,1200,1800,2400],daily:[10,15,20,25,30,35,40]},
+      equal:{label:'Изи Клин · Изи Солнечногорск · Кроссы Клин · Кроссы Солнечногорск · Кроссы Сергиев Посад',revenue:[300000,900000,1800000,2700000,3600000,5400000,7200000],count:[100,300,600,900,1200,1800,2400],daily:[10,15,20,25,30,35,40]},
       tver:{label:'Изи Тверь',revenue:[350000,1050000,2100000,3150000,4200000,6300000,8400000],count:[120,360,720,1080,1440,2160,2880],daily:[15,20,25,30,35,40,45]},
       dubna:{label:'Кроссы Дубна',revenue:[50000,150000,300000,450000,600000,900000,1200000],count:[15,45,90,135,180,270,360],daily:[5,8,12,15,18,20,25]}
     };
@@ -12725,7 +12725,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       if(name.indexOf('твер')!==-1&&(name.indexOf('изи')!==-1||name.indexOf('easy')!==-1))return 'tver';
       if(name.indexOf('дубн')!==-1&&name.indexOf('крос')!==-1)return 'dubna';
       if(name.indexOf('клин')!==-1&&(name.indexOf('изи')!==-1||name.indexOf('easy')!==-1||name.indexOf('крос')!==-1))return 'equal';
-      if(name.indexOf('солнечногорск')!==-1&&(name.indexOf('изи')!==-1||name.indexOf('easy')!==-1))return 'equal';
+      if(name.indexOf('солнечногорск')!==-1&&(name.indexOf('изи')!==-1||name.indexOf('easy')!==-1||name.indexOf('крос')!==-1))return 'equal';
+      if(name.indexOf('сергиев посад')!==-1&&name.indexOf('крос')!==-1)return 'equal';
       return '';
     }
     function getCommunityAchievementStats(user){
