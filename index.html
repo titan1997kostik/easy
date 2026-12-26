@@ -12769,20 +12769,24 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
         renderAchievementsPage();
       }).catch(function(error){if(button){button.disabled=false;button.textContent='Сохранить планки';}alert('Не удалось сохранить планки: '+String(error&&error.message||error));});
     }
-    function getCommunityAchievementStats(user){
+    function createCommunityAchievementStatsContext(){
+      var returnStateBySale=Object.create(null);
+      (returnEvents||[]).forEach(function(event){
+        if(!event||event.saleId==null)return;
+        var saleKey=String(event.saleId),eventTime=parseTimestampMs(event.timestamp||event.createdAt);
+        var previous=returnStateBySale[saleKey];
+        if(!previous||eventTime>=previous.timestamp)returnStateBySale[saleKey]={type:String(event.eventType||''),timestamp:eventTime};
+      });
+      return {returnStateBySale:returnStateBySale};
+    }
+    function getCommunityAchievementStats(user,context){
       var result={revenue:0,count:0,daily:0,tenure:0,storeGroup:'',storeLabel:'',hireDate:String(user&&user.hireDate||'')};
       if(!user||user.id==null||user.role==='admin')return result;
       var userId=String(user.id),username=String(user.username||'');
       var group=getCommunityAchievementStoreGroup(user.store,(window.STORES||{})[String(user.store||'')]);
       result.storeGroup=group||'equal';result.storeId=String(user.store||'');result.storeLabel=(group&&communityAchievementThresholds[group]?communityAchievementThresholds[group].label:'Индивидуальные достижения магазина');
       if(true){
-        var byDay=Object.create(null),returnStateBySale=Object.create(null);
-        (returnEvents||[]).forEach(function(event){
-          if(!event||event.saleId==null)return;
-          var saleKey=String(event.saleId),eventTime=parseTimestampMs(event.timestamp||event.createdAt);
-          var previous=returnStateBySale[saleKey];
-          if(!previous||eventTime>=previous.timestamp)returnStateBySale[saleKey]={type:String(event.eventType||''),timestamp:eventTime};
-        });
+        var byDay=Object.create(null),returnStateBySale=context&&context.returnStateBySale?context.returnStateBySale:createCommunityAchievementStatsContext().returnStateBySale;
         (sales||[]).forEach(function(sale){
           if(!sale)return;
           var returnState=returnStateBySale[String(sale.id||'')];
@@ -13366,8 +13370,9 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
         }else{var noStores=document.createElement('p');noStores.textContent='В выбранной организации пока нет магазинов.';settingsCard.appendChild(noStores);}
         host.appendChild(settingsCard);
       }
+      var achievementStatsContext=createCommunityAchievementStatsContext();
       members.forEach(function(user){
-        var stats=getCommunityAchievementStats(user),card=document.createElement('section');card.className='card';card.style.marginBottom='16px';
+        var stats=getCommunityAchievementStats(user,achievementStatsContext),card=document.createElement('section');card.className='card';card.style.marginBottom='16px';
         if(isAdmin){var person=document.createElement('div');person.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;';var name=document.createElement('h3');name.style.cssText='border:0;padding:0;margin:0;';name.textContent=String(user.name||user.username||'Сотрудник');var store=document.createElement('span');store.style.cssText='font-size:12px;color:var(--text-light);';store.textContent=getCommunityStoreLabel(user);person.appendChild(name);person.appendChild(store);card.appendChild(person);}
         else{var heading=document.createElement('h3');heading.style.cssText='border:0;padding:0;margin:0 0 16px;';heading.textContent='Мои достижения';card.appendChild(heading);}
         var achievementItems=getCommunityAchievementItemsForUser(user,stats);
