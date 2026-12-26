@@ -708,7 +708,16 @@
     else if(name==='movements'){loaded.movements=true;stockLoadErrors.movements='';}
     applyStockOpsLocally();
     if(name==='balances')syncSizeReviewRequestsFromBalances();
-    if(loaded.products&&loaded.balances&&loaded.directions){stockLocalCacheScope=org();stockLocalCacheLoaded=true;saveStockCache();}
+    // Let the stock page use the catalog and directions as soon as they arrive.
+    // Balance listeners continue syncing in the background; waiting for every store
+    // here can leave the whole page behind the loading screen indefinitely.
+    if(loaded.products&&loaded.directions){
+      stockLocalCacheScope=org();
+      stockLocalCacheLoaded=true;
+      // Persist an initial usable snapshot once, then persist again when all balances
+      // have arrived so the cache is eventually fully synchronized.
+      if(loaded.balances||!stockCacheSavedAt)saveStockCache();
+    }
     startMoveQueueSync();
     invalidateReplenishmentCache();
     render();
