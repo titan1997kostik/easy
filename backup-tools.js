@@ -178,7 +178,7 @@ async function retryPhotoTask(task,label){
  }
  throw Error('Не удалось обработать фото после 3 попыток: '+label+'. '+(lastError&&lastError.message||'Неизвестная ошибка'));
 }
-async async function createArchive(onProgress){
+async function createArchive(onProgress){
  if(window.syncConnected!==true)throw Error('Firebase не подтвердил подключение. Дождитесь статуса «Онлайн» и повторите.');
  if(typeof window.stockPrepareForBackup!=='function')throw Error('Не удалось проверить локальную очередь склада. Обновите EASY и повторите.');
  var queue=await window.stockPrepareForBackup();
@@ -232,7 +232,7 @@ async function decodeArchive(file){
  manifest.photos.forEach(function(p){if(!p||!p.archivePath||!entries[p.archivePath]||!p.url)throw Error('В архиве отсутствует файл одной из фотографий.');});
  return {manifest:manifest,entries:entries};
 }
-async async function restoreBackup(){
+async function restoreBackup(){
  if(!rootAdmin()){status('backupStatus','Восстановление доступно только главному администратору.',true);return;}
  if(!selectedBackup){status('backupStatus','Сначала выберите файл.',true);return;}
  if(!selectedBackupVerified){status('backupStatus','Сначала нажмите «Проверить архив».',true);return;}
