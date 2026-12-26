@@ -12870,12 +12870,13 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     function formatCommunityCoins(value){
       return Math.round(Number(value)||0).toLocaleString('ru-RU')+' ⭐';
     }
-    function appendCommunityStatus(parent,userId,fallbackStatusId){
+    function appendCommunityStatus(parent,userId,fallbackStatusId,members){
       if(!parent)return;
       var state=getCommunityUserGameState(userId);
       var item=getCommunityStatusItem(state.activeStatusId||fallbackStatusId);
       if(!item)return;
-      var statusUser=window.currentUser&&String(window.currentUser.id)===String(userId)?window.currentUser:getCommunityMembers().find(function(member){return String(member.id)===String(userId);});
+      var memberList=members||getCommunityMembers();
+      var statusUser=window.currentUser&&String(window.currentUser.id)===String(userId)?window.currentUser:memberList.find(function(member){return String(member.id)===String(userId);});
       if(!isCommunityStatusUnlocked(statusUser,item.id,state))return;
       var badge=document.createElement('span');
       badge.className='community-status-badge '+item.badgeClass;
@@ -12943,6 +12944,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     function renderCommunityMessagesList(){
       var host=document.getElementById('communityMessagesList');
       if(!host)return;
+      var messageMembers=getCommunityMembers();
       host.textContent='';
       if(!communityMessagesData.length){
         var empty=document.createElement('div');empty.className='community-chat-empty';
@@ -12956,7 +12958,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
         var bubble=document.createElement('article');bubble.className='community-message-bubble';
         var meta=document.createElement('div');meta.className='community-message-meta';
         var sender=document.createElement('strong');sender.textContent=own?'Вы':String(message.senderName||'Сотрудник');meta.appendChild(sender);
-        appendCommunityStatus(meta,message.senderId,message.senderStatusId);
+        appendCommunityStatus(meta,message.senderId,message.senderStatusId,messageMembers);
         var time=document.createElement('time');var stamp=Number(message.createdAt)||0;time.textContent=stamp?new Date(stamp).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'';meta.appendChild(time);
         var body=document.createElement('div');body.className='community-message-text';body.textContent=String(message.text||'');
         bubble.appendChild(meta);bubble.appendChild(body);row.appendChild(bubble);host.appendChild(row);
