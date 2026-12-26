@@ -191,16 +191,16 @@ async function createArchive(onProgress){
  for(var batch=0;batch<batchCount;batch++){
   var first=batch*batchSize,last=Math.min(first+batchSize,total),tasks=[];
   for(var i=first;i<last;i++)(function(index){
-   tasks.push(retryPhotoTask(async function(){
+   tasks.push(function(){return retryPhotoTask(async function(){
     var ref=refs[index],photo=await getPhotoBytes(ref,credentials),extension=photo.contentType==='image/png'?'png':photo.contentType==='image/webp'?'webp':'jpg';
     var fileName='photos/'+String(index+1).padStart(6,'0')+'.'+extension;
     return {name:fileName,data:photo.bytes,manifest:{url:ref.url,key:ref.key,org:ref.org,productId:ref.productId,archivePath:fileName,contentType:photo.contentType,size:photo.size}};
    },refs[index].url).then(function(result){
     photoManifest[index]=result.manifest;entries.push({name:result.name,data:result.data});done++;
     if(typeof onProgress==='function')onProgress(done,total,{phase:'photos',batch:batch+1,batches:batchCount,photo:refs[index]});
-   }));
+   });});
   })(i);
-  for(var offset=0;offset<tasks.length;offset+=concurrency)await Promise.all(tasks.slice(offset,offset+concurrency));
+  for(var offset=0;offset<tasks.length;offset+=concurrency)await Promise.all(tasks.slice(offset,offset+concurrency).map(function(run){return run();}));
  }
  var manifest={format:'easy-app-sync-backup',version:4,createdAt:new Date().toISOString(),database:data,photos:photoManifest};
  var manifestBytes=new TextEncoder().encode(JSON.stringify(manifest));
@@ -358,14 +358,17 @@ async function restoreBackup(){
   saveBlob(safety.blob,nowName('EASY-перед-восстановлением-'));
   if(!confirm('Страховочный архив сформирован и отправлен на скачивание. Проверьте, что файл EASY-перед-восстановлением сохранён в загрузках. Только после проверки нажмите OK для продолжения восстановления.'))return;
   var urlMap=Object.create(null),keyMap=Object.create(null),credentials=currentCredentials();
-  for(var i=0;i<photos.length;i++){
-   b.textContent='Восстанавливаем фотографии '+(i+1)+' из '+photos.length+'…';
-   var p=photos[i],bytes=archive.entries[p.archivePath];
-   if(bytes.length!==Number(p.size))throw Error('Размер фотографии в архиве не совпадает: '+p.url);
-   if(bytes.length>2*1024*1024)throw Error('Фотография превышает 2 МБ: '+p.url);
-   var uploaded=await uploadArchivePhoto(p,bytes,credentials);
-   urlMap[p.url]=uploaded.url;if(p.key)keyMap[p.key]=uploaded.key;
-   status('backupStatus','Фотографии восстановлены: '+(i+1)+' из '+photos.length+'…',false);
+  var restoreBatchSize=20,restoreConcurrency=3,restoreBatches=Math.ceil(photos.length/restoreBatchSize),restoredPhotos=0;
+  for(var batch=0;batch<restoreBatches;batch++){
+   var batchStart=batch*restoreBatchSize,batchEnd=Math.min(batchStart+restoreBatchSize,photos.length),restoreTasks=[];
+   for(var i=batchStart;i<batchEnd;i++)(function(index){
+    restoreTasks.push(function(){var p=photos[index],bytes=archive.entries[p.archivePath];return retryPhotoTask(async function(){
+     if(bytes.length!==Number(p.size))throw Error('Размер фотографии в архиве не совпадает: '+p.url);
+     if(bytes.length>2*1024*1024)throw Error('Фотография превышает 2 МБ: '+p.url);
+     return await uploadArchivePhoto(p,bytes,credentials);
+    },p.url).then(function(uploaded){urlMap[p.url]=uploaded.url;if(p.key)keyMap[p.key]=uploaded.key;restoredPhotos++;b.textContent='Восстанавливаем фотографии '+restoredPhotos+' из '+photos.length+'…';status('backupStatus','Партия '+(batch+1)+' из '+restoreBatches+'. Фотографии восстановлены: '+restoredPhotos+' из '+photos.length+'…',false);});});
+   })(i);
+   for(var offset=0;offset<restoreTasks.length;offset+=restoreConcurrency)await Promise.all(restoreTasks.slice(offset,offset+restoreConcurrency).map(function(run){return run();}));
   }
   replacePhotoReferences(restored,urlMap,keyMap);
   b.textContent='Восстанавливаем базу Firebase…';
