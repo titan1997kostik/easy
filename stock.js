@@ -49,6 +49,7 @@
   var moveQueueRef = null, moveQueueListener = null, moveQueueScope = '', moveQueueRemoteReady = false, moveQueueFlushInProgress = false, moveQueueError = '';
   var stockLocalCacheScope = '', stockLocalCacheLoaded = false, stockCacheSavedAt = 0;
   var stockRenderTimer = null;
+  var stockViewDirty = true;
   var stockOfflineOps = Object.create(null), stockOfflineOpsReady = false, stockOfflineDbPromise = null, stockOfflineFlushInProgress = false;
   var sizeReviewRequests = Object.create(null), sizeReviewCacheScope = '', sizeReviewLoadError = '';
   var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1';
@@ -186,8 +187,6 @@
   function clearMoveQueue(){if(!moveQueueCanEditLocally()||!moveQueueItems.length)return;if(!confirm('Очистить весь список «К перемещению»?'))return;enqueueMoveQueueOp({type:'clear',cutoffAt:Date.now()});}
   function invalidateReplenishmentCache(skipRender){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor'&&!skipRender)render(); }
   function scheduleStockRender(){if(stockRenderTimer!==null)clearTimeout(stockRenderTimer);stockRenderTimer=setTimeout(function(){stockRenderTimer=null;render();},120);}
-  function invalidateReplenishmentCache(){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor')render(); }
-
   function user(){ return window.currentUser || null; }
   function isAdmin(){ return !!(user() && user().role === 'admin'); }
   function isSeller(){ return !!(user() && user().role === 'seller'); }
@@ -702,7 +701,8 @@
     document.querySelectorAll('#workspaceShell .workspace-page').forEach(function(p){p.classList.toggle('active',p===page);});
     document.querySelectorAll('#workspaceShell .nav-link,.mobile-nav .nav-link').forEach(function(b){b.classList.toggle('active',b.dataset.page==='stock');});
     try { sessionStorage.setItem('easyAppSync_activePage','stock'); } catch(e){}
-    render();
+    var root=document.getElementById('stockRoot');
+    if(stockViewDirty||!root||!root.innerHTML.trim())render();
   }
   function stockDataChanged(name){
     if(name==='products'){loaded.products=true;stockLoadErrors.products='';}
@@ -1110,8 +1110,10 @@
     ensureStockActionStyles();
     if(!initPage()) return;
     var page=document.getElementById('workspacePage-stock');
-    if(!page || !page.classList.contains('active')) return;
+    if(!page) return;
+    if(!page.classList.contains('active')){stockViewDirty=true;return;}
     var root=document.getElementById('stockRoot'); if(!root) return;
+    stockViewDirty=false;
     if(!user()){root.innerHTML='<div class="card">Войдите в приложение, чтобы открыть склад.</div>';return;}
     if(!canUse()){root.innerHTML='<div class="card">На этом устройстве ещё нет сохранённого подтверждённого списка магазинов. Подключитесь к интернету и откройте приложение один раз, чтобы подготовить офлайн-данные.</div>';return;}
     if(!stockLocalCacheLoaded&&stockOfflineNow()&&(!loaded.products||!loaded.balances||!loaded.directions)){renderLoadState(root,'На этом устройстве ещё нет сохранённых данных склада. Подключитесь к интернету один раз, чтобы загрузить их для офлайн-работы.',false);return;}
