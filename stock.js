@@ -48,6 +48,7 @@
   var moveQueueItems = [], moveQueueRemoteBaseItems = [], moveQueuePendingOps = [], moveQueuePendingScope = '';
   var moveQueueRef = null, moveQueueListener = null, moveQueueScope = '', moveQueueRemoteReady = false, moveQueueFlushInProgress = false, moveQueueError = '';
   var stockLocalCacheScope = '', stockLocalCacheLoaded = false, stockCacheSavedAt = 0;
+  var stockRenderTimer = null;
   var stockOfflineOps = Object.create(null), stockOfflineOpsReady = false, stockOfflineDbPromise = null, stockOfflineFlushInProgress = false;
   var sizeReviewRequests = Object.create(null), sizeReviewCacheScope = '', sizeReviewLoadError = '';
   var STOCK_CACHE_VERSION = 1, STOCK_CACHE_PREFIX = 'easy_stock_cache_v1_', STOCK_OPS_KEY = 'easy_stock_offline_ops_v1';
@@ -183,7 +184,8 @@
   }
   function removeMoveQueueItem(id){if(!moveQueueCanEditLocally()||!id)return;enqueueMoveQueueOp({type:'remove',itemId:String(id)});}
   function clearMoveQueue(){if(!moveQueueCanEditLocally()||!moveQueueItems.length)return;if(!confirm('Очистить весь список «К перемещению»?'))return;enqueueMoveQueueOp({type:'clear',cutoffAt:Date.now()});}
-  function invalidateReplenishmentCache(){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor')render(); }
+  function invalidateReplenishmentCache(skipRender){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor'&&!skipRender)render(); }
+  function scheduleStockRender(){if(stockRenderTimer!==null)clearTimeout(stockRenderTimer);stockRenderTimer=setTimeout(function(){stockRenderTimer=null;render();},120);}
   function invalidateReplenishmentCache(){ replenishmentCache = Object.create(null); replenishmentCacheRevision++; if(adminTab==='advisor')render(); }
 
   function user(){ return window.currentUser || null; }
@@ -719,8 +721,10 @@
       if(loaded.balances||!stockCacheSavedAt)saveStockCache();
     }
     startMoveQueueSync();
-    invalidateReplenishmentCache();
-    render();
+    // Firebase emits one initial balance snapshot per location. Coalesce those
+    // updates so a large catalog is not rebuilt repeatedly during first load.
+    invalidateReplenishmentCache(true);
+    scheduleStockRender();
     var analyticsPage=document.getElementById('workspacePage-analytics'),rankingPane=document.getElementById('analyticsProductRankingPane');
     if(typeof window.renderPurchaseCardRanking==='function'&&analyticsPage&&analyticsPage.classList.contains('active')&&rankingPane&&rankingPane.style.display!=='none')window.renderPurchaseCardRanking();
     if(typeof window.drawChart==='function'&&document.getElementById('workspacePage-analytics')&&document.getElementById('workspacePage-analytics').classList.contains('active'))window.drawChart();
