@@ -1151,12 +1151,13 @@
     var list=allProducts().filter(function(p){
       if(!isAdmin())return sellerCanSee(p);
       if(activeFilter==='error')return getSaleOptionIssues(p,selectedStoreId).length>0;
+      if(activeFilter==='empty')return locations.reduce(function(sum,locationId){return sum+stockBalanceUnits(p.id,locationId);},0)===0;
       if(activeFilter==='all')return true;
       if(activeFilter==='pending')return p.status==='pending'||getPendingSizeReviewRequests().some(function(request){return String(request.productId)===String(p.id)&&(selectedStoreId==='all'||String(request.storeId)===String(selectedStoreId));});
       if(activeFilter==='active')return p.status==='active';
       return p.direction===activeFilter;
     });
-    if(isAdmin() && adminTab==='shops' && selectedStoreId!=='all' && activeFilter!=='error') list=list.filter(function(p){
+    if(isAdmin() && adminTab==='shops' && selectedStoreId!=='all' && activeFilter!=='error' && activeFilter!=='empty') list=list.filter(function(p){
       return stockBalanceUnits(p.id,selectedStoreId)>0||getPendingSizeReviewRequests().some(function(request){return String(request.productId)===String(p.id)&&String(request.storeId)===String(selectedStoreId);});
     });
     if(searchText) list=list.filter(function(p){return stockSearchMatches(searchText,[p.name,p.article,p.category,p.color,p.size,p.brand,p.model]);});
@@ -1192,7 +1193,7 @@
     }
     if(!isAdmin() || adminTab==='shops'){
     html+='<div class="card" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;"><div><h3 style="margin:0 0 4px;">'+(isAdmin()?(selectedStoreId==='all'?'Все товары':'Товары: «'+esc(stockLocationName(selectedStoreId))+'»'):'Товары')+'</h3><div style="font-size:12px;color:var(--text-light);">'+(isAdmin()?'Общий каталог организации':'Каталог вашего магазина')+'</div></div>'+(isAdmin()&&selectedStoreId!=='all'?'<button class="btn btn-secondary" type="button" id="stockOpenCatalog">＋ Из общего каталога</button>':'')+'<button class="btn btn-primary" type="button" onclick="stockOpenForm()">＋ Новая карточка</button>'+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><input id="stockSearch" type="search" placeholder="Поиск по названию, артикулу, цвету…" value="'+esc(searchText)+'" oninput="stockSetSearch(this.value)" style="flex:1;min-width:180px;">';
-    if(isAdmin()) html+='<select id="stockFilter" onchange="stockSetFilter(this.value)" style="min-width:150px;"><option value="all" '+(activeFilter==='all'?'selected':'')+'>Все карточки</option><option value="pending" '+(activeFilter==='pending'?'selected':'')+'>Ожидают проверки</option><option value="active" '+(activeFilter==='active'?'selected':'')+'>Опубликованные</option><option value="krossy" '+(activeFilter==='krossy'?'selected':'')+'>Кроссы</option><option value="easy" '+(activeFilter==='easy'?'selected':'')+'>Изи</option><option value="error" '+(activeFilter==='error'?'selected':'')+'>С ошибкой</option></select>';
+    if(isAdmin()) html+='<select id="stockFilter" onchange="stockSetFilter(this.value)" style="min-width:150px;"><option value="all" '+(activeFilter==='all'?'selected':'')+'>Все карточки</option><option value="pending" '+(activeFilter==='pending'?'selected':'')+'>Ожидают проверки</option><option value="active" '+(activeFilter==='active'?'selected':'')+'>Опубликованные</option><option value="krossy" '+(activeFilter==='krossy'?'selected':'')+'>Кроссы</option><option value="easy" '+(activeFilter==='easy'?'selected':'')+'>Изи</option><option value="error" '+(activeFilter==='error'?'selected':'')+'>С ошибкой</option><option value="empty" '+(activeFilter==='empty'?'selected':'')+'>Закончились</option></select>';
     html+='</div><div id="stockStatus" style="font-size:12px;margin-top:8px;color:var(--text-light);"></div></div>';
     if(isAdmin()&&mergeSelectingId){
       var selectedMain=products[mergeSelectingId];
